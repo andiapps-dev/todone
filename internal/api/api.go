@@ -1,0 +1,372 @@
+// Package api is ToDone's HTTP surface: sign-in, the sync endpoints, sharing,
+// the conflict inbox, and a server-sent-events stream that tells open apps to
+// pull. Everything under /api requires a session and answers with JSON.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"todone-web-api/internal/auth"
+	"todone-web-api/internal/merge"
+	"todone-web-api/internal/store"
+)
+
+const (
+	maxBody       = 4 << 20 // 4 MiB per request
+	maxChanges    = 5000    // per push
+	maxCursors    = 10000
+	pingInterval  = 20 * time.Second
+	notifyTimeout = 5 * time.Second
+)
+
+type Server struct {
+	store  *store.Store
+	auth   *auth.Auth
+	hub    *Hub
+	origin string // scheme://host of the public URL, for the CSRF check
+	ping   time.Duration
+	pages  fs.FS // optional embedded pages (the sign-in check)
+}
+
+func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("bad base URL %q", baseURL)
+	}
+	s := &Server{store: st, auth: a, hub: NewHub(), origin: u.Scheme + "://" + u.Host, ping: pingInterval}
+	st.SetNotifier(func(e store.Event) { go s.fanout(e) })
+	return s, nil
+}
+
+func (s *Server) Hub() *Hub { return s.hub }
+
+// SetPages supplies embedded HTML pages; signin.html is served at /signin.
+func (s *Server) SetPages(fsys fs.FS) { s.pages = fsys }
+
+// SetPingInterval shortens the SSE keepalive (tests).
+func (s *Server) SetPingInterval(d time.Duration) { s.ping = d }
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+
+	mux.HandleFunc("GET /auth/login", s.auth.Login)
+	mux.HandleFunc("GET /auth/callback", s.auth.Callback)
+	mux.HandleFunc("POST /auth/logout", s.auth.Logout)
+
+	if s.pages != nil {
+		mux.HandleFunc("GET /signin", s.signinPage)
+	}
+
+	api := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(h)) }
+	api("GET /api/me", s.me)
+	api("POST /api/sync/push", s.push)
+	api("POST /api/sync/pull", s.pull)
+	api("GET /api/events", s.events)
+	api("GET /api/lists/{id}/members", s.members)
+	api("PUT /api/lists/{id}/members/{username}", s.shareWith)
+	api("DELETE /api/lists/{id}/members/{userID}", s.unshare)
+	api("GET /api/conflicts", s.conflicts)
+	api("POST /api/conflicts/{id}/dismiss", s.dismissConflict)
+
+	// Unknown /api paths are a JSON 404, not an HTML page.
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
+
+	return s.guard(mux)
+}
+
+// guard applies headers, the CSRF check and panic recovery to everything.
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				slog.Error("panic", "path", r.URL.Path, "err", v)
+				writeErr(w, http.StatusInternalServerError, "internal error")
+			}
+		}()
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			// The session cookie is SameSite=Lax, which already stops browsers
+			// sending it on cross-site POSTs. This is the second lock: a
+			// browser always sends Origin on cross-site unsafe requests, and
+			// Fetch Metadata says outright when a request is cross-site.
+			if o := r.Header.Get("Origin"); o != "" && o != s.origin {
+				writeErr(w, http.StatusForbidden, "cross-origin request refused")
+				return
+			}
+			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+				writeErr(w, http.StatusForbidden, "cross-site request refused")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) signinPage(w http.ResponseWriter, r *http.Request) {
+	b, err := fs.ReadFile(s.pages, "signin.html")
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-cache")
+	// Inline script/style only; nothing external, never framed.
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	_, _ = w.Write(b)
+}
+
+// ---- helpers ----
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// decode reads a size-limited, strictly-typed JSON body.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields() // a misspelt field must not be silently ignored
+	if err := dec.Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request too large")
+		} else {
+			writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		}
+		return false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		writeErr(w, http.StatusBadRequest, "unexpected data after JSON body")
+		return false
+	}
+	return true
+}
+
+func storeErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeErr(w, http.StatusNotFound, "not found")
+	case errors.Is(err, store.ErrForbidden):
+		writeErr(w, http.StatusForbidden, "forbidden")
+	default:
+		slog.Error("store", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+// ---- handlers ----
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, auth.User(r.Context()))
+}
+
+type pushReq struct {
+	Changes []merge.Change `json:"changes"`
+}
+
+func (s *Server) push(w http.ResponseWriter, r *http.Request) {
+	var req pushReq
+	if !decode(w, r, &req) {
+		return
+	}
+	if len(req.Changes) > maxChanges {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("too many changes in one push (max %d)", maxChanges))
+		return
+	}
+	res, err := s.store.Push(r.Context(), auth.User(r.Context()).ID, req.Changes)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": res})
+}
+
+type pullReq struct {
+	Cursors map[string]int64 `json:"cursors"`
+}
+
+func (s *Server) pull(w http.ResponseWriter, r *http.Request) {
+	var req pullReq
+	if !decode(w, r, &req) {
+		return
+	}
+	if len(req.Cursors) > maxCursors {
+		writeErr(w, http.StatusBadRequest, "too many cursors")
+		return
+	}
+	res, err := s.store.Pull(r.Context(), auth.User(r.Context()).ID, req.Cursors)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) members(w http.ResponseWriter, r *http.Request) {
+	ms, err := s.store.ListMembers(r.Context(), auth.User(r.Context()).ID, r.PathValue("id"))
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"members": ms})
+}
+
+type shareReq struct {
+	Role string `json:"role"`
+}
+
+func (s *Server) shareWith(w http.ResponseWriter, r *http.Request) {
+	var req shareReq
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Role != "editor" && req.Role != "viewer" {
+		writeErr(w, http.StatusBadRequest, "role must be editor or viewer")
+		return
+	}
+	me := auth.User(r.Context())
+	target, err := s.store.UserByUsername(r.Context(), r.PathValue("username"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "no such user (they need to sign in to ToDone once first)")
+		return
+	}
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	if target.ID == me.ID {
+		writeErr(w, http.StatusBadRequest, "you already own this list")
+		return
+	}
+	if err := s.store.SetMember(r.Context(), me.ID, r.PathValue("id"), target.ID, req.Role); err != nil {
+		storeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) unshare(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.RemoveMember(r.Context(), auth.User(r.Context()).ID, r.PathValue("id"), r.PathValue("userID")); err != nil {
+		storeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) conflicts(w http.ResponseWriter, r *http.Request) {
+	cs, err := s.store.Conflicts(r.Context(), auth.User(r.Context()).ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"conflicts": cs})
+}
+
+func (s *Server) dismissConflict(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	if err := s.store.DismissConflict(r.Context(), auth.User(r.Context()).ID, id); err != nil {
+		storeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- live updates ----
+
+// fanout turns a store event into nudges for the people who can see the list
+// (and, for access changes, the person whose access changed: they may no
+// longer be in the audience).
+func (s *Server) fanout(e store.Event) {
+	ctx, cancel := context.WithTimeout(context.Background(), notifyTimeout)
+	defer cancel()
+	users := map[string]bool{}
+	if e.UserID != "" {
+		users[e.UserID] = true
+	}
+	aud, err := s.store.Audience(ctx, e.ListID)
+	if err != nil {
+		slog.Warn("audience lookup", "list", e.ListID, "err", err)
+	}
+	for _, u := range aud {
+		users[u] = true
+	}
+	kind := "list"
+	if e.UserID != "" {
+		kind = "access"
+	}
+	msg, _ := json.Marshal(map[string]any{"type": kind, "list": e.ListID, "version": e.Version})
+	for u := range users {
+		s.hub.Publish(u, msg)
+	}
+}
+
+// events is a server-sent-events stream. It carries no data, only "something
+// changed, pull": the pull endpoint stays the single source of truth, so a
+// dropped or missed event can only delay an update.
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	sub, cancel := s.hub.Subscribe(auth.User(r.Context()).ID)
+	if sub == nil {
+		writeErr(w, http.StatusTooManyRequests, "too many open streams")
+		return
+	}
+	defer cancel()
+
+	// A stream outlives any server write timeout.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache, no-transform")
+	h.Set("X-Accel-Buffering", "no")
+	fmt.Fprint(w, "retry: 3000\nevent: hello\ndata: {}\n\n")
+	flusher.Flush()
+
+	t := time.NewTicker(s.ping)
+	defer t.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case msg := <-sub.C:
+			fmt.Fprintf(w, "event: sync\ndata: %s\n\n", msg)
+			flusher.Flush()
+		case <-t.C:
+			fmt.Fprint(w, ": ping\n\n") // keeps idle proxies from closing the stream
+			flusher.Flush()
+		}
+	}
+}

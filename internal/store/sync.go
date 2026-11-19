@@ -1,0 +1,466 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+
+	"todone-web-api/internal/merge"
+)
+
+// ChangeResult is the outcome of one pushed change. Each change succeeds or
+// is rejected on its own, so one bad change never blocks the client's queue.
+type ChangeResult struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	OK        bool   `json:"ok"`
+	Error     string `json:"error,omitempty"`
+	Conflicts int    `json:"conflicts,omitempty"`
+}
+
+func reject(r *ChangeResult, format string, a ...any) {
+	r.OK, r.Error = false, fmt.Sprintf(format, a...)
+}
+
+func fieldString(c merge.Change, name string) (string, bool) {
+	f, ok := c.Fields[name]
+	if !ok {
+		return "", false
+	}
+	var s string
+	if json.Unmarshal(f.Value, &s) != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// resolveList finds which list a change belongs to, without trusting the
+// client further than needed: it is re-checked against the stored row under
+// the list lock. batch holds the lists of entities created earlier in the
+// same push: a device that creates a task and edits it offline sends both
+// together, and the edit must find the task that is only about to exist.
+func (s *Store) resolveList(ctx context.Context, c merge.Change, batch map[[2]string]string) (string, error) {
+	if _, ok := merge.Schemas[c.Type]; !ok {
+		return "", fmt.Errorf("unknown entity type %q", c.Type)
+	}
+	if !merge.ValidID(c.ID) {
+		return "", fmt.Errorf("invalid id %q", c.ID)
+	}
+	switch c.Type {
+	case merge.TypeList:
+		return c.ID, nil
+	case merge.TypeTask:
+		if l, ok := fieldString(c, "list_id"); ok {
+			return l, nil
+		}
+	case merge.TypeReminder:
+		if t, ok := fieldString(c, "task_id"); ok {
+			if l, ok := batch[[2]string{merge.TypeTask, t}]; ok {
+				return l, nil
+			}
+			var l string
+			err := s.db.QueryRowContext(ctx, `SELECT list_id FROM entities WHERE type='task' AND id=$1`, t).Scan(&l)
+			if errors.Is(err, sql.ErrNoRows) {
+				return "", errors.New("task not found")
+			}
+			return l, err
+		}
+	}
+	// An update that omits the immutable list reference: look the entity up.
+	if l, ok := batch[[2]string{c.Type, c.ID}]; ok {
+		return l, nil
+	}
+	var l string
+	err := s.db.QueryRowContext(ctx, `SELECT list_id FROM entities WHERE type=$1 AND id=$2`, c.Type, c.ID).Scan(&l)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errors.New("unknown entity")
+	}
+	return l, err
+}
+
+// Push applies a device's queued changes on behalf of userID. Results are in
+// the same order as changes.
+func (s *Store) Push(ctx context.Context, userID string, changes []merge.Change) ([]ChangeResult, error) {
+	results := make([]ChangeResult, len(changes))
+	groups := map[string][]int{}
+	var order []string
+	batch := map[[2]string]string{}
+	for i, c := range changes {
+		results[i] = ChangeResult{Type: c.Type, ID: c.ID}
+		listID, err := s.resolveList(ctx, c, batch)
+		if err != nil {
+			reject(&results[i], "%v", err)
+			continue
+		}
+		if _, known := batch[[2]string{c.Type, c.ID}]; !known {
+			batch[[2]string{c.Type, c.ID}] = listID
+		}
+		if _, seen := groups[listID]; !seen {
+			order = append(order, listID)
+		}
+		groups[listID] = append(groups[listID], i)
+	}
+	for _, listID := range order {
+		if err := s.pushList(ctx, userID, listID, groups[listID], changes, results); err != nil {
+			return results, err
+		}
+	}
+	return results, nil
+}
+
+func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int, changes []merge.Change, results []ChangeResult) error {
+	if !merge.ValidID(listID) {
+		for _, i := range idxs {
+			reject(&results[i], "invalid list id")
+		}
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// Lock (or create) the list row. Everything below is serialised per list,
+	// which is what makes the version counter gap-free in commit order.
+	var owner string
+	var version int64
+	err = tx.QueryRowContext(ctx, `SELECT owner_id, version FROM lists WHERE id=$1 FOR UPDATE`, listID).Scan(&owner, &version)
+	if errors.Is(err, sql.ErrNoRows) {
+		creating := false
+		for _, i := range idxs {
+			if changes[i].Type == merge.TypeList && changes[i].ID == listID {
+				creating = true
+			}
+		}
+		if !creating {
+			for _, i := range idxs {
+				reject(&results[i], "list not found")
+			}
+			return nil
+		}
+		// ON CONFLICT covers two devices creating the same list at once.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO lists(id, owner_id) VALUES($1,$2) ON CONFLICT (id) DO NOTHING`, listID, userID); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT owner_id, version FROM lists WHERE id=$1 FOR UPDATE`, listID).Scan(&owner, &version); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+
+	role, err := listRole(ctx, tx, listID, userID)
+	if errors.Is(err, ErrNotFound) {
+		for _, i := range idxs {
+			reject(&results[i], "list not found") // same answer as "does not exist"
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	newVersion := version + 1
+	bumped := false
+	now := s.now()
+
+	for _, i := range idxs {
+		c, res := changes[i], &results[i]
+
+		switch c.Type {
+		case merge.TypeList:
+			if role != "owner" {
+				reject(res, "only the list owner can change the list")
+				continue
+			}
+		case merge.TypeTask:
+			if role == "viewer" {
+				reject(res, "this list is read-only for you")
+				continue
+			}
+		}
+
+		existing, entOwner, entList, err := loadEntity(ctx, tx, c.Type, c.ID)
+		if err != nil {
+			return err
+		}
+		if existing != nil && entList != listID {
+			// Claimed list differs from where the entity really lives: this
+			// is the cross-list write an editor of one list must not get.
+			reject(res, "entity belongs to a different list")
+			continue
+		}
+		if existing != nil && c.Type == merge.TypeReminder && entOwner != userID {
+			reject(res, "reminder belongs to someone else")
+			continue
+		}
+
+		if existing == nil {
+			if msg, err := s.checkCreate(ctx, tx, listID, c); err != nil {
+				return err
+			} else if msg != "" {
+				reject(res, "%s", msg)
+				continue
+			}
+		}
+
+		// Tag every value with its author. Copy first: never mutate the caller's change.
+		tagged := merge.Change{Type: c.Type, ID: c.ID, Fields: make(map[string]merge.FieldState, len(c.Fields))}
+		for k, f := range c.Fields {
+			f.By = userID
+			tagged.Fields[k] = f
+		}
+		out, err := merge.Apply(existing, tagged, now)
+		if err != nil {
+			reject(res, "%v", err)
+			continue
+		}
+		res.OK = true
+
+		if out.Changed {
+			fieldsJSON, err := json.Marshal(out.Row.Fields)
+			if err != nil {
+				return err
+			}
+			var ownerArg any
+			if c.Type == merge.TypeReminder {
+				ownerArg = userID
+			}
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO entities(type,id,list_id,owner_id,fields,rev) VALUES($1,$2,$3,$4,$5,$6)
+ON CONFLICT (type,id) DO UPDATE SET fields=EXCLUDED.fields, rev=EXCLUDED.rev`,
+				c.Type, c.ID, listID, ownerArg, fieldsJSON, newVersion); err != nil {
+				return err
+			}
+			bumped = true
+		}
+		for _, cf := range out.Conflicts {
+			if !merge.ValidID(cf.Loser.By) {
+				continue // value predates author tracking; nobody to tell
+			}
+			r, err := tx.ExecContext(ctx, `
+INSERT INTO conflicts(list_id,entity_type,entity_id,field,loser_user,loser_value,loser_stamp,winner_value,winner_stamp)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (entity_type,entity_id,field,loser_stamp) DO NOTHING`,
+				listID, c.Type, c.ID, cf.Field, cf.Loser.By, []byte(cf.Loser.Value), string(cf.Loser.Stamp), []byte(cf.Winner.Value), string(cf.Winner.Stamp))
+			if err != nil {
+				return err
+			}
+			if n, _ := r.RowsAffected(); n == 1 {
+				res.Conflicts++
+			}
+		}
+	}
+
+	if bumped {
+		if _, err := tx.ExecContext(ctx, `UPDATE lists SET version=$2 WHERE id=$1`, listID, newVersion); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if bumped {
+		s.emit(Event{ListID: listID, Version: newVersion}) // after commit: readers can already see it
+	}
+	return nil
+}
+
+// checkCreate enforces the structural rules that need other rows: the
+// three-level limit and that a reminder points at a real task in this list.
+// It returns a user-facing rejection message, or "" if fine.
+func (s *Store) checkCreate(ctx context.Context, tx *sql.Tx, listID string, c merge.Change) (string, error) {
+	switch c.Type {
+	case merge.TypeList:
+		if c.ID != listID {
+			return "list id mismatch", nil
+		}
+	case merge.TypeTask:
+		if l, _ := fieldString(c, "list_id"); l != listID {
+			return "list mismatch", nil
+		}
+		if p, ok := c.Fields["parent_id"]; ok && string(p.Value) != "null" {
+			parent, _, pList, err := loadEntity(ctx, tx, merge.TypeTask, mustString(p.Value))
+			if err != nil {
+				return "", err
+			}
+			switch {
+			case parent == nil || pList != listID:
+				return "parent task not found in this list", nil
+			case !isTopLevel(parent):
+				return "subtasks cannot have subtasks (one level only)", nil
+			}
+		}
+	case merge.TypeReminder:
+		t, _ := fieldString(c, "task_id")
+		var l string
+		err := tx.QueryRowContext(ctx, `SELECT list_id FROM entities WHERE type='task' AND id=$1`, t).Scan(&l)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && l != listID) {
+			return "task not found in this list", nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
+func mustString(v json.RawMessage) string {
+	var s string
+	_ = json.Unmarshal(v, &s)
+	return s
+}
+
+func isTopLevel(r *merge.Row) bool {
+	p, ok := r.Fields["parent_id"]
+	return !ok || string(p.Value) == "null"
+}
+
+func loadEntity(ctx context.Context, tx *sql.Tx, typ, id string) (row *merge.Row, owner, listID string, err error) {
+	var raw []byte
+	var ownerNS sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT list_id, owner_id, fields FROM entities WHERE type=$1 AND id=$2`, typ, id).Scan(&listID, &ownerNS, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", "", nil
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	fields := map[string]merge.FieldState{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, "", "", err
+	}
+	return &merge.Row{Type: typ, ID: id, Fields: fields}, ownerNS.String, listID, nil
+}
+
+// ---- pull ----
+
+type Member struct {
+	UserID      string `json:"userId"`
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName"`
+	Role        string `json:"role"`
+}
+
+type ListInfo struct {
+	ID      string   `json:"id"`
+	Owner   Member   `json:"owner"`
+	Role    string   `json:"role"` // the caller's role
+	Version int64    `json:"version"`
+	Members []Member `json:"members"`
+}
+
+type EntityOut struct {
+	Type   string                      `json:"type"`
+	ID     string                      `json:"id"`
+	ListID string                      `json:"listId"`
+	Fields map[string]merge.FieldState `json:"fields"`
+	Rev    int64                       `json:"rev"`
+}
+
+type PullResult struct {
+	Lists    []ListInfo  `json:"lists"`
+	Entities []EntityOut `json:"entities"`
+	// Removed are lists the client holds but can no longer see (unshared or
+	// gone); it should delete its local copy.
+	Removed []string `json:"removed"`
+}
+
+// Pull returns everything that changed since the client's per-list cursors.
+// A list with no cursor is returned in full. It reads from one snapshot, so
+// the returned versions match the returned rows exactly.
+func (s *Store) Pull(ctx context.Context, userID string, cursors map[string]int64) (PullResult, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return PullResult{}, err
+	}
+	defer tx.Rollback()
+
+	out := PullResult{Lists: []ListInfo{}, Entities: []EntityOut{}, Removed: []string{}}
+
+	rows, err := tx.QueryContext(ctx, `
+SELECT l.id, l.version, l.owner_id, ou.username, ou.display_name,
+       CASE WHEN l.owner_id = $1 THEN 'owner' ELSE m.role END
+FROM lists l
+JOIN users ou ON ou.id = l.owner_id
+LEFT JOIN list_members m ON m.list_id = l.id AND m.user_id = $1
+WHERE l.owner_id = $1 OR m.user_id = $1
+ORDER BY l.created_at, l.id`, userID)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var li ListInfo
+		if err := rows.Scan(&li.ID, &li.Version, &li.Owner.UserID, &li.Owner.Username, &li.Owner.DisplayName, &li.Role); err != nil {
+			rows.Close()
+			return out, err
+		}
+		li.Owner.Role = "owner"
+		li.Members = []Member{}
+		out.Lists = append(out.Lists, li)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+
+	visible := map[string]bool{}
+	for i := range out.Lists {
+		li := &out.Lists[i]
+		visible[li.ID] = true
+
+		mrows, err := tx.QueryContext(ctx, `
+SELECT u.id, u.username, u.display_name, m.role FROM list_members m JOIN users u ON u.id=m.user_id
+WHERE m.list_id=$1 ORDER BY u.username`, li.ID)
+		if err != nil {
+			return out, err
+		}
+		for mrows.Next() {
+			var m Member
+			if err := mrows.Scan(&m.UserID, &m.Username, &m.DisplayName, &m.Role); err != nil {
+				mrows.Close()
+				return out, err
+			}
+			li.Members = append(li.Members, m)
+		}
+		mrows.Close()
+
+		// Reminders are personal: other members never receive them.
+		erows, err := tx.QueryContext(ctx, `
+SELECT type, id, rev, fields FROM entities
+WHERE list_id=$1 AND rev > $2 AND (type <> 'reminder' OR owner_id = $3)
+ORDER BY rev, type, id`, li.ID, cursors[li.ID], userID)
+		if err != nil {
+			return out, err
+		}
+		for erows.Next() {
+			var e EntityOut
+			var raw []byte
+			if err := erows.Scan(&e.Type, &e.ID, &e.Rev, &raw); err != nil {
+				erows.Close()
+				return out, err
+			}
+			e.ListID = li.ID
+			if err := json.Unmarshal(raw, &e.Fields); err != nil {
+				erows.Close()
+				return out, err
+			}
+			out.Entities = append(out.Entities, e)
+		}
+		erows.Close()
+		if err := erows.Err(); err != nil {
+			return out, err
+		}
+	}
+
+	for id := range cursors {
+		if !visible[id] {
+			out.Removed = append(out.Removed, id)
+		}
+	}
+	sort.Strings(out.Removed)
+	return out, nil
+}
