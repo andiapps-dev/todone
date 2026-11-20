@@ -57,15 +57,33 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
         col.addView(TextView(this).apply { text = "ToDone Voice"; textSize = 22f })
+        col.addView(TextView(this).apply { text = "Version $version: understands where things go, flags guesses for review, saves them while offline"; textSize = 12f })
         col.addView(TextView(this).apply { text = "In ToDone: account menu → Save links from Chrome → make a connection code."; textSize = 13f })
         col.addView(label("ToDone address")); col.addView(server)
         col.addView(label("Connection code")); col.addView(token)
-        col.addView(label("Add tasks to this list (made if it does not exist)")); col.addView(list)
+        col.addView(label("Where things go when you do not say (made if it does not exist)")); col.addView(list)
         col.addView(save)
         col.addView(say, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (96 * resources.displayMetrics.density).toInt()).apply { topMargin = pad })
+        col.addView(TextView(this).apply {
+            text = "Say what you want, for example:\n" +
+                "• “Add milk, eggs and bread to groceries”\n" +
+                "• “Add milk, eggs and bread to shoprite groceries” (goes under the Shoprite task)\n" +
+                "Several items become several tasks. If it cannot tell where something belongs, it puts it in a “Needs review” " +
+                "list with a note and a reminder 5 minutes later, rather than guess. With no connection, it waits on this phone and is sent later."
+            textSize = 12f
+            setPadding(0, pad / 2, 0, 0)
+        })
         col.addView(status)
         setContentView(ScrollView(this).apply { addView(col) })
+        // Anything saved while offline is sent now if we can, and the status line says what is still waiting.
+        thread {
+            val adder = VoiceAdder.forContext(applicationContext)
+            if (VoiceAdder.waiting(this) > 0) adder.flush()
+            val n = VoiceAdder.waiting(this)
+            if (n > 0) say("$n item${if (n == 1) "" else "s"} waiting to send.")
+        }
     }
 
     private fun current() = Config(server.text.toString().trim(), token.text.toString().trim(), list.text.toString().trim().ifBlank { "Inbox" })
@@ -75,6 +93,11 @@ class MainActivity : ComponentActivity() {
     private fun add(words: String) {
         say("Adding “$words”…")
         val cfg = current()
-        thread { say(TodoneClient.addTask(cfg, words).message) }
+        thread {
+            val r = VoiceAdder.forContext(applicationContext).add(words, cfg.list)
+            say(r.message + waitingNote())
+        }
     }
+
+    private fun waitingNote(): String = VoiceAdder.waiting(this).let { if (it > 0) "\n$it waiting to send." else "" }
 }

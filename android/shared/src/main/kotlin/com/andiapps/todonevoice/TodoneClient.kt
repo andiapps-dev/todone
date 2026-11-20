@@ -26,25 +26,46 @@ object Prefs {
     }
 }
 
+/** How an attempt to add a task ended. */
+enum class Outcome {
+    /** The server has it (added now, or already had it from an earlier try). */
+    ADDED,
+    /** No connection or the server is unwell: keep the item and try again later. */
+    RETRY,
+    /** The connection code no longer works: keep the item until a new one is set. */
+    AUTH,
+    /** The server refused this item for good: do not keep it. */
+    REJECTED,
+}
+
 /** What happened when we tried to add a task. `message` is fit to show a person. */
-class AddResult(val ok: Boolean, val message: String, val listName: String = "", val taskId: String = "")
+class AddResult(
+    val outcome: Outcome,
+    val message: String,
+    val listName: String = "",
+    val taskId: String = "",
+) {
+    val ok: Boolean get() = outcome == Outcome.ADDED
+}
 
 /**
- * Adds a task to ToDone through its capture API (POST /api/capture) with a personal
- * connection code. Blocking: call it off the main thread.
+ * Sends a sentence to ToDone (POST /api/capture/say) with a personal connection code. The server works
+ * out the items and which list or task they belong to, never guessing: anything uncertain is put in a
+ * "Needs review" list with a note and a reminder. Blocking: call it off the main thread.
  */
 object TodoneClient {
-    fun addTask(cfg: Config, title: String, due: String? = null, notes: String? = null): AddResult {
-        val clean = title.trim().replace(Regex("\\s+"), " ")
-        if (clean.isEmpty()) return AddResult(false, "There was nothing to add.")
-        if (!cfg.ready) return AddResult(false, "Not set up yet: enter the ToDone address and connection code.")
-        val body = JSONObject()
-            .put("title", clean)
-            .put("newList", cfg.list.ifBlank { "Inbox" }) // an existing list of that name is reused
-        if (!due.isNullOrBlank()) body.put("due", due)
-        if (!notes.isNullOrBlank()) body.put("summary", notes)
+    /**
+     * `id` makes a retry safe: the same id sent twice adds one set of tasks (the server answers the second
+     * with the first). Pass one whenever the sentence might be sent more than once.
+     */
+    fun say(cfg: Config, text: String, defaultList: String, id: String? = null): AddResult {
+        val clean = text.trim().replace(Regex("\\s+"), " ")
+        if (clean.isEmpty()) return AddResult(Outcome.REJECTED, "There was nothing to add.")
+        if (!cfg.ready) return AddResult(Outcome.AUTH, "Not set up yet: enter the ToDone address and connection code.")
+        val body = JSONObject().put("text", clean).put("defaultList", defaultList.ifBlank { "Inbox" })
+        if (!id.isNullOrBlank()) body.put("id", id)
         return try {
-            val conn = URL(cfg.server.trimEnd('/') + "/api/capture").openConnection() as HttpURLConnection
+            val conn = URL(cfg.server.trimEnd('/') + "/api/capture/say").openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
             conn.connectTimeout = 10_000
             conn.readTimeout = 15_000
@@ -53,15 +74,16 @@ object TodoneClient {
             conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = conn.responseCode
-            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            val json = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
+            val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            val json = try { JSONObject(response) } catch (e: Exception) { JSONObject() }
             when {
-                code in 200..299 -> AddResult(true, "Added “$clean” to ${json.optString("listName", cfg.list)}.", json.optString("listName"), json.optString("taskId"))
-                code == 401 -> AddResult(false, "The connection code no longer works. Make a new one in ToDone.")
-                else -> AddResult(false, json.optString("error").ifBlank { "ToDone said $code." })
+                code in 200..299 -> AddResult(Outcome.ADDED, json.optString("message").ifBlank { "Added." }, json.optString("listName"), "")
+                code == 401 -> AddResult(Outcome.AUTH, "The connection code no longer works. Make a new one in ToDone.")
+                code >= 500 || code == 408 || code == 429 -> AddResult(Outcome.RETRY, "ToDone is not answering right now ($code).")
+                else -> AddResult(Outcome.REJECTED, json.optString("error").ifBlank { "ToDone said $code." })
             }
         } catch (e: IOException) {
-            AddResult(false, "Can't reach ${cfg.server}. Are you connected?")
+            AddResult(Outcome.RETRY, "Can't reach ${cfg.server}. Are you connected?")
         }
     }
 }

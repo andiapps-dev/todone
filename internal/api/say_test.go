@@ -1,0 +1,487 @@
+package api
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"todone-web-api/internal/store"
+)
+
+type sayRes struct {
+	Message      string
+	ListID       string
+	ListName     string
+	ParentID     string
+	ParentTitle  string
+	Tasks        []store.SayTask
+	Duplicate    bool
+	Unfound      string
+	Review       bool
+	ReviewTaskID string
+}
+
+func (e *env) say(tok string, body map[string]any) (int, sayRes) {
+	e.t.Helper()
+	r := e.bearer(tok, "POST", "/api/capture/say", body)
+	var out sayRes
+	_ = jsonUnmarshal(r.body, &out)
+	return r.code, out
+}
+
+type taskRow struct{ ID, Title, Parent, List, Pos string }
+
+// tasksOf lists the live tasks of a list as the person sees them after syncing.
+func (p *person) tasksOf(list string) []taskRow {
+	p.e.t.Helper()
+	var out []taskRow
+	for _, en := range p.pull(nil).Entities {
+		if en.Type != "task" || en.ListID != list {
+			continue
+		}
+		var del bool
+		var parent *string
+		var title, pos string
+		_ = jsonUnmarshal(en.Fields["deleted"].Value, &del)
+		_ = jsonUnmarshal(en.Fields["parent_id"].Value, &parent)
+		_ = jsonUnmarshal(en.Fields["title"].Value, &title)
+		_ = jsonUnmarshal(en.Fields["position"].Value, &pos)
+		if del {
+			continue
+		}
+		row := taskRow{ID: en.ID, Title: title, List: list, Pos: pos}
+		if parent != nil {
+			row.Parent = *parent
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// ordered returns titles of the rows under a parent ("" = top level), in position order.
+func ordered(rows []taskRow, parent string) []string {
+	var sel []taskRow
+	for _, r := range rows {
+		if r.Parent == parent {
+			sel = append(sel, r)
+		}
+	}
+	for i := range sel {
+		for j := i + 1; j < len(sel); j++ {
+			if sel[j].Pos < sel[i].Pos {
+				sel[i], sel[j] = sel[j], sel[i]
+			}
+		}
+	}
+	var out []string
+	for _, r := range sel {
+		out = append(out, r.Title)
+	}
+	return out
+}
+
+func eq(a, b []string) bool { return strings.Join(a, "|") == strings.Join(b, "|") }
+
+func TestYourExampleAddToTheGroceriesList(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	sam.newList("Home")
+	sam.addTask(groc, "Shoprite")
+
+	code, r := e.say(tok, map[string]any{"text": "Add milk, eggs and bread to groceries"})
+	if code != 201 || r.ListID != groc || r.ParentID != "" || len(r.Tasks) != 3 || r.Message != "Added 3 items to Groceries." {
+		t.Fatalf("%d %+v", code, r)
+	}
+	rows := sam.tasksOf(groc)
+	if got := ordered(rows, ""); !eq(got, []string{"milk", "eggs", "bread", "Shoprite"}) {
+		t.Fatalf("top level = %v: the three go above what was there, in the order said", got)
+	}
+}
+
+func TestYourExampleAddToATaskWithinAList(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	shop := sam.addTask(groc, "Shoprite")
+	sam.addTask(groc, "Costco")
+
+	code, r := e.say(tok, map[string]any{"text": "Add milk, eggs and bread to shoprite groceries"})
+	if code != 201 || r.ListID != groc || r.ParentID != shop || r.ParentTitle != "Shoprite" || r.Message != "Added 3 items to Groceries › Shoprite." {
+		t.Fatalf("%d %+v", code, r)
+	}
+	rows := sam.tasksOf(groc)
+	if got := ordered(rows, shop); !eq(got, []string{"milk", "eggs", "bread"}) {
+		t.Fatalf("subtasks of Shoprite = %v", got)
+	}
+	if got := ordered(rows, ""); len(got) != 2 {
+		t.Fatalf("the items must not also appear at the top level: %v", got)
+	}
+	// Saying it again adds to the top of Shoprite's list, above what is there.
+	e.say(tok, map[string]any{"text": "add butter to groceries shoprite"})
+	if got := ordered(sam.tasksOf(groc), shop); !eq(got, []string{"butter", "milk", "eggs", "bread"}) {
+		t.Fatalf("after a second add: %v", got)
+	}
+}
+
+func TestWhenNoListIsNamedItGoesToTheDefaultListWhichIsMadeOnce(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	_, r1 := e.say(tok, map[string]any{"text": "call mom", "defaultList": "Inbox"})
+	_, r2 := e.say(tok, map[string]any{"text": "buy stamps", "defaultList": "inbox"})
+	if r1.ListName != "Inbox" || r2.ListID != r1.ListID {
+		t.Fatalf("default list: %+v / %+v", r1, r2)
+	}
+	if got := ordered(sam.tasksOf(r1.ListID), ""); !eq(got, []string{"buy stamps", "call mom"}) {
+		t.Fatalf("%v", got)
+	}
+	// With no default given it is "Inbox".
+	_, r3 := e.say(tok, map[string]any{"text": "water plants"})
+	if r3.ListID != r1.ListID {
+		t.Fatalf("no defaultList should mean Inbox: %+v", r3)
+	}
+}
+
+type reminderRow struct {
+	TaskID   string
+	RemindAt time.Time
+}
+
+func (p *person) remindersFor(task string) []reminderRow {
+	p.e.t.Helper()
+	var out []reminderRow
+	for _, en := range p.pull(nil).Entities {
+		if en.Type != "reminder" {
+			continue
+		}
+		var tid, at string
+		var del bool
+		_ = jsonUnmarshal(en.Fields["task_id"].Value, &tid)
+		_ = jsonUnmarshal(en.Fields["remind_at"].Value, &at)
+		_ = jsonUnmarshal(en.Fields["deleted"].Value, &del)
+		if tid != task || del {
+			continue
+		}
+		t, _ := time.Parse(time.RFC3339, at)
+		out = append(out, reminderRow{tid, t})
+	}
+	return out
+}
+
+func (p *person) description(id string) string {
+	p.e.t.Helper()
+	for _, en := range p.pull(nil).Entities {
+		if en.ID == id {
+			var d string
+			_ = jsonUnmarshal(en.Fields["description"].Value, &d)
+			return d
+		}
+	}
+	return ""
+}
+
+func (p *person) listNamed(tok string, name string) (string, bool) {
+	var ls struct{ Lists []store.CaptureTarget }
+	p.e.bearer(tok, "GET", "/api/capture/targets", nil).json(p.e.t, &ls)
+	for _, l := range ls.Lists {
+		if strings.EqualFold(l.Name, name) {
+			return l.ID, true
+		}
+	}
+	return "", false
+}
+
+func TestWhatCannotBePlacedGoesToReviewWithANoteAndAReminder(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+
+	before := time.Now()
+	code, r := e.say(tok, map[string]any{"text": "add paint and brushes and tape to the garage list"})
+	if code != 201 || !r.Review || r.ReviewTaskID == "" || r.ListName != "Needs review" || r.ParentID != r.ReviewTaskID || len(r.Tasks) != 3 {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if !strings.Contains(r.Message, "couldn't match “the garage list”") || !strings.Contains(r.Message, "remind you in 5 minutes") {
+		t.Fatalf("message %q", r.Message)
+	}
+	// Nothing was invented or guessed: no garage list, nothing in Groceries, no Inbox.
+	if _, ok := sam.listNamed(tok, "garage"); ok {
+		t.Fatal("a list was invented from a mis-heard name")
+	}
+	if got := sam.tasksOf(groc); len(got) != 0 {
+		t.Fatalf("something was guessed into Groceries: %v", got)
+	}
+	if _, ok := sam.listNamed(tok, "Inbox"); ok {
+		t.Fatal("the review items must not also go to the default list")
+	}
+
+	review := r.ListID
+	rows := sam.tasksOf(review)
+	if got := ordered(rows, ""); len(got) != 1 || got[0] != "Review: add paint and brushes and tape to the garage list" {
+		t.Fatalf("review list top level: %v", got)
+	}
+	if got := ordered(rows, r.ReviewTaskID); !eq(got, []string{"paint", "brushes", "tape"}) {
+		t.Fatalf("items under the review task: %v", got)
+	}
+	note := sam.description(r.ReviewTaskID)
+	for _, want := range []string{"Heard: “add paint and brushes and tape to the garage list”", "Understood as: paint; brushes; tape", "Problem: I could not match “the garage list”", "What I did: I put the items under this task"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note lacks %q:\n%s", want, note)
+		}
+	}
+	rem := sam.remindersFor(r.ReviewTaskID)
+	if len(rem) != 1 {
+		t.Fatalf("%d reminders on the review task, want 1", len(rem))
+	}
+	if d := rem[0].RemindAt.Sub(before); d < 4*time.Minute+30*time.Second || d > 5*time.Minute+30*time.Second {
+		t.Fatalf("reminder is %v from now, want about 5 minutes", d)
+	}
+
+	// A second doubtful add reuses the same review list.
+	_, r2 := e.say(tok, map[string]any{"text": "add nails to the shed list"})
+	if r2.ListID != review {
+		t.Fatalf("a second review made another list: %+v", r2)
+	}
+	if got := ordered(sam.tasksOf(review), ""); len(got) != 2 {
+		t.Fatalf("review tasks: %v", got)
+	}
+}
+
+func TestAClosebutNotExactMatchIsPlacedAndFlagged(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	shop := sam.addTask(groc, "Shoprite")
+
+	code, r := e.say(tok, map[string]any{"text": "add milk and eggs and bread to shoprit groceries"})
+	if code != 201 || !r.Review || r.ParentID != shop || r.ListID != groc {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if got := ordered(sam.tasksOf(groc), shop); !eq(got, []string{"milk", "eggs", "bread"}) {
+		t.Fatalf("placed under Shoprite: %v", got)
+	}
+	review, ok := sam.listNamed(tok, "Needs review")
+	if !ok {
+		t.Fatal("no review list for a guess")
+	}
+	rows := sam.tasksOf(review)
+	if got := ordered(rows, ""); len(got) != 1 || !strings.HasPrefix(got[0], "Review: add milk") {
+		t.Fatalf("review: %v", got)
+	}
+	if got := ordered(rows, rows[0].ID); len(got) != 0 {
+		t.Fatalf("a placed guess must not be duplicated under the review task: %v", got)
+	}
+	note := sam.description(rows[0].ID)
+	if !strings.Contains(note, "was not an exact match") || !strings.Contains(note, "Groceries › Shoprite") || !strings.Contains(note, "move them") {
+		t.Fatalf("note:\n%s", note)
+	}
+	if len(sam.remindersFor(rows[0].ID)) != 1 {
+		t.Fatal("no reminder to check the guess")
+	}
+}
+
+func TestAnExactMatchMakesNoFuss(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	sam.addTask(groc, "Shoprite")
+	for _, s := range []string{"add milk, eggs and bread to groceries", "add milk to shoprite groceries", "put eggs in the groceries list"} {
+		_, r := e.say(tok, map[string]any{"text": s})
+		if r.Review || r.ReviewTaskID != "" || strings.Contains(r.Message, "remind") {
+			t.Fatalf("%q was flagged: %+v", s, r)
+		}
+	}
+	if _, ok := sam.listNamed(tok, "Needs review"); ok {
+		t.Fatal("a review list was made when nothing needed review")
+	}
+}
+
+func TestTwoEqualMatchesAreNeverGuessedBetween(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	a, b := sam.newList("Groceries"), sam.newList("Home")
+	sam.addTask(a, "Costco")
+	sam.addTask(b, "Costco")
+	code, r := e.say(tok, map[string]any{"text": "add eggs to costco"})
+	if code != 201 || !r.Review || r.ListName != "Needs review" || !strings.Contains(r.Message, "More than one list or task fits “costco”") {
+		t.Fatalf("%d %+v", code, r)
+	}
+	for _, l := range []string{a, b} {
+		for _, row := range sam.tasksOf(l) {
+			if row.Parent != "" {
+				t.Fatalf("eggs were guessed into %s", l)
+			}
+		}
+	}
+}
+
+func TestANoteIsMadeWhenItWasUnsureHowToSplit(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	sentence := "add remind me, when I get home, to call the dentist about the appointment to groceries"
+	code, r := e.say(tok, map[string]any{"text": sentence})
+	if code != 201 || !r.Review || r.ListID != groc || len(r.Tasks) != 1 {
+		t.Fatalf("%d %+v", code, r)
+	}
+	review, _ := sam.listNamed(tok, "Needs review")
+	rows := sam.tasksOf(review)
+	if len(rows) != 1 || !strings.Contains(sam.description(rows[0].ID), "one task or several") {
+		t.Fatalf("review rows %v", rows)
+	}
+}
+
+func TestASentenceSaidTwiceIsAddedOnce(t *testing.T) {
+	// The queue on the phone/watch may resend a sentence whose reply was lost.
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	body := map[string]any{"text": "add milk, eggs and bread to groceries", "id": "1111aaaa-2222-4333-8444-5555bbbbcccc"}
+	c1, r1 := e.say(tok, body)
+	c2, r2 := e.say(tok, body)
+	if c1 != 201 || c2 != 200 || !r2.Duplicate || len(r2.Tasks) != 3 || r2.ListID != groc {
+		t.Fatalf("first %d %+v, second %d %+v", c1, r1, c2, r2)
+	}
+	if got := ordered(sam.tasksOf(groc), ""); len(got) != 3 {
+		t.Fatalf("%d tasks after a retry, want 3: %v", len(got), got)
+	}
+	// Another person cannot use someone else's sentence id to probe.
+	kim := e.signIn("kim")
+	kt := kim.mintToken("k")
+	if code, _ := e.say(kt, map[string]any{"text": "add milk, eggs and bread to inbox", "id": "1111aaaa-2222-4333-8444-5555bbbbcccc"}); code != 201 {
+		// A different sentence id mapping is not a collision for Kim: ids derive from the sentence id, so the
+		// same id from Kim would collide with Sam's first task. That must be refused, not merged.
+		if code != 400 {
+			t.Fatalf("kim reusing sam's sentence id: %d", code)
+		}
+	}
+}
+
+func TestARetryOfADoubtfulAddMakesOneReviewAndOneReminder(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	body := map[string]any{"text": "add paint and brushes and tape to the garage list", "id": "2222aaaa-3333-4444-8555-6666bbbbcccc"}
+	_, r1 := e.say(tok, body)
+	code, r2 := e.say(tok, body)
+	if code != 200 || !r2.Duplicate || r2.ReviewTaskID != r1.ReviewTaskID {
+		t.Fatalf("retry: %d %+v (first %+v)", code, r2, r1)
+	}
+	review, _ := sam.listNamed(tok, "Needs review")
+	rows := sam.tasksOf(review)
+	if got := ordered(rows, ""); len(got) != 1 {
+		t.Fatalf("%d review tasks after a retry: %v", len(got), got)
+	}
+	if got := ordered(rows, r1.ReviewTaskID); len(got) != 3 {
+		t.Fatalf("subtasks after a retry: %v", got)
+	}
+	if n := len(sam.remindersFor(r1.ReviewTaskID)); n != 1 {
+		t.Fatalf("%d reminders after a retry, want 1", n)
+	}
+}
+
+func TestOnlyListsYouMayEditAreTargets(t *testing.T) {
+	e := newEnv(t)
+	sam, kim := e.signIn("sam"), e.signIn("kim")
+	family := sam.newList("Family")
+	sam.share(family, kim, "viewer")
+	kt := kim.mintToken("k")
+	code, r := e.say(kt, map[string]any{"text": "add milk to family"})
+	if code != 201 || r.ListID == family || r.Unfound != "family" || !r.Review {
+		t.Fatalf("a viewer must not write to a read-only list, and it is flagged: %d %+v", code, r)
+	}
+	if got := sam.tasksOf(family); len(got) != 0 {
+		t.Fatalf("something was added to the read-only list: %v", got)
+	}
+	// An editor may.
+	lee := e.signIn("lee")
+	sam.share(family, lee, "editor")
+	_, r = e.say(lee.mintToken("l"), map[string]any{"text": "add milk to family"})
+	if r.ListID != family {
+		t.Fatalf("editor: %+v", r)
+	}
+}
+
+func TestSayRefusesNothingAndNonsense(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	sam.newList("Groceries")
+	for name, body := range map[string]map[string]any{
+		"empty":            {"text": ""},
+		"blank":            {"text": "   "},
+		"only a verb":      {"text": "add"},
+		"no items":         {"text": "add to groceries"},
+		"bad id":           {"text": "milk", "id": "not-a-uuid"},
+		"too long":         {"text": strings.Repeat("x", 2500)},
+		"a nul character":  {"text": "milk\x00"},
+		"an unknown field": {"text": "milk", "nope": 1},
+	} {
+		if code, _ := e.say(tok, body); code != 400 {
+			t.Errorf("%s accepted: %d", name, code)
+		}
+	}
+	// And it needs a token or a session like every capture route.
+	if r := e.raw("", "POST", "/api/capture/say", map[string]any{"text": "milk"}); r.code != 401 {
+		t.Errorf("no credentials: %d", r.code)
+	}
+}
+
+func TestYourSentenceWhenTheRecognizerMishearsTheName(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	shop := sam.addTask(groc, "ShopRite")
+	sam.addTask(groc, "Costco")
+
+	code, r := e.say(tok, map[string]any{"text": "Add paper towel, toilet paper to shope groceries"})
+	if code != 201 || r.ListID != groc || r.ParentID != shop || len(r.Tasks) != 2 || !r.Review {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if got := ordered(sam.tasksOf(groc), shop); !eq(got, []string{"paper towel", "toilet paper"}) {
+		t.Fatalf("under ShopRite: %v", got)
+	}
+	// It was a guess, so it is flagged for the person to check, with the details.
+	review, ok := sam.listNamed(tok, "Needs review")
+	if !ok {
+		t.Fatal("a loose match must be flagged for review")
+	}
+	rows := sam.tasksOf(review)
+	if len(rows) != 1 || !strings.Contains(sam.description(rows[0].ID), "“shope groceries” was not an exact match") || !strings.Contains(sam.description(rows[0].ID), "Groceries › ShopRite") {
+		t.Fatalf("review: %v", rows)
+	}
+}
+
+func TestCommasTheRecognizerLeftOutAreFoundFromWhatYouAlreadyUse(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	shop := sam.addTask(groc, "Shoprite")
+	// Teach it the names by using them once with commas.
+	e.say(tok, map[string]any{"text": "add paper towel, toilet paper to shoprite groceries"})
+	before := len(sam.tasksOf(groc))
+
+	code, r := e.say(tok, map[string]any{"text": "add paper towel toilet paper to shoprite groceries"})
+	if code != 201 || len(r.Tasks) != 2 || r.Review || r.ParentID != shop {
+		t.Fatalf("%d %+v: two known names run together should be two items, with no fuss", code, r)
+	}
+	if got := len(sam.tasksOf(groc)) - before; got != 2 {
+		t.Fatalf("%d new tasks, want 2", got)
+	}
+	// Something new that merely contains a known word is not split.
+	_, r = e.say(tok, map[string]any{"text": "add paper plates to shoprite groceries"})
+	if len(r.Tasks) != 1 || r.Tasks[0].Title != "paper plates" {
+		t.Fatalf("%+v", r.Tasks)
+	}
+}

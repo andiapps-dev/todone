@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,6 +63,10 @@ type CaptureReq struct {
 	NewList string `json:"newList"`
 	// Due is an optional due date, "YYYY-MM-DD".
 	Due string `json:"due"`
+	// ID is an optional id for the new task (a lower-case UUID the client makes up). It makes a
+	// retry safe: if the first attempt reached the server but the reply was lost, sending the
+	// same id again returns that task instead of adding a second one.
+	ID string `json:"id"`
 }
 
 type CaptureRes struct {
@@ -123,6 +128,24 @@ func (s *Store) Capture(ctx context.Context, userID string, r CaptureReq) (Captu
 	summary := truncate(strings.TrimSpace(r.Summary), 10000)
 	if strings.ContainsRune(title+summary, 0) {
 		return CaptureRes{}, bad("text must not contain NUL characters")
+	}
+
+	if r.ID != "" {
+		if !merge.ValidID(r.ID) {
+			return CaptureRes{}, bad("id must be a lower-case UUID")
+		}
+		// Already added by an earlier attempt? Say so, and add nothing.
+		var existingList string
+		err := s.db.QueryRowContext(ctx, `SELECT list_id::text FROM entities WHERE type='task' AND id=$1`, r.ID).Scan(&existingList)
+		if err == nil {
+			if _, rerr := listRole(ctx, s.db, existingList, userID); rerr != nil {
+				return CaptureRes{}, bad("that id is already in use") // someone else's; say nothing more
+			}
+			return CaptureRes{ListID: existingList, ListName: s.listName(ctx, existingList), TaskID: r.ID, Duplicate: true}, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return CaptureRes{}, err
+		}
 	}
 
 	var res CaptureRes
@@ -199,7 +222,10 @@ WHERE type='task' AND list_id=$1 AND COALESCE((fields->'deleted'->>'value')::boo
 	if err != nil {
 		return CaptureRes{}, err
 	}
-	taskID := uuid.NewString()
+	taskID := r.ID
+	if taskID == "" {
+		taskID = uuid.NewString()
+	}
 	fields := map[string]merge.FieldState{
 		"list_id":   s.serverField(jsonString(listID)),
 		"parent_id": s.serverField(json.RawMessage("null")),

@@ -16,8 +16,9 @@ class QuickAddActivity : ComponentActivity() {
             finish()
         } else {
             val cfg = Prefs.load(this)
+            val adder = VoiceAdder.forContext(applicationContext)
             thread {
-                val result = TodoneClient.addTask(cfg, words)
+                val result = adder.add(words, cfg.list)
                 runOnUiThread { toast(result.message); finish() }
             }
         }

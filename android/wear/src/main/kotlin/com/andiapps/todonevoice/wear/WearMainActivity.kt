@@ -11,7 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.andiapps.todonevoice.Prefs
 import com.andiapps.todonevoice.Speech
-import com.andiapps.todonevoice.TodoneClient
+import com.andiapps.todonevoice.VoiceAdder
 import com.google.android.gms.wearable.Wearable
 import kotlin.concurrent.thread
 
@@ -59,10 +59,11 @@ class WearMainActivity : ComponentActivity() {
     private fun add(words: String) {
         show("Adding “$words”…")
         val cfg = Prefs.load(this)
+        val adder = VoiceAdder.forContext(applicationContext)
         thread {
-            val r = TodoneClient.addTask(cfg, words)
+            val r = adder.add(words, cfg.list)
             show(r.message)
-            if (r.ok) buzz()
+            if (r.added > 0 || r.queued > 0) buzz() // saved either way: on the server, or here until online
         }
     }
 

@@ -118,7 +118,7 @@ or the person is blocked or loses access.
 | `POST /api/tokens` `{label}` | make one; the secret is returned **once** (`{token, item}`); at most 10 — cookie only |
 | `DELETE /api/tokens/{id}` | revoke one at once — cookie only |
 | `GET /api/capture/targets` | `{lists:[{id,name,role}]}`: lists the person owns or may edit, by name — cookie or code |
-| `POST /api/capture` | `{url, title, summary, due, listId}` **or** `{…, newList}` — cookie or code. `url` and `due` (`YYYY-MM-DD`) are optional; with no `url` it is a plain task from words (needs a `title`), which is what the phone and watch voice app sends |
+| `POST /api/capture` | `{url, title, summary, due, listId}` **or** `{…, newList}` — cookie or code. `url`, `due` (`YYYY-MM-DD`) and `id` are optional (`id` is a lower-case UUID the client makes up: sending the same one again returns that task with `duplicate:true` instead of adding another, which makes retries from a queue safe); with no `url` it is a plain task from words (needs a `title`), which is what the phone and watch voice app sends |
 
 `POST /api/capture` answers `201 {listId, listName, taskId, duplicate:false}`, or
 `200 … duplicate:true` when the page (ignoring its `#fragment`) is already in the
@@ -144,6 +144,38 @@ On a phone, the installed app is a **Web Share Target** (Android): sharing a pag
 ToDone opens `/share?title=&text=&url=`, which shows "save to which list" and adds the
 task locally (so it works offline and syncs like any other edit). iPhone has no such
 feature for web apps, so there is no iPhone share route yet.
+
+### Saying a sentence: `POST /api/capture/say`
+
+For voice and typed shortcuts. Body: `{text, id?, defaultList?, reviewList?}`. The server works out the
+items and where they go from the person's own lists and tasks:
+
+- `Add milk, eggs and bread to groceries` → three tasks at the top of the list *Groceries*.
+- `Add milk, eggs and bread to shoprite groceries` → three **subtasks** of the task *Shoprite* in *Groceries*
+  (either word order, filler like "the / my / list / task / under / in" is ignored, plural endings fold).
+- Speech recognizers often leave commas out, so a lone phrase made entirely of names you already use as
+  tasks ("paper towel toilet paper", when both exist) is split into those items. A phrase containing anything
+  new is left as one task. Names that run together or apart ("shop rite" / "shoprite") count as the same.
+- A name that was heard roughly ("shope" for "ShopRite") is matched by the closest whole phrase, but only if one
+  candidate is clearly closest, and it is **placed and flagged for review** (never silent). Two equally close
+  candidates are never guessed between.
+- No destination (`buy milk`) → `defaultList` (default `Inbox`, made if missing). Items are split only when
+  the words look like a list (a comma, or two "and"s): "salt and pepper" stays one.
+- Only lists you may edit are destinations; a viewer's list is never written to.
+
+**It does not guess.** An exact match is placed with no fuss. Anything else is flagged for review in the
+list `reviewList` (default `Needs review`, made if missing): a **"Review: <what you said>"** task whose notes say
+what was heard, how it was understood, the problem and what was done, with the person's own reminder set for
+**5 minutes later**.
+- *No match, or more than one thing fits* (`add paint to the garage list`): the items are **not** put in any real
+  list; they go under the review task, as its subtasks.
+- *A close but not exact match* (a speech recognizer's slip, `shoprit`): placed in the best match **and** a review
+  task is made so it gets checked.
+- *Unsure whether it was one task or several, or too many items*: placed, and a review task is made.
+
+The response has a ready-to-show `message` (`"Added 3 items to Groceries › Shoprite."`, or why it needs a
+look), `listId/listName`, `parentId/parentTitle`, `tasks`, `review`/`reviewTaskId`, `duplicate`. `id` makes a retry
+safe: every task id (and the review task and its reminder) is derived from it, so a resend adds nothing.
 
 ## Not built yet
 

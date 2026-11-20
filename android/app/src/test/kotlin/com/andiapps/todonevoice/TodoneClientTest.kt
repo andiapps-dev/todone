@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetSocketAddress
 
-/** The client against a stand-in server that speaks ToDone's capture API (see docs/API.md). */
+/** The client against a stand-in server that speaks ToDone's /api/capture/say (see docs/API.md). */
 class TodoneClientTest {
     private var server: HttpServer? = null
     private var seenPath = ""
@@ -33,52 +33,64 @@ class TodoneClientTest {
 
     @After fun stop() { server?.stop(0) }
 
-    @Test fun sendsTheWordsToTheCaptureApiWithTheCode() {
-        val url = serve(201, """{"listId":"l1","listName":"Groceries","taskId":"t1","duplicate":false}""")
-        val r = TodoneClient.addTask(Config(url + "/", "tdn_secret", "Groceries"), "  Buy   milk ", due = "2026-12-01", notes = "the oat one")
+    @Test fun sendsTheSentenceWithTheCodeAndShowsTheServersAnswer() {
+        val url = serve(201, """{"message":"Added 3 items to Groceries › Shoprite.","listName":"Groceries","tasks":[]}""")
+        val r = TodoneClient.say(Config(url + "/", "tdn_secret", "Inbox"), "  add milk,  eggs and bread to shoprite groceries ", "Inbox", id = "abc-1")
         assertTrue(r.message, r.ok)
-        assertEquals("Added “Buy milk” to Groceries.", r.message)
-        assertEquals("t1", r.taskId)
-        assertEquals("/api/capture POST", seenPath)
+        assertEquals("Added 3 items to Groceries › Shoprite.", r.message) // the server decides and words it
+        assertEquals("/api/capture/say POST", seenPath)
         assertEquals("Bearer tdn_secret", seenAuth)
-        assertEquals("Buy milk", seenBody.getString("title")) // whitespace tidied
-        assertEquals("Groceries", seenBody.getString("newList"))
-        assertEquals("2026-12-01", seenBody.getString("due"))
-        assertEquals("the oat one", seenBody.getString("summary"))
-        assertFalse("a plain task has no link", seenBody.has("url"))
+        assertEquals("add milk, eggs and bread to shoprite groceries", seenBody.getString("text")) // whitespace tidied, nothing else
+        assertEquals("Inbox", seenBody.getString("defaultList"))
+        assertEquals("abc-1", seenBody.getString("id"))
     }
 
-    @Test fun leavesOutWhatWasNotGiven() {
-        val url = serve(201, """{"listName":"Inbox","taskId":"t"}""")
-        TodoneClient.addTask(Config(url, "tdn_x", ""), "Call mom")
-        assertFalse(seenBody.has("due"))
-        assertFalse(seenBody.has("summary"))
-        assertEquals("a blank default list means Inbox", "Inbox", seenBody.getString("newList"))
+    @Test fun aBlankDefaultListMeansInboxAndNoIdIsLeftOut() {
+        val url = serve(201, """{"message":"Added “x” to Inbox."}""")
+        TodoneClient.say(Config(url, "tdn_x", ""), "x", "")
+        assertEquals("Inbox", seenBody.getString("defaultList"))
+        assertFalse(seenBody.has("id"))
     }
 
-    @Test fun saysSoWhenTheCodeNoLongerWorks() {
+    @Test fun anAnswerThatNeedsReviewIsStillAnAddedAnswer() {
+        // The server never guesses: it files doubtful things for review and says so. That is a success here.
+        val url = serve(201, """{"message":"I couldn't match “the garage list” to one of your lists or tasks, so I put 2 items in “Needs review” and will remind you in 5 minutes to review it.","review":true}""")
+        val r = TodoneClient.say(Config(url, "tdn_x", "Inbox"), "add paint and tape to the garage list", "Inbox")
+        assertEquals(Outcome.ADDED, r.outcome)
+        assertTrue(r.message, r.message.contains("remind you in 5 minutes"))
+    }
+
+    @Test fun anExpiredCodeKeepsTheSentence() {
         val url = serve(401, """{"error":"not signed in"}""")
-        val r = TodoneClient.addTask(Config(url, "tdn_old", "Inbox"), "x")
-        assertFalse(r.ok)
+        val r = TodoneClient.say(Config(url, "tdn_old", "Inbox"), "x", "Inbox")
+        assertEquals(Outcome.AUTH, r.outcome)
         assertTrue(r.message, r.message.contains("connection code"))
     }
 
-    @Test fun passesOnTheServersOwnExplanation() {
-        val url = serve(400, """{"error":"bad request: due must be a date like 2026-12-01"}""")
-        val r = TodoneClient.addTask(Config(url, "tdn_x", "Inbox"), "x", due = "soon")
-        assertFalse(r.ok)
-        assertTrue(r.message, r.message.contains("due must be a date"))
+    @Test fun aServerThatIsDownIsRetriedNotDropped() {
+        for (code in listOf(500, 502, 503, 429, 408)) {
+            val url = serve(code, "{}")
+            assertEquals("status $code", Outcome.RETRY, TodoneClient.say(Config(url, "tdn_x", "Inbox"), "x", "Inbox").outcome)
+            server?.stop(0)
+        }
+    }
+
+    @Test fun aRefusalIsFinalAndPassesOnTheServersWords() {
+        val url = serve(400, """{"error":"bad request: there was nothing to add"}""")
+        val r = TodoneClient.say(Config(url, "tdn_x", "Inbox"), "add", "Inbox")
+        assertEquals(Outcome.REJECTED, r.outcome)
+        assertTrue(r.message, r.message.contains("nothing to add"))
     }
 
     @Test fun saysSoWhenTheServerCannotBeReached() {
-        val r = TodoneClient.addTask(Config("http://127.0.0.1:1", "tdn_x", "Inbox"), "x")
-        assertFalse(r.ok)
+        val r = TodoneClient.say(Config("http://127.0.0.1:1", "tdn_x", "Inbox"), "x", "Inbox")
+        assertEquals(Outcome.RETRY, r.outcome)
         assertTrue(r.message, r.message.startsWith("Can't reach"))
     }
 
     @Test fun refusesNothingAndUnsetupWithoutCallingAnyone() {
-        assertFalse(TodoneClient.addTask(Config("http://x", "tdn", "Inbox"), "   ").ok)
-        assertFalse(TodoneClient.addTask(Config("", "", "Inbox"), "something").ok)
-        assertFalse(TodoneClient.addTask(Config("http://x", "", "Inbox"), "something").ok)
+        assertEquals(Outcome.REJECTED, TodoneClient.say(Config("http://x", "tdn", "Inbox"), "   ", "Inbox").outcome)
+        assertEquals(Outcome.AUTH, TodoneClient.say(Config("", "", "Inbox"), "something", "Inbox").outcome)
+        assertEquals(Outcome.AUTH, TodoneClient.say(Config("http://x", "", "Inbox"), "something", "Inbox").outcome)
     }
 }

@@ -1,11 +1,9 @@
 plugins {
     id("com.android.application")
-    id("com.google.devtools.ksp")
 }
 
 android {
     namespace = "com.andiapps.todonevoice"
-    // appfunctions needs compileSdk 37 and AGP 9.1+.
     compileSdk = 37
 
     defaultConfig {
@@ -15,8 +13,8 @@ android {
         applicationId = "com.andiapps.todonevoice"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 4
+        versionName = "0.4"
     }
 
     buildTypes {
@@ -46,8 +44,7 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    // Sends items that were saved while offline, in the background, once there is a connection.
+    implementation("androidx.work:work-runtime:2.9.1")
 
-    // Lets Gemini (and other agents) call "add a task" in this app.
-    implementation("androidx.appfunctions:appfunctions:1.0.0")
-    ksp("androidx.appfunctions:appfunctions-compiler:1.0.0")
 }

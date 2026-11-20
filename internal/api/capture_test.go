@@ -400,3 +400,38 @@ func TestAThingSaidOutLoudIsATaskWithNoLinkAndAnOptionalDueDate(t *testing.T) {
 		}
 	}
 }
+
+func TestARetryWithTheSameIdAddsNothingTheSecondTime(t *testing.T) {
+	// The phone and watch queue items while offline and may resend one whose reply was lost.
+	e := newEnv(t)
+	sam, kim := e.signIn("sam"), e.signIn("kim")
+	tok := sam.mintToken("Watch")
+	id := "1111aaaa-2222-4333-8444-5555bbbbcccc"
+	body := map[string]any{"title": "Buy milk", "newList": "Inbox", "id": id}
+	r1 := e.bearer(tok, "POST", "/api/capture", body)
+	r2 := e.bearer(tok, "POST", "/api/capture", body)
+	var c1, c2 captured
+	r1.json(t, &c1)
+	r2.json(t, &c2)
+	if r1.code != 201 || r2.code != 200 || c1.TaskID != id || c2.TaskID != id || !c2.Duplicate || c2.ListID != c1.ListID {
+		t.Fatalf("first %d %+v, second %d %+v", r1.code, c1, r2.code, c2)
+	}
+	if got := sam.titlesInOrder(c1.ListID); len(got) != 1 {
+		t.Fatalf("%d tasks after a retry, want 1", len(got))
+	}
+	var lists struct{ Lists []store.CaptureTarget }
+	e.bearer(tok, "GET", "/api/capture/targets", nil).json(t, &lists)
+	if len(lists.Lists) != 1 {
+		t.Fatalf("a retry made %d lists", len(lists.Lists))
+	}
+	// Someone else cannot probe or take over an id that is already a task of yours.
+	kt := kim.mintToken("k")
+	if r := e.bearer(kt, "POST", "/api/capture", map[string]any{"title": "x", "newList": "Mine", "id": id}); r.code != 400 {
+		t.Fatalf("another person reusing the id: %d", r.code)
+	}
+	for _, bad := range []string{"not-a-uuid", "1111aaaa-2222-4333-8444-5555bbbbcccG", strings.ToUpper(id)} {
+		if r := e.bearer(tok, "POST", "/api/capture", map[string]any{"title": "x", "newList": "Inbox", "id": bad}); r.code != 400 {
+			t.Errorf("id %q accepted: %d", bad, r.code)
+		}
+	}
+}

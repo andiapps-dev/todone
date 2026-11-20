@@ -45,6 +45,28 @@ func (s *Server) capture(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, res)
 }
 
+// say adds what a sentence asks for: "Add milk, eggs and bread to shoprite groceries" (see store.CaptureSay).
+func (s *Server) say(w http.ResponseWriter, r *http.Request) {
+	var req store.SayReq
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.store.CaptureSay(r.Context(), auth.User(r.Context()).ID, req)
+	if err != nil {
+		if errors.Is(err, store.ErrBadRequest) {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		storeErr(w, err)
+		return
+	}
+	code := http.StatusCreated
+	if res.Duplicate {
+		code = http.StatusOK
+	}
+	writeJSON(w, code, res)
+}
+
 // ---- capture tokens (the signed-in browser only; a token cannot manage tokens) ----
 
 func (s *Server) tokensList(w http.ResponseWriter, r *http.Request) {

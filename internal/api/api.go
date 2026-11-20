@@ -119,6 +119,7 @@ func (s *Server) Handler() http.Handler {
 	capture := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.RequireOrToken(h)) }
 	capture("GET /api/capture/targets", s.captureTargets)
 	capture("POST /api/capture", s.capture)
+	capture("POST /api/capture/say", s.say)
 	api("GET /api/tokens", s.tokensList)
 	api("POST /api/tokens", s.tokensCreate)
 	api("DELETE /api/tokens/{id}", s.tokensDelete)
