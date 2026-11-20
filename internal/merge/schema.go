@@ -6,6 +6,7 @@ import (
 	"fmt"
 	googleuuid "github.com/google/uuid"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -56,6 +57,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"title":       {Required: true, Validate: str(1, 500)},
 		"description": {Validate: str(0, 10000)},
 		"completed":   {Validate: boolean},
+		"important":   {Validate: boolean}, // starred; shared by everyone on the list
 		"due_date":    {Validate: nullable(date)},
 		"position":    {Required: true, Validate: position},
 		"deleted":     {Validate: boolean},
@@ -69,6 +71,15 @@ var Schemas = map[string]map[string]FieldSpec{
 		// server needs to keep a daily 9:00 at 9:00 across daylight saving.
 		"repeat": {Validate: oneOf(recur.Repeats)},
 		"tz":     {Validate: str(0, 64)},
+		// "follow": fires at the same clock time wherever the person is (the server
+		// uses the zone their device last reported); "fixed": stays on tz.
+		// Absent (older reminders) behaves as fixed.
+		"tz_mode": {Validate: oneOf([]string{"", "follow", "fixed"})},
+		// The clock time ("09:00") a following reminder fires at.
+		"wall": {Validate: clockTime},
+		// Weekly: weekdays 0 (Sunday) to 6. Monthly: days 1 to 31, or -1 for the
+		// last day. Empty means the day of the first reminder time.
+		"repeat_days": {Validate: dayList},
 		// The occurrence the person has acknowledged (it matches remind_at, or
 		// last_due for a repeating reminder). last_due is written by the server
 		// when it moves a repeating reminder on: the occurrence that just fired.
@@ -109,6 +120,11 @@ func str(min, max int) func(json.RawMessage) error {
 		if err != nil {
 			return err
 		}
+		// Postgres cannot store \u0000 in jsonb: left in, it would fail the whole
+		// request as a server error rather than being refused as bad input.
+		if strings.ContainsRune(s, 0) {
+			return errors.New("must not contain a NUL character")
+		}
 		if n := utf8.RuneCountInString(s); n < min || n > max {
 			return fmt.Errorf("length must be %d-%d", min, max)
 		}
@@ -129,6 +145,39 @@ func oneOf(allowed []string) func(json.RawMessage) error {
 		}
 		return errors.New("not an allowed value")
 	}
+}
+
+// dayList accepts up to 31 whole numbers from -1 to 31 (0 is Sunday for a
+// weekly reminder). Which are meaningful depends on the reminder's repeat; the
+// server ignores the rest.
+func dayList(v json.RawMessage) error {
+	var xs []int
+	if string(v) == "null" || json.Unmarshal(v, &xs) != nil {
+		return errors.New("must be a list of whole numbers")
+	}
+	if len(xs) > 31 {
+		return errors.New("at most 31 days")
+	}
+	for _, x := range xs {
+		if x < -1 || x > 31 {
+			return errors.New("days must be from -1 to 31")
+		}
+	}
+	return nil
+}
+
+func clockTime(v json.RawMessage) error {
+	s, err := asString(v)
+	if err != nil {
+		return err
+	}
+	if s == "" {
+		return nil
+	}
+	if _, err := recur.ParseClock(s); err != nil {
+		return errors.New("must look like 09:00")
+	}
+	return nil
 }
 
 func boolean(v json.RawMessage) error {

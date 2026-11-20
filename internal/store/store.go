@@ -45,6 +45,8 @@ type Store struct {
 	srv *hlc.Clock
 	// maxSessionAge caps a sign-in's lifetime even when sliding expiry would extend it.
 	maxSessionAge time.Duration
+	// adminFresh limits how long a session is believed to belong to an admin.
+	adminFresh time.Duration
 }
 
 // SetNotifier registers a callback invoked (after commit) when a list changes
@@ -335,8 +337,11 @@ type Conflict struct {
 
 func (s *Store) Conflicts(ctx context.Context, userID string) ([]Conflict, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, list_id, entity_type, entity_id, field, loser_value::text, winner_value::text, loser_stamp, winner_stamp
-FROM conflicts WHERE loser_user=$1 AND dismissed_at IS NULL ORDER BY id`, userID)
+SELECT c.id, c.list_id, c.entity_type, c.entity_id, c.field, c.loser_value::text, c.winner_value::text, c.loser_stamp, c.winner_stamp
+FROM conflicts c WHERE c.loser_user=$1 AND c.dismissed_at IS NULL
+  AND (EXISTS (SELECT 1 FROM lists l WHERE l.id = c.list_id AND l.owner_id = $1)
+    OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = c.list_id AND m.user_id = $1))
+ORDER BY c.id`, userID)
 	if err != nil {
 		return nil, err
 	}

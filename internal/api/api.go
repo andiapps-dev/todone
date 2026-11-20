@@ -40,6 +40,8 @@ type Server struct {
 	pages  fs.FS // optional embedded pages (the sign-in check)
 	app    fs.FS // optional built PWA, served at /
 	pcfg   *pushState
+	// httpsSite: the public URL is https, so browsers are told never to use http.
+	httpsSite bool
 }
 
 func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
@@ -47,7 +49,7 @@ func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
 	if err != nil || u.Host == "" {
 		return nil, fmt.Errorf("bad base URL %q", baseURL)
 	}
-	s := &Server{store: st, auth: a, hub: NewHub(), origin: u.Scheme + "://" + u.Host, ping: pingInterval}
+	s := &Server{store: st, auth: a, hub: NewHub(), origin: u.Scheme + "://" + u.Host, ping: pingInterval, httpsSite: u.Scheme == "https"}
 	st.SetNotifier(func(e store.Event) { go s.fanout(e) })
 	return s, nil
 }
@@ -100,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/sync/push", s.push)
 	api("POST /api/sync/pull", s.pull)
 	api("GET /api/events", s.events)
+	api("GET /api/people", s.people)
 	api("GET /api/lists/{id}/members", s.members)
 	api("PUT /api/lists/{id}/members/{username}", s.shareWith)
 	api("DELETE /api/lists/{id}/members/{userID}", s.unshare)
@@ -109,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/push/test", s.pushTest)
 	api("GET /api/settings", s.settingsGet)
 	api("PUT /api/settings", s.settingsPut)
+	api("PUT /api/settings/zone", s.settingsZone)
 	api("POST /api/reminders/{id}/snooze", s.reminderSnooze)
 	api("POST /api/reminders/{id}/done", s.reminderDone)
 	admin := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(s.adminOnly(h))) }
@@ -136,6 +140,12 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		if s.httpsSite {
+			// Not includeSubDomains: other *.example.org hosts are plain http on the LAN.
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
 		}
@@ -307,6 +317,21 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// people suggests who to share a list with (see store.SearchPeople).
+func (s *Server) people(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	if len([]rune(q)) > 50 {
+		writeErr(w, http.StatusBadRequest, "search text is too long")
+		return
+	}
+	ps, err := s.store.SearchPeople(r.Context(), auth.User(r.Context()).ID, q)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"people": ps})
+}
+
 func (s *Server) members(w http.ResponseWriter, r *http.Request) {
 	ms, err := s.store.ListMembers(r.Context(), auth.User(r.Context()).ID, r.PathValue("id"))
 	if err != nil {
@@ -434,6 +459,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, "retry: 3000\nevent: hello\ndata: {}\n\n")
 	flusher.Flush()
 
+	// A stream is opened once and can live for days. Re-check the session on
+	// every keepalive so signing out, an admin's revoke or expiry ends it.
+	token := ""
+	if c, err := r.Cookie(auth.SessionCookie); err == nil {
+		token = c.Value
+	}
 	t := time.NewTicker(s.ping)
 	defer t.Stop()
 	for {
@@ -444,6 +475,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "event: sync\ndata: %s\n\n", msg)
 			flusher.Flush()
 		case <-t.C:
+			if !s.auth.StillValid(r.Context(), token) {
+				return
+			}
 			fmt.Fprint(w, ": ping\n\n") // keeps idle proxies from closing the stream
 			flusher.Flush()
 		}

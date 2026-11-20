@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"todone-web-api/internal/recur"
 )
@@ -60,9 +61,19 @@ func (s *Store) SaveSettings(ctx context.Context, userID string, st Settings) er
 	if err := ValidateSettings(st); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `
+	var old string
+	if err := s.db.QueryRowContext(ctx, `SELECT tz FROM user_settings WHERE user_id=$1`, userID).Scan(&old); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `
 INSERT INTO user_settings(user_id,push_enabled,quiet_start,quiet_end,tz,snooze_minutes) VALUES($1,$2,$3,$4,$5,$6)
 ON CONFLICT (user_id) DO UPDATE SET push_enabled=$2, quiet_start=$3, quiet_end=$4, tz=$5, snooze_minutes=$6`,
-		userID, st.PushEnabled, st.QuietStart, st.QuietEnd, st.TZ, st.SnoozeMinutes)
-	return err
+		userID, st.PushEnabled, st.QuietStart, st.QuietEnd, st.TZ, st.SnoozeMinutes); err != nil {
+		return err
+	}
+	// A changed zone moves reminders that follow the person to it.
+	if st.TZ != "" && st.TZ != old && recur.ValidZone(st.TZ) {
+		return s.rebaseFollowing(ctx, userID, st.TZ, time.Now())
+	}
+	return nil
 }

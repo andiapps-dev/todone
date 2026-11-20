@@ -1,0 +1,59 @@
+# ToDone — Security review
+
+Reviewed 2026-11-20 from an attacker's point of view. The app is reachable from
+the internet (Pangolin), holds a family's private lists and tasks, and sends
+push notifications, so the questions were: who can get in, what can a signed-in
+person do beyond their own data, and what can an anonymous caller do to the
+server.
+
+## Trust boundaries
+
+| Boundary | Control |
+|---|---|
+| Internet → app | Everything under `/api` needs a session cookie; unauthenticated calls get 401. Only `/healthz`, `/auth/*`, `/signin` and the static app are open. |
+| Who may sign in | Authelia (OIDC code flow + PKCE, `state` bound to the browser, one-time pending login, nonce, ID-token signature/audience checked) **and** membership of the `App-ToDone` / `App-ToDone-Admin` LDAP groups. No groups claim means nobody gets in. |
+| Session | 256-bit random token, only its hash is stored. `HttpOnly`, `Secure`, `SameSite=Lax`. Revocable server-side. |
+| Browser attacks | CSRF Origin + Fetch-Metadata check on every unsafe request; strict CSP (`script-src 'self'`, no framing, `base-uri 'none'`); no `innerHTML`/`{@html}` anywhere in the client. |
+| Person → other people's data | Every sync write is authorized per list under a row lock; personal entities (reminders, list settings) are owner-checked; cross-list writes by claiming a different `list_id` are refused (tested). |
+| Server → outside | The only outbound calls are to Authelia and to push services. Registered push endpoints are allow-listed (HTTPS, exact hosts, no redirects), so a user cannot make the server call internal addresses. |
+| Pod | Non-root, no capabilities, seccomp RuntimeDefault, read-only root filesystem, scratch image. |
+
+## Findings fixed in this review
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | Medium | **Stale admin power.** Groups are read at sign-in only and sessions last a year, so an admin demoted in LDAP stayed admin for up to a year. | Admin power is believed only for `ADMIN_FRESH_HOURS` (24) after the sign-in that checked the group; after that `/api/me` says non-admin and admin routes return 403 until they sign in again. Ordinary use is unaffected. |
+| 2 | Medium | **Unauthenticated memory/CPU exhaustion.** `/auth/login` needs no session and stored every start in an unbounded in-memory map, sweeping the whole map on every request. | Capped (`MaxPendingLogins`, 5000); a full table answers 429 and only then sweeps. |
+| 3 | Low–medium | **Push allow-list too wide.** `*.googleapis.com` included `storage.googleapis.com`, where anyone can host an endpoint and receive the VAPID-signed, encrypted payload. | Google is matched exactly (`fcm.googleapis.com`). |
+| 4 | Low | **Reminder-id squatting.** Reminder ids are derived from (person, task), so an editor could compute another member's id and create it first, blocking that person's reminder on the task. | Creating a reminder under another list member's derived id is refused. |
+| 5 | Low | **Conflict inbox outlived access.** After being removed from a list a person still received the other member's value that had beaten theirs. | The inbox only returns conflicts on lists the person can still see. (The simulation's "no silent loss" invariant now excuses authors who have lost access.) |
+| 6 | Low | **NUL byte in text** made Postgres reject the row with a server error instead of a clean rejection. | Refused by validation in Go and TypeScript (shared test vectors regenerated). |
+| 7 | Low | **Live streams outlived the session.** An open event stream kept running after sign-out, an admin revoke or expiry. | Each keepalive re-checks the session and ends the stream. |
+| 8 | Low | **Reflected text.** `/auth/callback?error=…` repeated attacker-chosen text on a trusted page. | Only real OAuth error codes are shown. |
+| 9 | Low | **No HSTS / extra headers.** | `Strict-Transport-Security` (no `includeSubDomains`: other `*.example.org` hosts are plain http on the LAN), `Cross-Origin-Opener-Policy`, `Permissions-Policy`. |
+| 10 | Low | Root filesystem writable; two indirect dependencies behind advisories (`x/crypto`, `golang-jwt`). Neither vulnerable code path is used. | `readOnlyRootFilesystem: true`; both dependencies updated. |
+
+Each fix has a test that fails without it (the cap, the freshness window, the
+stream check, the error text and the HSTS header were each broken on purpose
+to confirm).
+
+## Residual risks and decisions for the owner
+
+1. **Removed from the LDAP group ≠ signed out.** Group membership is checked only
+   at sign-in, so a removed member keeps ordinary access until their session ends
+   (up to a year) unless an admin presses **Revoke**. Closing this properly means
+   re-checking groups in the background (an Authelia refresh token); not built.
+2. **Single-factor.** The Authelia policy is `one_factor`. A stolen family password
+   is enough to reach lists from the internet. `two_factor` for the client is a
+   one-line change in `configuration.yml` once everyone has enrolled TOTP.
+3. **No rate limiting in the app.** Brute force against tokens is infeasible (256
+   bits) and passwords are Authelia's to defend, but a signed-in person can write
+   as much as they like (5000 changes per request, no cap on requests or rows) and
+   `/api/people` enumerates everyone who has signed in. Acceptable for a family;
+   per-user quotas or Traefik/Pangolin rate limits would bound it.
+4. **Sharing needs no consent.** An owner can add any signed-in person to a list; it
+   simply appears for them. They can leave it.
+5. **Cookie name.** `__Host-` prefixing would add a little defence against subdomain
+   cookie injection; skipped because it needs HTTPS in development too.
+6. **Not done here:** an automated dependency-vulnerability scan (`govulncheck`
+   needed an unpinned download that was declined); `npm audit` is clean.

@@ -81,10 +81,10 @@ self.addEventListener('push', (event) => {
     data: { url: d.url || '/', id: d.id || '' },
   };
   if (d.id) {
-    options.actions = [
-      { action: 'done', title: 'Done' },
-      { action: 'snooze', title: d.snoozeLabel || 'Snooze' },
-    ];
+    // A read-only list's task cannot be completed by its viewer, so no Done button.
+    options.actions = [];
+    if (!d.noDone) options.actions.push({ action: 'done', title: 'Done' });
+    options.actions.push({ action: 'snooze', title: d.snoozeLabel || 'Snooze' });
   }
   event.waitUntil(self.registration.showNotification(d.title || 'ToDone', options));
 });

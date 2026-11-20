@@ -69,6 +69,12 @@ WHERE se.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.Display
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=$1`, hashToken(token))
 		return User{}, ErrNotFound
 	}
+	// Group membership is only checked at sign-in, and a session can last a year.
+	// So admin power is believed only for a while after that check: an admin
+	// demoted in LDAP loses it within adminFresh, not when the session expires.
+	if u.IsAdmin && s.adminFresh > 0 && now.Sub(created) > s.adminFresh {
+		u.IsAdmin = false
+	}
 	if now.Sub(seen) > slideAfter {
 		_, _ = s.db.ExecContext(ctx, `UPDATE sessions SET last_seen=$2, expires_at=$3 WHERE token_hash=$1`, hashToken(token), now, now.Add(ttl))
 	}
@@ -95,3 +101,8 @@ func (s *Store) SetClock(now func() time.Time) { s.now = now }
 // SetSessionMaxAge sets the hard limit on how long one sign-in can last,
 // however actively it is used (0 = no limit).
 func (s *Store) SetSessionMaxAge(d time.Duration) { s.maxSessionAge = d }
+
+// SetAdminFresh sets how long after signing in a session is still trusted as an
+// admin's (0 = for as long as the session lasts). Signing in again, which asks
+// Authelia for the person's groups afresh, starts the clock over.
+func (s *Store) SetAdminFresh(d time.Duration) { s.adminFresh = d }

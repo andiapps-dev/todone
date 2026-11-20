@@ -27,6 +27,21 @@ export interface ChangeResult {
   conflicts?: number;
 }
 
+/** A person's notification preferences (see the server's Settings). */
+export interface NotificationSettings {
+  pushEnabled: boolean;
+  quietStart: string; // "HH:MM" or "" (no quiet hours)
+  quietEnd: string;
+  tz: string;
+  snoozeMinutes: number;
+}
+
+export interface Person {
+  userId: string;
+  username: string;
+  displayName: string;
+}
+
 export interface Member {
   userId: string;
   username: string;
@@ -142,6 +157,12 @@ export class Api {
   }
   share = (listId: string, username: string, role: 'editor' | 'viewer') =>
     this.call<void>('PUT', `/api/lists/${listId}/members/${encodeURIComponent(username)}`, { role });
+  /** Tell the server which time zone this device is in (it re-times reminders that follow me). */
+  reportZone = (tz: string) => this.call<{ changed: boolean }>('PUT', '/api/settings/zone', { tz });
+  /** People to share a list with: matching the text, or (with none) the people you already share with. */
+  people = async (q = ''): Promise<Person[]> => (await this.call<{ people: Person[] }>('GET', `/api/people?q=${encodeURIComponent(q)}`)).people;
+  getSettings = () => this.call<NotificationSettings>('GET', '/api/settings');
+  saveSettings = (s: NotificationSettings) => this.call<NotificationSettings>('PUT', '/api/settings', s);
   unshare = (listId: string, userId: string) => this.call<void>('DELETE', `/api/lists/${listId}/members/${userId}`);
   async conflicts(): Promise<ConflictItem[]> {
     return (await this.call<{ conflicts: ConflictItem[] }>('GET', '/api/conflicts')).conflicts;

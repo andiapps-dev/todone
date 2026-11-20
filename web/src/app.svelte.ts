@@ -2,8 +2,9 @@
 // owns "which screen am I on, who am I, and what should the user be told".
 
 import { Api, AuthError, NetworkError, type ConflictItem, type Me } from './lib/api';
-import { Engine } from './lib/engine';
+import { Engine, localZone } from './lib/engine';
 import { disable as disablePush } from './lib/push';
+import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
 
 export type Phase = 'loading' | 'signedOut' | 'needsNetwork' | 'ready' | 'error';
 
@@ -18,7 +19,9 @@ export type Route =
   | { name: 'lists' }
   | { name: 'list'; id: string; task?: string }
   | { name: 'review' }
-  | { name: 'reminders' }
+  | { name: 'today' }
+  | { name: 'important' }
+  | { name: 'reminders'; tab: 'due' | 'upcoming' | 'overdue' }
   | { name: 'notifications' }
   | { name: 'search'; list?: string };
 
@@ -27,7 +30,11 @@ const LIST_ROUTE = /^#\/l\/([0-9a-f-]{36})(?:\/t\/([0-9a-f-]{36}))?$/;
 
 export function parseRoute(hash: string): Route {
   if (hash === '#/review') return { name: 'review' };
-  if (hash === '#/reminders') return { name: 'reminders' };
+  if (hash === '#/today') return { name: 'today' };
+  if (hash === '#/important') return { name: 'important' };
+  if (hash === '#/reminders') return { name: 'reminders', tab: 'due' };
+  if (hash === '#/reminders/upcoming') return { name: 'reminders', tab: 'upcoming' };
+  if (hash === '#/reminders/overdue') return { name: 'reminders', tab: 'overdue' };
   if (hash === '#/notifications') return { name: 'notifications' };
   const sm = SEARCH_ROUTE.exec(hash);
   if (sm) return { name: 'search', list: sm[1] };
@@ -59,7 +66,10 @@ class App {
   private lastConflictCheck: number | null = null;
 
   async init(): Promise<void> {
-    window.addEventListener('hashchange', () => (this.route = parseRoute(location.hash)));
+    window.addEventListener('hashchange', () => {
+      this.route = parseRoute(location.hash);
+      this.rememberPlace();
+    });
     setInterval(() => (this.nowMs = Date.now()), 30_000);
     // The notification's Done/Snooze buttons changed something on the server.
     navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
@@ -102,11 +112,73 @@ class App {
       });
       this.engine = engine;
       this.phase = 'ready';
+      this.restorePlace();
       engine.start();
+      this.watchZone();
     } catch (e) {
       this.phase = 'error';
       this.error = `Could not open the local database: ${(e as Error).message}`;
     }
+  }
+
+  /**
+   * Tell the server which time zone this device is in, now and whenever the app
+   * comes back to the foreground, so reminders that follow the person (and quiet
+   * hours) move with them. It is cheap and a no-op when nothing changed.
+   */
+  private lastZone = '';
+  private watchZone(): void {
+    const report = () => {
+      const tz = localZone();
+      if (!tz || tz === this.lastZone || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+      this.api
+        .reportZone(tz)
+        .then(() => (this.lastZone = tz))
+        .catch(() => {
+          /* offline or signed out: try again next time */
+        });
+    };
+    report();
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) report();
+    });
+    window.addEventListener('online', report);
+  }
+
+  /** Save where the person is, so a relaunch can put them back (see lib/place.ts). */
+  private rememberPlace(): void {
+    const id = this.user?.id;
+    if (!id || !worthRemembering(location.hash)) return;
+    try {
+      localStorage.setItem(placeKey(id), isLaunch(location.hash) ? '#/' : location.hash);
+    } catch {
+      /* private mode or full: not worth failing over */
+    }
+  }
+
+  /** On a fresh launch at the front door, go back to the last list, task or view. */
+  private restorePlace(): void {
+    const id = this.user?.id;
+    const e = this.engine;
+    if (!id || !e) return;
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(placeKey(id));
+    } catch {
+      /* ignore */
+    }
+    const steps = planRestore(saved, location.hash, {
+      list: (l) => e.listIds().includes(l),
+      task: (l, t) => {
+        const task = e.task(t);
+        return !!task && !task.deleted && task.listId === l;
+      },
+    });
+    for (const h of steps) {
+      if (h === steps[steps.length - 1] && /\/t\//.test(h)) this.sheetPushed = true; // Back closes the sheet
+      location.hash = h;
+    }
+    this.route = parseRoute(location.hash);
   }
 
   /** Fetch the review inbox. Ordering changes are not worth anyone's attention, so they are cleared quietly. */
@@ -183,6 +255,7 @@ class App {
     this.engine = null;
     if (id) indexedDB.deleteDatabase(`todone-${id}`); // nothing of theirs stays on a shared device
     localStorage.removeItem(USER_KEY);
+    if (id) localStorage.removeItem(placeKey(id));
     this.user = null;
     this.phase = 'signedOut';
   }

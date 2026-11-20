@@ -57,3 +57,73 @@ export function describeDay(date: string, today: string): string {
   if (days === -1) return 'Yesterday';
   return shortDay.format(d);
 }
+
+export interface Preset {
+  id: string;
+  label: string;
+  /** ISO instant. */
+  iso: string;
+}
+
+const isoOf = (ms: number): string => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+/** 9:00 local on a YYYY-MM-DD day, `offsetDays` later, as an ISO instant; null for a bad date. */
+function nineAm(day: string, offsetDays: number): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + offsetDays, 9, 0, 0);
+  return Number.isNaN(d.getTime()) ? null : isoOf(d.getTime());
+}
+
+/**
+ * Quick choices for "remind me": a few moments from now, and (when the task has
+ * a due date) the morning of it and the morning before. Choices already in the
+ * past are left out.
+ */
+export function reminderPresets(nowMs: number, due: string | null): Preset[] {
+  const out: Preset[] = [
+    { id: '5m', label: 'In 5 minutes', iso: isoOf(nowMs + 5 * 60_000) },
+    { id: '30m', label: 'In 30 minutes', iso: isoOf(nowMs + 30 * 60_000) },
+    { id: '1h', label: 'In 1 hour', iso: isoOf(nowMs + 60 * 60_000) },
+    { id: '1d', label: 'In 1 day', iso: isoOf(nowMs + 24 * 3_600_000) },
+    { id: '1w', label: 'In 1 week', iso: isoOf(nowMs + 7 * 24 * 3_600_000) },
+  ];
+  if (due) {
+    const day = nineAm(due, 0);
+    const before = nineAm(due, -1);
+    if (before) out.push({ id: 'due-1', label: '9:00 the day before it is due', iso: before });
+    if (day) out.push({ id: 'due', label: '9:00 on the due date', iso: day });
+  }
+  return out.filter((p) => Date.parse(p.iso) > nowMs);
+}
+
+export const REPEAT_LABELS: Record<string, string> = { '': 'Does not repeat', daily: 'Every day', weekly: 'Every week', monthly: 'Every month' };
+
+export interface DuePreset {
+  id: string;
+  label: string;
+  /** YYYY-MM-DD */
+  date: string;
+}
+
+const dayStr = (d: Date): string => d.toISOString().slice(0, 10);
+
+/**
+ * Quick due dates relative to `today` (YYYY-MM-DD): today, tomorrow, the coming
+ * Saturday (today, if it is Saturday) and next Monday (always a later day).
+ */
+export function duePresets(today: string): DuePreset[] {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today);
+  if (!m) return [];
+  const base = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const at = (n: number) => dayStr(new Date(base + n * 86_400_000));
+  const dow = new Date(base).getUTCDay(); // 0 = Sunday
+  const toSaturday = (6 - dow + 7) % 7;
+  const toMonday = ((1 - dow + 7) % 7) || 7;
+  return [
+    { id: 'today', label: 'Today', date: at(0) },
+    { id: 'tomorrow', label: 'Tomorrow', date: at(1) },
+    { id: 'weekend', label: 'This weekend', date: at(toSaturday) },
+    { id: 'monday', label: 'Next week', date: at(toMonday) },
+  ];
+}

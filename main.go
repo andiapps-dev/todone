@@ -58,6 +58,10 @@ func main() {
 	// people sign in once a year, not every month.
 	maxDays, _ := strconv.Atoi(env("SESSION_MAX_DAYS", "365"))
 	st.SetSessionMaxAge(time.Duration(maxDays) * 24 * time.Hour)
+	// A year-long session must not keep admin power for a year: it is believed
+	// only for this many hours after the sign-in that checked the LDAP group.
+	adminHours, _ := strconv.Atoi(env("ADMIN_FRESH_HOURS", "24"))
+	st.SetAdminFresh(time.Duration(adminHours) * time.Hour)
 	baseURL := need("BASE_URL")
 	a, err := auth.New(auth.Config{
 		Issuer:       need("OIDC_ISSUER"),

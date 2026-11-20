@@ -1,11 +1,13 @@
 <script lang="ts">
   import { app } from './app.svelte';
   import Conflicts from './components/Conflicts.svelte';
+  import InstallHelp from './components/InstallHelp.svelte';
   import ListView from './components/ListView.svelte';
   import Lists from './components/Lists.svelte';
   import Notifications from './components/Notifications.svelte';
   import Reminders from './components/Reminders.svelte';
   import Search from './components/Search.svelte';
+  import TaskView from './components/TaskView.svelte';
   import Toast from './components/Toast.svelte';
 </script>
 
@@ -18,9 +20,11 @@
 
   {#if app.phase === 'ready'}
     {#if app.route.name === 'reminders'}
-      <Reminders />
+      <Reminders tab={app.route.tab} />
     {:else if app.route.name === 'search'}
       {#key app.route.list}<Search listId={app.route.list} />{/key}
+    {:else if app.route.name === 'today' || app.route.name === 'important'}
+      {#key app.route.name}<TaskView kind={app.route.name} />{/key}
     {:else if app.route.name === 'notifications'}
       <Notifications />
     {:else if app.route.name === 'review'}
@@ -51,5 +55,6 @@
     </div>
   {/if}
 
+  <InstallHelp />
   <Toast />
 </div>

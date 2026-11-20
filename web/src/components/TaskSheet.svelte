@@ -2,16 +2,46 @@
   import { app } from '../app.svelte';
   import type { Task } from '../lib/engine';
   import { ago } from '../lib/activity';
-  import { describeDay, describeWhen, isoToLocalInput, localInputToIso } from '../lib/when';
+  import { localZone, type Repeat } from '../lib/engine';
+  import { alignFirst, describeRepeat, LAST_DAY, WEEKDAYS } from '../lib/repeat';
+  import { looksLikeAList } from '../lib/bulk';
+  import { describeDay, describeWhen, duePresets, localInputToIso, REPEAT_LABELS, reminderPresets } from '../lib/when';
+  import BulkAdd from './BulkAdd.svelte';
   import Sheet from './Sheet.svelte';
 
   let { task, subs, canEdit, hideDoneSubs = false, onclose }: { task: Task; subs: Task[]; canEdit: boolean; hideDoneSubs?: boolean; onclose: () => void } = $props();
 
   const e = () => app.engine!;
-  const remindAt = $derived.by(() => {
+  const entries = $derived.by(() => {
     app.version;
-    return e().reminderAt(task.id);
+    return e().reminderEntries(task.id);
   });
+  const presets = $derived(reminderPresets(app.nowMs, task.due));
+  let repeat = $state<Repeat>('');
+  // Collapsed until asked for: most tasks need neither, and a long form pushes the subtasks away.
+  let whenOpen = $state(false);
+  const whenSummary = $derived.by(() => {
+    const parts: string[] = [];
+    if (task.due) parts.push(`Due ${describeDay(task.due, app.today())}`);
+    const n = entries.filter((r) => r.at).length;
+    if (n > 0) parts.push(n === 1 ? '1 reminder' : `${n} reminders`);
+    return parts.length ? parts.join(' · ') : 'Not set';
+  });
+  let days = $state<number[]>([]);
+  let tzMode = $state<'follow' | 'fixed'>('follow');
+  const zoneName = localZone();
+
+  function addReminder(iso: string | null): void {
+    if (!iso) return;
+    const chosen = repeat === 'weekly' || repeat === 'monthly' ? [...days] : [];
+    app.run(() => e().addReminder(task.id, repeat ? alignFirst(iso, repeat, chosen) : iso, repeat, chosen, tzMode));
+  }
+  function toggleDay(d: number): void {
+    days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
+  }
+  function chooseRepeat(): void {
+    days = []; // weekdays and days of the month do not carry over
+  }
   const doneSubs = $derived(subs.filter((s) => s.completed).length);
   const shownSubs = $derived(hideDoneSubs ? subs.filter((s) => !s.completed) : subs);
 
@@ -31,6 +61,30 @@
   });
 
   let subTitle = $state('');
+  let bulkText = $state<string | null>(null);
+  let moving = $state(false);
+  const targets = $derived.by(() => {
+    app.version;
+    return e().moveTargets(task.listId).map((id) => ({ id, name: e().listName(id), prefs: e().prefs(id) }));
+  });
+
+  function moveTo(listId: string, name: string): void {
+    const taskId = task.id;
+    app.run(() => {
+      const { undo } = e().moveTask(taskId, listId);
+      onclose();
+      app.say(`Moved to ${name}`, () => app.run(undo));
+    });
+  }
+  const dueChoices = $derived(duePresets(app.today()));
+
+  function pasteSubs(ev: ClipboardEvent): void {
+    const t = ev.clipboardData?.getData('text') ?? '';
+    if (looksLikeAList(t)) {
+      ev.preventDefault();
+      bulkText = t;
+    }
+  }
   let editingSub = $state<string | null>(null);
   let subDraft = $state('');
 
@@ -100,10 +154,32 @@
       onchange={(ev) => app.run(() => e().setCompleted(task.id, ev.currentTarget.checked))}
     />
     <input class="sheet-title" value={task.title} disabled={!canEdit} aria-label="Task title" maxlength="500" onchange={saveTitle} onkeydown={(ev) => ev.key === 'Enter' && (ev.currentTarget as HTMLInputElement).blur()} />
+    <button
+      type="button"
+      class="star-btn"
+      class:on={task.important}
+      disabled={!canEdit}
+      aria-pressed={task.important}
+      aria-label={task.important ? 'Remove from Important' : 'Mark as Important'}
+      title={task.important ? 'Important' : 'Mark as important'}
+      onclick={() => app.run(() => e().setImportant(task.id, !task.important))}>{task.important ? '★' : '☆'}</button>
   </div>
 
-  <textarea class="notes" placeholder="Add notes" aria-label="Notes" rows="2" maxlength="10000" disabled={!canEdit} value={task.description} onchange={saveNotes}></textarea>
-
+  <section class="when-section" aria-label="Due date and reminders">
+    <button type="button" class="when-head" aria-expanded={whenOpen} aria-controls="when-body" onclick={() => (whenOpen = !whenOpen)}>
+      <span class="chev" class:open={whenOpen} aria-hidden="true">›</span>
+      <span class="when-title">Due date &amp; reminders</span>
+      <span class="when-summary dim small">{whenSummary}</span>
+    </button>
+    {#if whenOpen}
+      <div id="when-body" class="when-body">
+        {#if canEdit}
+          <div class="presets" role="group" aria-label="Due date shortcuts">
+            {#each dueChoices as c (c.id)}
+              <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
+            {/each}
+          </div>
+        {/if}
   <div class="field-rows">
     <label class="field-row">
       <span class="field-icon" aria-hidden="true">📅</span>
@@ -111,14 +187,73 @@
       <input type="date" value={task.due ?? ''} disabled={!canEdit} aria-label="Due date" onchange={(ev) => app.run(() => e().setDue(task.id, ev.currentTarget.value || null))} />
       {#if task.due && canEdit}<button type="button" class="icon-btn small" aria-label="Clear due date" onclick={(ev) => { ev.preventDefault(); app.run(() => e().setDue(task.id, null)); }}>✕</button>{/if}
     </label>
-    <label class="field-row">
-      <span class="field-icon" aria-hidden="true">🔔</span>
-      <span class="field-label">Remind me</span>
-      <input type="datetime-local" value={remindAt ? isoToLocalInput(remindAt) : ''} aria-label="Reminder time" onchange={(ev) => app.run(() => e().setReminder(task.id, localInputToIso(ev.currentTarget.value)))} />
-      {#if remindAt}<button type="button" class="icon-btn small" aria-label="Clear reminder" onclick={(ev) => { ev.preventDefault(); app.run(() => e().setReminder(task.id, null)); }}>✕</button>{/if}
-    </label>
   </div>
 
+  <section class="rem-section" aria-label="Reminders">
+    <div class="section-head"><h2>Reminders</h2></div>
+    {#if entries.length > 0}
+      <ul class="rem-list">
+        {#each entries as r (r.id)}
+          {#if r.at}
+            <li class:seen={r.ackedFor === r.at}>
+              <span>🔔 {describeWhen(r.at, app.nowMs)}{r.repeat ? ` · ${describeRepeat(r.repeat, r.days)}` : ''}{r.repeat && r.tzMode !== 'follow' && r.tz ? ` · stays on ${r.tz}` : ''}{r.ackedFor === r.at ? ' · seen' : ''}</span>
+              <button type="button" class="icon-btn small" aria-label={`Remove the reminder for ${describeWhen(r.at, app.nowMs)}`} onclick={() => app.run(() => e().removeReminder(r.id))}>✕</button>
+            </li>
+          {/if}
+        {/each}
+      </ul>
+    {/if}
+    <div class="presets" role="group" aria-label="Remind me">
+      {#each presets as p (p.id)}
+        <button type="button" class="chip-btn" onclick={() => addReminder(p.iso)}>{p.label}</button>
+      {/each}
+    </div>
+    <div class="field-rows">
+      <label class="field-row">
+        <span class="field-icon" aria-hidden="true">🕘</span>
+        <span class="field-label">Pick a time</span>
+        <input type="datetime-local" aria-label="Reminder time" onchange={(ev) => { addReminder(localInputToIso(ev.currentTarget.value)); ev.currentTarget.value = ''; }} />
+      </label>
+      <label class="field-row">
+        <span class="field-icon" aria-hidden="true">🔁</span>
+        <span class="field-label">Repeat</span>
+        <select aria-label="Repeat new reminders" bind:value={repeat} onchange={chooseRepeat}>
+          {#each Object.entries(REPEAT_LABELS) as [v, label] (v)}<option value={v}>{label}</option>{/each}
+        </select>
+      </label>
+    </div>
+    {#if repeat !== ''}
+      <div class="field-rows">
+        <label class="field-row">
+          <span class="field-icon" aria-hidden="true">🌍</span>
+          <span class="field-label">Time zone</span>
+          <select aria-label="Time zone for new reminders" bind:value={tzMode}>
+            <option value="follow">Follow my time zone</option>
+            <option value="fixed">Stay on {zoneName || 'this time zone'}</option>
+          </select>
+        </label>
+      </div>
+    {/if}
+    {#if repeat === 'weekly'}
+      <div class="day-picker" role="group" aria-label="Days of the week">
+        {#each WEEKDAYS as name, d (d)}
+          <button type="button" class="chip-btn day" class:on={days.includes(d)} aria-pressed={days.includes(d)} onclick={() => toggleDay(d)}>{name}</button>
+        {/each}
+      </div>
+      <p class="dim small">{days.length === 0 ? 'No days picked: it repeats on the weekday of the time you choose.' : ''}</p>
+    {:else if repeat === 'monthly'}
+      <div class="day-picker month" role="group" aria-label="Days of the month">
+        {#each Array.from({ length: 31 }, (_, i) => i + 1) as d (d)}
+          <button type="button" class="chip-btn day" class:on={days.includes(d)} aria-pressed={days.includes(d)} onclick={() => toggleDay(d)}>{d}</button>
+        {/each}
+        <button type="button" class="chip-btn day wide" class:on={days.includes(LAST_DAY)} aria-pressed={days.includes(LAST_DAY)} onclick={() => toggleDay(LAST_DAY)}>Last day</button>
+      </div>
+      <p class="dim small">{days.length === 0 ? 'No days picked: it repeats on the day of the month of the time you choose. A day a short month lacks (like the 31st) falls on its last day.' : ''}</p>
+    {/if}
+  </section>
+      </div>
+    {/if}
+  </section>
   {#if !isSub}
   <section class="subs-section" aria-label="Subtasks">
     <div class="section-head">
@@ -159,10 +294,17 @@
     {#if canEdit}
       <form class="inline-add" onsubmit={addSub}>
         <span aria-hidden="true">＋</span>
-        <input bind:value={subTitle} placeholder="Add a subtask" aria-label="New subtask" maxlength="500" enterkeyhint="done" autocomplete="off" />
+        <input bind:value={subTitle} onpaste={pasteSubs} placeholder="Add a subtask" aria-label="New subtask" maxlength="500" enterkeyhint="done" autocomplete="off" />
       </form>
     {/if}
   </section>
+  {/if}
+
+  {#if canEdit || task.description}
+    <section class="notes-section" aria-label="Notes">
+      <label class="notes-label" for="task-notes">Notes</label>
+      <textarea id="task-notes" class="notes" placeholder="Add notes" rows="3" maxlength="10000" disabled={!canEdit} value={task.description} onchange={saveNotes}></textarea>
+    </section>
   {/if}
 
   {#if who}
@@ -172,7 +314,27 @@
     </p>
   {/if}
 
+  {#if canEdit && !isSub && targets.length > 0}
+    <button type="button" class="link-btn move-btn" aria-expanded={moving} onclick={() => (moving = !moving)}>Move to another list…</button>
+    {#if moving}
+      <div class="move-list" role="group" aria-label="Move to">
+        {#each targets as t (t.id)}
+          <button type="button" class="move-target" onclick={() => moveTo(t.id, t.name)}>
+            <span>{t.prefs.icon}</span><span>{t.name}</span>
+          </button>
+        {/each}
+        <p class="dim small">It moves with its subtasks and your own reminders. Other people's reminders on it, and its activity history, stay behind.</p>
+      </div>
+    {/if}
+  {/if}
+
   {#if canEdit}
     <button class="delete-btn" onclick={remove}>{isSub ? 'Delete subtask' : 'Delete task'}</button>
+  {/if}
+
+  {#if bulkText !== null}
+    <Sheet title="Add several subtasks" onclose={() => (bulkText = null)}>
+      <BulkAdd listId={task.listId} parent={task.id} initial={bulkText} onclose={() => (bulkText = null)} />
+    </Sheet>
   {/if}
 </Sheet>

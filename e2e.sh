@@ -16,6 +16,7 @@ TMP=$(mktemp -d)
 SERVER_PID=""
 
 cleanup() {
+  [ -n "${E2E_LOG:-}" ] && tail -30 "$TMP/server.log" >&2 || true
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
   $DOCKER rm -f "$NAME" >/dev/null 2>&1 || true
   rm -rf "$TMP"

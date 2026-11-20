@@ -96,6 +96,17 @@ func serverTitles() []string {
 	return out
 }
 
+// backToLists goes Back (sheets, then lists) until the lists screen shows.
+func backToLists(ctx context.Context) {
+	for i := 0; i < 4; i++ {
+		if waitJS(ctx, `!!document.querySelector('ul.lists')`, 1500*time.Millisecond) {
+			return
+		}
+		eval(ctx, `(document.querySelector('.sheet-close') || document.querySelector('a.back-btn'))?.click()`, nil)
+	}
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "back on the lists screen")
+}
+
 func eval(ctx context.Context, js string, res any) {
 	must(chromedp.Run(ctx, chromedp.Evaluate(js, res)), "evaluate "+js[:min(len(js), 50)])
 }
@@ -158,7 +169,7 @@ func main() {
 			return network.SetCookie("todone_session", token).WithURL(base).WithHTTPOnly(true).Do(c)
 		}),
 		chromedp.Navigate(base+"/"), chromedp.WaitVisible(`form.composer input`, chromedp.ByQuery)), "load signed in")
-	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 8*time.Second), "the status settles to the calm \"up to date\" dot")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "the status settles to the calm \"up to date\" dot")
 	check(waitJS(ctx, `!!navigator.serviceWorker.controller`, 10*time.Second), "the service worker is installed and in control")
 
 	typeInto(ctx, `input[aria-label="New list name"]`, "Groceries")
@@ -188,7 +199,7 @@ func main() {
 	eval(ctx, `history.back()`, nil) // Back closes the sheet
 	check(waitJS(ctx, `!document.querySelector('.sheet') && !location.hash.includes('/t/')`, 3*time.Second), "Back closes the task details and returns to the list")
 
-	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 8*time.Second), "everything synced to the server")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "everything synced to the server")
 	check(len(serverTitles()) == 3, "the server holds the three tasks (%v)", serverTitles())
 
 	// ---------------------------------------------------------------- drag reorder
@@ -214,7 +225,7 @@ func main() {
 		return input.DispatchMouseEvent(input.MouseReleased, hx, ty).WithButton(input.Left).WithClickCount(1).Do(c)
 	})), "drag")
 	check(waitJS(ctx, `document.querySelectorAll('li.task .title')[0].textContent.trim() === 'Aldi'`, 3*time.Second), "dragging Aldi to the top reorders the list on screen (%v)", titles(ctx, "li.task .title"))
-	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 8*time.Second), "the new order synced")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "the new order synced")
 	srv := serverTitles()
 	check(len(srv) == 3 && srv[0] == "Aldi", "the server has the new manual order (%v)", srv)
 
@@ -231,7 +242,7 @@ func main() {
 
 	offline(ctx, false)
 	must(chromedp.Run(ctx, chromedp.Evaluate(`window.dispatchEvent(new Event('online'))`, nil)), "online event")
-	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 15*time.Second), "on reconnect it syncs by itself")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 15*time.Second), "on reconnect it syncs by itself")
 	srv = serverTitles()
 	check(len(srv) == 4 && srv[len(srv)-1] == "Added offline", "the offline task reached the server (%v)", srv)
 
@@ -249,7 +260,7 @@ func main() {
 	check(waitJS(ctx, `/1 waiting/.test(document.querySelector('.pill')?.textContent)`, 8*time.Second), "and it is still waiting to sync")
 	offline(ctx, false)
 	must(chromedp.Run(ctx, chromedp.Evaluate(`window.dispatchEvent(new Event('online'))`, nil)), "online event")
-	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 15*time.Second), "it syncs once reconnected")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 15*time.Second), "it syncs once reconnected")
 
 	// ---------------------------------------------------------------- navigation
 	fmt.Println("navigation")
@@ -337,8 +348,11 @@ func main() {
 		typeInto(ctx, `input[aria-label="New subtask"]`, fmt.Sprintf("Item %d", i))
 	}
 	check(waitJS(ctx, `document.querySelectorAll('li.sub').length >= 15`, 5*time.Second), "a task with many subtasks")
-	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows'); const b = document.querySelector('.sheet-body'); return !!f && f.getBoundingClientRect().height > 90 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
+	expandWhen(ctx)
+	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows'); const r = document.querySelector('.rem-section'); const b = document.querySelector('.sheet-body'); return !!f && !!r && f.getBoundingClientRect().height > 40 && r.getBoundingClientRect().height > 120 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
 	click(ctx, `document.querySelector('li.sub button[aria-label^="Details for"]')`)
+	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && document.querySelector('.when-head')?.getAttribute('aria-expanded') === 'false'`, 3*time.Second), "a subtask's due date and reminders section is collapsed too")
+	expandWhen(ctx)
 	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('input[aria-label="Due date"]') && !!document.querySelector('input[aria-label="Reminder time"]')`, 3*time.Second), "a subtask has its own due date and reminder, and says what it belongs to")
 	setSelect(ctx, `input[aria-label="Due date"]`, "2031-05-06")
 	setSelect(ctx, `input[aria-label="Reminder time"]`, "2031-05-06T09:00")
@@ -359,12 +373,150 @@ func main() {
 	check(waitJS(ctx, `document.querySelector('.who')?.innerText.includes('Last changed by You')`, 3*time.Second), "a task says who last changed it")
 	click(ctx, `document.querySelector('[aria-label="Close"]')`)
 
+	// ------------------------------------------- add several, clear, untick, due chips
+	fmt.Println("bulk and quick actions")
+	typeText := func(sel, v string) {
+		eval(ctx, fmt.Sprintf(`(() => { const i = document.querySelector(%q); i.value = %q; i.dispatchEvent(new Event('input', {bubbles: true})) })()`, sel, v), nil)
+	}
+	menu("Add several")
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`textarea[aria-label="Tasks, one per line"]`, chromedp.ByQuery)), "the add-several sheet")
+	typeText(`textarea[aria-label="Tasks, one per line"]`, "- Rice\n2. Beans\n[ ] Salsa\n")
+	check(waitJS(ctx, `[...document.querySelectorAll('.sheet .btn.primary')].some(b => b.innerText === 'Add 3 tasks')`, 3*time.Second), "bullets and numbers are stripped and the button counts the tasks")
+	click(ctx, `[...document.querySelectorAll('.sheet .btn.primary')].find(b => b.innerText === 'Add 3 tasks')`)
+	check(waitJS(ctx, `['Rice', 'Beans', 'Salsa'].every(n => [...document.querySelectorAll('li.task .title')].some(t => t.textContent === n)) && document.body.innerText.includes('Added 3 tasks')`, 4*time.Second), "all three are added, with an undo")
+
+	// Pasting a list into the add bar offers to add each line separately.
+	eval(ctx, `(() => { const i = document.querySelector('input[aria-label="New task"]'); const dt = new DataTransfer(); dt.setData('text', 'Oats\nHoney'); i.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true})); })()`, nil)
+	check(waitJS(ctx, `document.querySelector('textarea[aria-label="Tasks, one per line"]')?.value === 'Oats\nHoney' && document.querySelector('input[aria-label="New task"]').value === ''`, 3*time.Second), "pasting a list opens the add-several sheet instead of one long title")
+	click(ctx, `document.querySelector('[aria-label="Close"]')`)
+
+	// Tick two, clear finished (with undo), then untick everything.
+	click(ctx, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Rice')).querySelector('.check')`)
+	click(ctx, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Beans')).querySelector('.check')`)
+	menu("Untick everything")
+	check(waitJS(ctx, `document.body.innerText.includes('Unticked')`, 3*time.Second), "untick everything reports how many")
+	click(ctx, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Rice')).querySelector('.check')`)
+	click(ctx, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Beans')).querySelector('.check')`)
+	menu("Clear finished")
+	check(waitJS(ctx, `!['Rice', 'Beans'].some(n => [...document.querySelectorAll('li.task .title')].some(t => t.textContent === n)) && document.body.innerText.includes('Cleared')`, 3*time.Second), "clear finished removes ticked tasks")
+	click(ctx, `document.querySelector('.toast button')`)
+	check(waitJS(ctx, `Number(/(\d+) finished tasks? hidden/.exec(document.querySelector('.hidden-note')?.innerText ?? '')?.[1] ?? 0) >= 2`, 3*time.Second), "and Undo brings them back (this list hides finished tasks, so they return to the hidden count)")
+
+	// Quick due date.
+	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
+	expandWhen(ctx)
+	click(ctx, `[...document.querySelectorAll('[aria-label="Due date shortcuts"] .chip-btn')].find(b => b.innerText === 'Tomorrow')`)
+	check(waitJS(ctx, `document.querySelector('.when-summary')?.innerText.includes('Due Tomorrow') && document.querySelector('input[aria-label="Due date"]').value !== ''`, 3*time.Second), "a due-date shortcut sets the date")
+	click(ctx, `document.querySelector('[aria-label="Close"]')`)
+	check(waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second), "sheet closed")
+
+	// Move a task to another list.
+	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
+	click(ctx, `[...document.querySelectorAll('.sheet .move-btn')].find(b => b.innerText.startsWith('Move to another list'))`)
+	check(waitJS(ctx, `!![...document.querySelectorAll('.move-target')].find(b => b.innerText.includes('Finished'))`, 3*time.Second), "the other lists are offered as destinations")
+	check(waitJS(ctx, `![...document.querySelectorAll('.move-target')].some(b => b.innerText.includes('Groceries'))`, 1*time.Second), "but not the list it is already in")
+	click(ctx, `[...document.querySelectorAll('.move-target')].find(b => b.innerText.includes('Finished'))`)
+	check(waitJS(ctx, `document.body.innerText.includes('Moved to Finished') && ![...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Salsa')`, 4*time.Second), "the task leaves this list with a confirmation")
+	click(ctx, `document.querySelector('.toast button')`)
+	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Salsa')`, 4*time.Second), "and Undo puts it back")
+
+	// -------------------------------------------- notes, star, Today, Important
+	fmt.Println("notes, important, today")
+	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
+	check(waitJS(ctx, `!!document.querySelector('.sheet .notes-section textarea.notes')`, 3*time.Second), "the task has a notes field")
+	check(waitJS(ctx, `(() => { const n = document.querySelector('.sheet .notes-section'), t = document.querySelector('.sheet .sheet-title-row'), s = document.querySelector('.sheet .inline-add');
+	   return !!(t.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) && (!s || !!(s.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) })()`, 2*time.Second), "and it sits at the bottom, below the title and subtasks")
+	check(waitJS(ctx, `document.querySelectorAll('.sheet textarea.notes').length === 1`, 1*time.Second), "there is just the one note")
+	click(ctx, `document.querySelector('.sheet .star-btn')`)
+	check(waitJS(ctx, `document.querySelector('.sheet .star-btn')?.getAttribute('aria-pressed') === 'true'`, 3*time.Second), "the star marks a task Important")
+	expandWhen(ctx)
+	click(ctx, `[...document.querySelectorAll('[aria-label="Due date shortcuts"] .chip-btn')].find(b => b.innerText === 'Today')`)
+	check(waitJS(ctx, `document.querySelector('input[aria-label="Due date"]').value !== ''`, 3*time.Second), "due today is set")
+	click(ctx, `document.querySelector('[aria-label="Close"]')`)
+	check(waitJS(ctx, `[...document.querySelectorAll('li.task')].some(li => li.innerText.includes('Salsa') && li.querySelector('.star-btn.on'))`, 3*time.Second), "an important task shows its star in the list")
+
+	backToLists(ctx)
+	viewCount := func(name string) int {
+		var n int
+		eval(ctx, fmt.Sprintf(`Number([...document.querySelectorAll('.view-card')].find(c => c.innerText.includes(%q))?.querySelector('.view-count')?.innerText ?? -1)`, name), &n)
+		return n
+	}
+	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].length === 2`, 2*time.Second), "the main page has the Today and Important views")
+	check(viewCount("Today") >= 1 && viewCount("Important") >= 1, "with counts (Today %d, Important %d)", viewCount("Today"), viewCount("Important"))
+	click(ctx, `[...document.querySelectorAll('.view-card')].find(c => c.innerText.includes('Today'))`)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.results .task')].some(li => li.innerText.includes('Salsa') && li.innerText.includes('Groceries'))`, 3*time.Second), "Today lists the task due today, with its list")
+	click(ctx, `document.querySelector('a.back-btn')`)
+	click(ctx, `[...document.querySelectorAll('.view-card')].find(c => c.innerText.includes('Important'))`)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.results .task')].some(li => li.innerText.includes('Salsa'))`, 3*time.Second), "Important lists the starred task")
+	click(ctx, `document.querySelector('ul.results .star-btn')`)
+	check(waitJS(ctx, `![...document.querySelectorAll('ul.results .task')].some(li => li.innerText.includes('Salsa'))`, 3*time.Second), "un-starring it removes it from Important")
+	click(ctx, `document.querySelector('a.back-btn')`)
+
+	// Reopening the app (a fresh launch with no address) goes back where you were.
+	fmt.Println("remembering the last place")
+	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Groceries'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "in the list")
+	var listHash string
+	eval(ctx, `location.hash`, &listHash)
+	must(chromedp.Run(ctx, chromedp.Navigate(base+"/"), chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "relaunch")
+	var after string
+	eval(ctx, `location.hash`, &after)
+	check(after == listHash, "relaunching returns to the list you were in (%s)", after)
+	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Costco'))`)
+	check(waitJS(ctx, `location.hash.includes('/t/') && !!document.querySelector('.sheet')`, 3*time.Second), "open a task")
+	must(chromedp.Run(ctx, chromedp.Navigate(base+"/"), chromedp.WaitVisible(`.sheet`, chromedp.ByQuery)), "relaunch with a task open")
+	check(waitJS(ctx, `location.hash.includes('/t/') && document.querySelector('.sheet .sheet-title')?.value === 'Costco'`, 3*time.Second), "relaunching returns to the open task")
+	eval(ctx, `history.back()`, nil)
+	check(waitJS(ctx, `!document.querySelector('.sheet') && !!document.querySelector('input[aria-label="New task"]')`, 3*time.Second), "Back closes the task and lands in its list")
+	eval(ctx, `history.back()`, nil)
+	check(waitJS(ctx, `!!document.querySelector('ul.lists')`, 3*time.Second), "and Back again reaches the Lists screen")
+	must(chromedp.Run(ctx, chromedp.Navigate(base+"/#/today"), chromedp.WaitVisible(`.result-count`, chromedp.ByQuery)), "open a link to Today")
+	check(waitJS(ctx, `location.hash === '#/today'`, 2*time.Second), "a link to a specific place is never overridden by the remembered one")
+	must(chromedp.Run(ctx, chromedp.Navigate(base+"/#/"), chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "lists")
+
+	// A routine sync does not flash the top bar.
+	fmt.Println("quiet sync")
+	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Groceries'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`li.task .check`, chromedp.ByQuery)), "list")
+	eval(ctx, `(() => { window.__pill = false; new MutationObserver(() => { if (document.querySelector('.pill')) window.__pill = true }).observe(document.body, {subtree: true, childList: true}) })()`, nil)
+	click(ctx, `document.querySelector('li.task .check')`)
+	time.Sleep(3 * time.Second)
+	var sawPill bool
+	eval(ctx, `window.__pill`, &sawPill)
+	check(!sawPill, "saving an edit only turns the dot over; no \"Syncing\" pill flashes in the top bar")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 3*time.Second), "and the calm dot is back")
+	click(ctx, `document.querySelector('li.task .check')`) // put it back
+	backToLists(ctx)
+
+	// ------------------------------------------------------------ theme choice
+	fmt.Println("appearance")
+	backToLists(ctx)
+	bg := func() string {
+		var v string
+		eval(ctx, `getComputedStyle(document.body).backgroundColor`, &v)
+		return v
+	}
+	accountTheme := func(label string) {
+		if !waitJS(ctx, `!!document.querySelector('.menu')`, 300*time.Millisecond) { // the menu stays open after a choice
+			click(ctx, `document.querySelector('button[aria-label="Account"]')`)
+		}
+		click(ctx, fmt.Sprintf(`[...document.querySelectorAll('[role=menuitemradio]')].find(b => b.innerText.includes(%q))`, label))
+	}
+	accountTheme("Dark")
+	check(waitJS(ctx, `document.documentElement.getAttribute('data-theme') === 'dark' && getComputedStyle(document.body).backgroundColor === 'rgb(12, 16, 24)'`, 3*time.Second), "choosing Dark makes the app dark")
+	accountTheme("Light")
+	check(waitJS(ctx, `document.documentElement.getAttribute('data-theme') === 'light' && getComputedStyle(document.body).backgroundColor === 'rgb(245, 246, 248)'`, 3*time.Second), "choosing Light makes it light")
+	accountTheme("Dark")
+	eval(ctx, `location.reload()`, nil)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "reloaded")
+	check(waitJS(ctx, `document.documentElement.getAttribute('data-theme') === 'dark'`, 3*time.Second), "the choice is remembered after a reload")
+	accountTheme("Match my phone")
+	check(waitJS(ctx, `!document.documentElement.hasAttribute('data-theme')`, 3*time.Second), "Match my phone removes the override")
+	_ = bg
+
 	// ------------------------------------------------------ search and filters
 	fmt.Println("search")
-	click(ctx, `document.querySelector('a.back-btn')`) // from the open task sheet's list to all lists
-	for i := 0; i < 2 && !waitJS(ctx, `!!document.querySelector('ul.lists')`, time.Second); i++ {
-		click(ctx, `document.querySelector('a.back-btn')`)
-	}
+	backToLists(ctx) // from the open task sheet's list to all lists
 	click(ctx, `document.querySelector('a[aria-label="Search all lists"]')`)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="Search"]`, chromedp.ByQuery)), "open search")
 	typeInto(ctx, `input[aria-label="Search"]`, "eggs")
@@ -382,6 +534,7 @@ func main() {
 	cancel3() // done with the single-user browser
 	sharingScenarios()
 	reminderScenarios()
+	installScenarios()
 
 	fmt.Println()
 	if failed > 0 {

@@ -226,3 +226,19 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, st)
 }
+
+// settingsZone is how the app tells the server which time zone the device is in.
+func (s *Server) settingsZone(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		TZ string `json:"tz"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	changed, err := s.store.SetZone(r.Context(), auth.User(r.Context()).ID, b.TZ, time.Now())
+	if err != nil {
+		reminderErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"changed": changed})
+}

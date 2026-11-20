@@ -12,6 +12,10 @@
     app.version;
     return app.engine!.reminderAt(task.id);
   });
+  const remindExtra = $derived.by(() => {
+    app.version;
+    return Math.max(0, app.engine!.reminderCount(task.id) - 1);
+  });
   const reminderDue = $derived(remindAt !== null && !task.completed && Date.parse(remindAt) <= app.nowMs);
   const hasMeta = $derived(subs.length > 0 || task.due !== null || remindAt !== null);
 
@@ -38,8 +42,11 @@
       <span class="chips">
         {#if subs.length > 0}<span class="chip-s">☑ {doneSubs}/{subs.length}</span>{/if}
         {#if task.due}<span class="chip-s" class:bad={overdue}>{describeDay(task.due, today)}</span>{/if}
-        {#if remindAt}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}</span>{/if}
+        {#if remindAt}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}{remindExtra > 0 ? ` +${remindExtra}` : ''}</span>{/if}
       </span>
     {/if}
   </button>
+  {#if task.important}
+    <button class="star-btn on small" disabled={!canEdit} aria-label="Important. Tap to remove" title="Important" onclick={() => app.run(() => app.engine!.setImportant(task.id, false))}>★</button>
+  {/if}
 </li>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../app.svelte';
-  import { AuthError, HttpError, NetworkError } from '../lib/api';
+  import { AuthError, HttpError, NetworkError, type Person } from '../lib/api';
 
   let { listId }: { listId: string } = $props();
 
@@ -17,6 +17,32 @@
   let username = $state('');
   let role = $state<'editor' | 'viewer'>('editor');
   let busy = $state(false);
+  let focused = $state(false);
+  let found = $state<Person[]>([]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let seq = 0;
+
+  /** Suggest people as the text changes (and, with no text, the people already shared with). */
+  function suggest(): void {
+    clearTimeout(timer);
+    const q = username;
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      try {
+        const people = await app.api.people(q.trim());
+        if (mine !== seq) return; // a newer search replaced this one
+        const already = new Set([info?.owner.userId, ...(info?.members.map((m) => m.userId) ?? [])]);
+        found = people.filter((p) => !already.has(p.userId));
+      } catch {
+        if (mine === seq) found = []; // offline or signed out: typing the username still works
+      }
+    }, 180);
+  }
+
+  function pick(p: Person): void {
+    username = p.username;
+    found = [];
+  }
   let problem = $state('');
 
   /** Turn a server or network failure into something a person can act on. */
@@ -115,7 +141,31 @@
 
     {#if isOwner}
       <form class="add" onsubmit={add}>
-        <input bind:value={username} placeholder="Username to share with" aria-label="Username to share with" autocapitalize="none" autocomplete="off" spellcheck="false" />
+        <div class="suggest-wrap">
+          <input
+            bind:value={username}
+            oninput={suggest}
+            onfocus={() => { focused = true; suggest(); }}
+            onblur={() => setTimeout(() => (focused = false), 150)}
+            placeholder="Name or username"
+            aria-label="Username to share with"
+            autocapitalize="none"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          {#if focused && found.length > 0}
+            <ul class="suggest" role="listbox" aria-label="Suggested people">
+              {#each found as p (p.userId)}
+                <li role="option" aria-selected="false">
+                  <button type="button" onmousedown={(ev) => { ev.preventDefault(); pick(p); }} onclick={() => pick(p)}>
+                    <b>{p.displayName || p.username}</b>
+                    <span class="dim small">@{p.username}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
         <select bind:value={role} aria-label="Access level">
           <option value="editor">Can edit</option>
           <option value="viewer">View only</option>

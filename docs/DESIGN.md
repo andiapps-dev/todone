@@ -11,7 +11,7 @@ David 2026-11-19.
 | Sync | Own state-based sync, **not** a CRDT library or replication product. Per-field last-writer-wins registers, hybrid logical clocks, tombstones. See below. |
 | Parent completion | A parent has its **own** completed flag. Subtask progress (2/3) is shown separately. Neither forces the other. When the last subtask is checked the UI may *offer* to complete the parent. |
 | Sorting | Alphabetical / due-date / completion are per-list **view modes**. The manual order is always kept underneath, so sorting never destroys it. |
-| Reminders | Belong to the **user who set them** (one row per task+user), not to the whole list. |
+| Reminders | Belong to the **user who set them**, not to the whole list. A task can have several (each its own record); older single reminders are just one of them. |
 | Sharing roles | `owner` (stored on the list, separate from membership), `editor`, `viewer` (read-only). |
 | Moving tasks | Not in v1. A task's list and a subtask's parent are fixed at creation. |
 | Auth | Authelia **OIDC**, then the app issues its own long-lived session (forward-auth breaks PWA fetches when a session expires). Account management (password etc.) stays in Authelia. |
@@ -108,7 +108,93 @@ Principle: the main screens are quiet, and everything else is one tap away.
   collapsed by default; un-ticking a task brings it back.
 - **Sync status** is a small dot that only becomes words when there is something
   to say (offline, syncing, N waiting, a problem), and appears on every screen.
+- **Today and Important** are two smart lists at the top of the Lists screen, with
+  counts. *Today* is every open task due today **or** with one of my reminders
+  today (overdue tasks are not included). *Important* is every open starred task.
+  Both span all my lists (archived ones excluded), include subtasks as tasks of
+  their own (shown with their parent's name; a subtask is never pulled in just
+  because its parent matches) and are computed on the device, so they work offline.
+- **Important** is a boolean field on a task, shared by everyone on the list like
+  any other field (a read-only member cannot change it).
+- **Notes** are the one description field, at the bottom of the task sheet below
+  the subtasks.
+- **Reopening the app** returns to the last list, open task or view: the app saves
+  its address per person on the device and restores it on a launch with no address
+  (a link or notification that names a place is never overridden). A list or task
+  that no longer exists falls back to the Lists screen.
+- **Quiet sync**: a routine sync (a live update from someone else, your own edit
+  going out) leaves the top bar alone; the words only appear if it is still going
+  after 1.5 seconds. Offline, errors and signed-out are shown at once.
+- **Reminders on a read-only list** are allowed: a reminder is personal (only its
+  owner sees it) and changes nothing shared. Their notification offers Snooze but
+  not Done, since completing the task is an edit they may not make.
 - Light and dark themes, 44-pixel touch targets, 16-pixel inputs (no iOS zoom).
+
+## Everyday shortcuts
+
+- **Add several**: pasting a multi-line list into the add bar (or via the list menu)
+  opens a sheet with one task per line (bullets, numbers and checkboxes stripped);
+  the same for subtasks. **Clear finished** and **Untick everything** reset a
+  shopping list; all have an Undo.
+- **Due date shortcuts**: Today, Tomorrow, This weekend, Next week.
+- **Move to another list**: a task's list is fixed at creation (it decides who sees
+  it and which version counter it lives under), so a move is a copy into the new
+  list followed by removal of the original, with Undo. Subtasks and the person's
+  own reminders come along; others' reminders and the activity history do not.
+- **People picker**: `GET /api/people` suggests people by username or display name
+  (and, with no text, those already shared with). Any signed-in person can find any
+  other who has signed in, which suits a family app gated by an LDAP group.
+- **Install prompt**: Android shows a real Install button when the browser offers
+  one; iPhones (which have none) and browsers without one get steps (Share, then
+  Add to Home Screen; the menu, then Install). A banner on the lists screen (14-day
+  "Not now") and an Install entry in the account menu. On iPhone it says why:
+  reminders only arrive once installed.
+- **Appearance**: Match my phone, Light or Dark, kept on the device.
+
+## Organising, finding and following
+
+- **List settings are personal.** Pinned, archived, colour, icon and how finished
+  tasks show are one record per person per list (`listpref`, derived id), synced
+  like a reminder and never sent to the other members. Even a view-only member has
+  their own.
+- **Search and filters** run over the local database (works offline): words must
+  all match a task's title, notes, parent or list name; filters for done/open,
+  due date (overdue, today, 7 days, has/no date) and shared/private lists.
+  Filtering by assigned person waits for task assignment.
+- **Who did what** is derived, not stored separately: every field already records
+  who last wrote it and when, so "Completed by" / "Last changed by" and the
+  recent-activity list are computed on the device. Limit: only the latest value of
+  each field is known (tick then untick shows once).
+
+## Reminders in depth
+
+- Each reminder: `remind_at`, `repeat` (daily/weekly/monthly), `tz`, `acked_for`
+  (the occurrence the person has seen) and `last_due` (server-written).
+- **Only the server computes repeats** (`internal/recur`), keeping the wall-clock
+  time in the person's zone across daylight saving; monthly series stay anchored
+  on their day (the 31st returns after February). When one fires it moves to the
+  next future time and records what fired in `last_due`, which the app shows until
+  acknowledged.
+- **Named days:** a weekly reminder can name weekdays (`repeat_days`, 0 = Sunday) and a monthly one days of the month (1 to 31, or -1 for the last day). A day a short month lacks falls on its last day. With none named it repeats on the weekday or day of the first time. The first occurrence is moved to the first chosen day when the reminder is created.
+- **Time zones.** A one-off reminder is an exact moment (UTC), so it fires correctly
+  wherever the person is and each device shows it in local time; due dates are plain
+  dates read against the device's own date. A repeating reminder has a `tz_mode`:
+  `follow` (the default for new ones) fires at the same clock time (`wall`, e.g.
+  09:00) wherever the person is, read in the zone their device last reported;
+  `fixed` stays on the zone it was made in (`tz`), as does any older reminder with
+  no mode. The app reports its zone (`PUT /api/settings/zone`) when it opens and
+  when it returns to the foreground; when the zone changes the server re-times the
+  person's pending following reminders to the new zone, and quiet hours use it too.
+  Editing a reminder's time records the zone it was edited in. Limit: the server only
+  knows about a move once the app has been opened there. The zone database ships in
+  the binary.
+- **Snoozing a repeating reminder** adds a one-off reminder and leaves the schedule
+  alone; snoozing a one-off moves it.
+- **Preferences** (`/api/settings`): notifications on/off (reminders still show in
+  the app and repeats still advance, nothing is replayed later), quiet hours
+  (held until they end, overnight windows work) and snooze length.
+- Screens: Due now (Done / Got it / snooze / remove), Upcoming (by day) and
+  Overdue (tasks past their due date).
 
 ## Reminders and platform limits
 

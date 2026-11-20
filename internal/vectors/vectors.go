@@ -310,8 +310,9 @@ func genValidation() []ValidationCase {
 		jv("2026-12-01T09:00:00-05:00"), jv("2026-12-01T09:00:00+05:30"), jv("2026-12-01 09:00:00Z"),
 		jv("2026-12-01T25:00:00Z"), jv("2026-12-01T09:60:00Z"), jv("2026-12-01T09:00:60Z"), jv("2026-12-01T09:00:00"),
 		jv("2026-12-01T09:00:00+0500"), jv("2026-02-30T09:00:00Z"), jv("2026-12-01T09:00Z"),
-		jv("daily"), jv("weekly"), jv("monthly"), jv("yearly"), jv("Daily"), jv("red"), jv("blue"), jv("Red"), jv("magenta"), jv("group"), jv("bottom"), jv("hide"), jv("show"),
+		jv([]int{}), jv([]int{1, 3, 5}), jv([]int{0, 6}), jv([]int{-1}), jv([]int{0}), jv([]int{32}), jv([]int{-2}), jv([]float64{1.5}), jv([]string{"1"}), jv([]int{1, 1}), jv(make([]int, 31)), jv(make([]int, 32)), jv("follow"), jv("fixed"), jv("auto"), jv("09:00"), jv("00:00"), jv("23:59"), jv("9:00"), jv("24:00"), jv("12:60"), jv("09:00:00"), jv("ab:cd"), jv("daily"), jv("weekly"), jv("monthly"), jv("yearly"), jv("Daily"), jv("red"), jv("blue"), jv("Red"), jv("magenta"), jv("group"), jv("bottom"), jv("hide"), jv("show"),
 		jv(rep("a", 8)), jv(rep("a", 9)), jv(rep("😀", 8)), jv(rep("😀", 9)),
+		jv("a\x00b"), jv("\x00"),
 		jv("V"), jv("0"), jv("a!"), jv("Vz"), jv("zz"), jv("10"), jv("A B"),
 	}
 	var out []ValidationCase
@@ -377,6 +378,7 @@ func genMergeCase(seed int64) MergeCase {
 		"title":       func() any { return []string{"Milk", "Eggs", "Bread", "Rice", "Soap"}[r.Intn(5)] },
 		"description": func() any { return []string{"", "x", "two words"}[r.Intn(3)] },
 		"completed":   func() any { return r.Intn(2) == 0 },
+		"important":   func() any { return r.Intn(2) == 0 },
 		"due_date": func() any {
 			if r.Intn(4) == 0 {
 				return nil
@@ -386,7 +388,7 @@ func genMergeCase(seed int64) MergeCase {
 		"position": func() any { return []string{"A", "V", "Vz", "a", "zV"}[r.Intn(5)] },
 		"deleted":  func() any { return r.Intn(2) == 0 },
 	}
-	names := []string{"title", "description", "completed", "due_date", "position", "deleted"}
+	names := []string{"title", "description", "completed", "important", "due_date", "position", "deleted"}
 
 	step := func(c merge.Change) {
 		res, err := merge.Apply(row, c, now)

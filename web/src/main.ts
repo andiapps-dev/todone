@@ -2,9 +2,14 @@ import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
 import { app } from './app.svelte';
+import { install } from './lib/install.svelte';
+import { applyTheme, getTheme } from './lib/theme';
+
+applyTheme(getTheme()); // before anything is drawn, so there is no flash of the wrong look
 
 mount(App, { target: document.getElementById('app')! });
 void app.init();
+install.init();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   const hadController = !!navigator.serviceWorker.controller;

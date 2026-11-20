@@ -61,6 +61,227 @@ describe('list settings (no server needed)', () => {
   });
 });
 
+describe('adding and clearing in bulk (no server needed)', () => {
+  it('adds many tasks in order at the end, and undoes them', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    e.addTask(list, 'Existing');
+    const ids = e.addMany(list, ['Milk', 'Eggs', 'Bread']);
+    expect(ids).toHaveLength(3);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['Existing', 'Milk', 'Eggs', 'Bread']);
+    const undo = e.deleteMany(ids);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['Existing']);
+    undo();
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['Existing', 'Milk', 'Eggs', 'Bread']);
+  });
+
+  it('adds several subtasks under one task', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const p = e.addTask(list, 'Trip')!;
+    e.addMany(list, ['Passport', 'Tickets'], { parent: p });
+    expect(e.tasks(list, p, 'manual').map((t) => t.title)).toEqual(['Passport', 'Tickets']);
+  });
+
+  it('clears finished tasks (with undo) and unticks everything for reuse', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const [a, b, c] = e.addMany(list, ['A', 'B', 'C']);
+    const sub = e.addTask(list, 'a-sub', { parent: a })!;
+    e.setCompleted(a, true);
+    e.setCompleted(sub, true);
+    e.setCompleted(b, true);
+    expect(e.finishedCount(list)).toBe(2);
+
+    const cleared = e.clearFinished(list);
+    expect(cleared.count).toBe(2);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['C']);
+    cleared.undo();
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['A', 'B', 'C']);
+    expect(e.task(a)!.completed).toBe(true); // undo restores them as they were
+
+    const un = e.uncheckAll(list);
+    expect(un.count).toBe(3); // A, B and A's subtask
+    expect(e.task(a)!.completed || e.task(b)!.completed || e.task(sub)!.completed).toBe(false);
+    expect(e.finishedCount(list)).toBe(0);
+    un.undo();
+    expect([e.task(a)!.completed, e.task(b)!.completed, e.task(sub)!.completed, e.task(c)!.completed]).toEqual([true, true, true, false]);
+    expect(e.uncheckAll(list).count).toBe(3);
+    expect(e.uncheckAll(list).count).toBe(0); // nothing left to untick
+  });
+});
+
+describe('moving a task to another list (no server needed)', () => {
+  it('moves a task with its subtasks, details and own reminders, and undoes it', async () => {
+    const { e } = await device();
+    const a = e.createList('Groceries');
+    const b = e.createList('Costco');
+    e.addTask(b, 'Already here');
+    const t = e.addTask(a, 'Party supplies')!;
+    e.setDescription(t, 'for Sat');
+    e.setDue(t, '2026-12-24');
+    const s1 = e.addTask(a, 'Balloons', { parent: t })!;
+    e.addTask(a, 'Cups', { parent: t });
+    e.setCompleted(s1, true);
+    e.addReminder(t, '2026-12-23T09:00:00Z', 'weekly', [1, 3]);
+    e.addReminder(s1, '2026-12-22T09:00:00Z');
+
+    expect(e.moveTargets(a)).toEqual([b]);
+    const { id, undo } = e.moveTask(t, b);
+
+    expect(e.tasks(a, null, 'manual')).toEqual([]); // gone from the old list
+    expect(e.tasks(b, null, 'manual').map((x) => x.title)).toEqual(['Already here', 'Party supplies']); // at the end of the new one
+    const moved = e.task(id)!;
+    expect(moved).toMatchObject({ listId: b, description: 'for Sat', due: '2026-12-24', completed: false });
+    expect(e.tasks(b, id, 'manual').map((x) => [x.title, x.completed])).toEqual([['Balloons', true], ['Cups', false]]);
+    expect(e.reminderEntries(id).map((r) => [r.at, r.repeat, r.days])).toEqual([['2026-12-23T09:00:00Z', 'weekly', [1, 3]]]);
+    const movedSub = e.tasks(b, id, 'manual')[0];
+    expect(e.reminderAt(movedSub.id)).toBe('2026-12-22T09:00:00Z');
+    expect(e.reminderAt(t)).toBeNull(); // none left on the old copy
+    expect(e.reminders()).toHaveLength(1); // the task's own; the finished subtask's is not listed, and none is doubled
+
+    undo();
+    expect(e.tasks(a, null, 'manual').map((x) => x.title)).toEqual(['Party supplies']);
+    expect(e.tasks(a, t, 'manual')).toHaveLength(2);
+    expect(e.reminderAt(t)).toBe('2026-12-23T09:00:00Z');
+    expect(e.tasks(b, null, 'manual').map((x) => x.title)).toEqual(['Already here']);
+    expect(e.reminders()).toHaveLength(1);
+  });
+
+  it('refuses what cannot be moved', async () => {
+    const { e } = await device();
+    const a = e.createList('A');
+    const b = e.createList('B');
+    const t = e.addTask(a, 'T')!;
+    const sub = e.addTask(a, 'S', { parent: t })!;
+    expect(() => e.moveTask(sub, b)).toThrow(/subtask/);
+    expect(() => e.moveTask(t, a)).toThrow(/already/);
+    expect(() => e.moveTask(t, '00000000-0000-4000-8000-000000000000')).toThrow();
+  });
+});
+
+describe('advanced reminders (no server needed)', () => {
+  const NOW = Date.parse('2026-12-01T12:00:00Z');
+
+  it('lets a task have several reminders, each removable on its own', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Pack')!;
+    const a = e.addReminder(t, '2026-12-01T15:00:00Z');
+    e.addReminder(t, '2026-12-02T09:00:00Z');
+    e.addReminder(t, '2026-12-03T09:00:00Z', 'weekly');
+    expect(e.reminderEntries(t).map((r) => r.at)).toEqual(['2026-12-01T15:00:00Z', '2026-12-02T09:00:00Z', '2026-12-03T09:00:00Z']);
+    expect(e.reminderEntries(t)[2].repeat).toBe('weekly');
+    expect(e.reminderCount(t)).toBe(3);
+    expect(e.reminderAt(t)).toBe('2026-12-01T15:00:00Z');
+    e.removeReminder(a);
+    expect(e.reminderCount(t)).toBe(2);
+    expect(e.reminders()).toHaveLength(2);
+    e.setReminder(t, null); // the simple form clears them all
+    expect(e.reminderCount(t)).toBe(0);
+  });
+
+  it('stores the chosen weekdays or days of the month on a repeating reminder', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Gym')!;
+    e.addReminder(t, '2026-12-02T09:00:00Z', 'weekly', [5, 1, 3, 1]);
+    e.addReminder(t, '2026-12-03T09:00:00Z', 'monthly', [15, -1, 1]);
+    e.addReminder(t, '2026-12-04T09:00:00Z', 'daily', [1, 2]); // days mean nothing for a daily reminder
+    const byRepeat = Object.fromEntries(e.reminderEntries(t).map((r) => [r.repeat, r.days]));
+    expect(byRepeat.weekly).toEqual([1, 3, 5]);
+    expect(byRepeat.monthly).toEqual([-1, 1, 15]);
+    expect(byRepeat.daily).toEqual([]); // days mean nothing for a daily reminder, so none are kept
+  });
+
+  it('a repeating reminder follows the person\'s zone by default and can be tied to one', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Pills')!;
+    const at = '2026-12-02T14:00:00Z';
+    const wall = (() => { const d = new Date(at), p = (n: number) => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}`; })();
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    const f = e.addReminder(t, at, 'daily'); // follows by default
+    const fixed = e.addReminder(t, at, 'daily', [], 'fixed');
+    const once = e.addReminder(t, at); // a one-off is an exact moment: no zone fields
+    const byId = Object.fromEntries(e.reminderEntries(t).map((r) => [r.id, r]));
+    expect(byId[f]).toMatchObject({ repeat: 'daily', tzMode: 'follow', tz: zone });
+    expect(byId[fixed]).toMatchObject({ repeat: 'daily', tzMode: 'fixed', tz: zone });
+    expect(byId[once]).toMatchObject({ repeat: '', tzMode: '', tz: '' });
+    // The clock time a following reminder means is stored outright, as are its days.
+    const w = e.addReminder(t, at, 'weekly'); // no days chosen: the weekday of the time is named explicitly
+    const m = e.addReminder(t, at, 'monthly');
+    const d = new Date(at);
+    const rows = Object.fromEntries(e.reminderEntries(t).map((r) => [r.id, r]));
+    expect(rows[w].days).toEqual([d.getDay()]);
+    expect(rows[m].days).toEqual([d.getDate()]);
+    const stored = (id: string) => (e as unknown as { rows: Map<string, { fields: Record<string, { value: unknown }> }> }).rows.get(`reminder/${id}`)!.fields;
+    expect(stored(f).wall.value).toBe(wall);
+    expect(stored(fixed).wall).toBeUndefined();
+  });
+
+  it('editing a reminder\'s time records the zone it was edited in (and the clock time, if it follows)', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Pills')!;
+    const f = e.addReminder(t, '2026-12-02T14:00:00Z', 'daily');
+    const stored = (id: string) => (e as unknown as { rows: Map<string, { fields: Record<string, { value: unknown }> }> }).rows.get(`reminder/${id}`)!.fields;
+    e.updateReminder(f, { at: '2026-12-03T20:30:00Z' });
+    const d = new Date('2026-12-03T20:30:00Z'), p = (n: number) => String(n).padStart(2, '0');
+    expect(stored(f).wall.value).toBe(`${p(d.getHours())}:${p(d.getMinutes())}`);
+    expect(stored(f).tz.value).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+
+  it('acknowledging a due reminder stops it counting, without finishing the task', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Call')!;
+    const id = e.addReminder(t, '2026-12-01T09:00:00Z');
+    expect(e.dueCount(NOW)).toBe(1);
+    e.acknowledge(id, '2026-12-01T09:00:00Z');
+    expect(e.dueCount(NOW)).toBe(0);
+    expect(e.reminders()).toEqual([]);
+    expect(e.task(t)!.completed).toBe(false);
+    expect(e.reminderAt(t)).toBeNull();
+    // Moving it to a new time makes it count again: only that occurrence was seen.
+    e.updateReminder(id, { at: '2026-12-01T10:00:00Z' });
+    expect(e.dueCount(NOW)).toBe(1);
+  });
+
+  it('snoozing a one-off moves it; snoozing a repeating one keeps its schedule and adds a one-off', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Pills')!;
+    const once = e.addReminder(t, '2026-12-01T09:00:00Z');
+    e.snooze(once, '2026-12-01T09:00:00Z', '2026-12-01T12:10:00Z');
+    expect(e.reminderEntries(t)).toHaveLength(1);
+    expect(e.reminderEntries(t)[0].at).toBe('2026-12-01T12:10:00Z');
+
+    const daily = e.addReminder(t, '2026-12-02T09:00:00Z', 'daily');
+    e.snooze(daily, '2026-12-02T09:00:00Z', '2026-12-02T09:10:00Z');
+    const entries = e.reminderEntries(t);
+    expect(entries).toHaveLength(3);
+    expect(entries.find((r) => r.id === daily)!.at).toBe('2026-12-02T09:00:00Z'); // the series did not move
+    expect(entries.find((r) => r.id === daily)!.ackedFor).toBe('2026-12-02T09:00:00Z');
+    expect(entries.filter((r) => r.repeat === '')).toHaveLength(2);
+  });
+
+  it('shows a repeating reminder\'s missed occurrence until it is acknowledged, next to the next one', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Pills')!;
+    const id = e.addReminder(t, '2026-12-02T09:00:00Z', 'daily');
+    // The server moved it on after announcing the 1 December occurrence.
+    e.overwrite('reminder', id, 'last_due', '2026-12-01T09:00:00Z');
+    const items = e.reminders();
+    expect(items.map((r) => [r.at, r.missed])).toEqual([['2026-12-01T09:00:00Z', true], ['2026-12-02T09:00:00Z', false]]);
+    expect(e.dueCount(NOW)).toBe(1);
+    e.acknowledge(id, '2026-12-01T09:00:00Z');
+    expect(e.reminders().map((r) => r.at)).toEqual(['2026-12-02T09:00:00Z']);
+  });
+});
+
 describe('reminders (no server needed)', () => {
   it('sets, lists, orders and clears this person\'s reminders, offline', async () => {
     const { e } = await device();
@@ -466,6 +687,59 @@ live_('against the real server', () => {
     expect(w.changedBy).toBe(w.completedBy);
     expect(sam.e.activity(list).map((x) => x.kind)).toEqual(expect.arrayContaining(['added', 'completed']));
     expect(sam.e.activity(list)[0].who).toBe(w.completedBy);
+  });
+
+  it('due dates and reminders on a subtask sync to another device and show everywhere they should', async () => {
+    const a = await device('sam');
+    const b = await device('sam');
+    const list = a.e.createList('Groceries');
+    const parent = a.e.addTask(list, 'Costco trip')!;
+    const sub = a.e.addTask(list, 'Butter', { parent })!;
+    a.e.setDue(sub, '2020-01-02'); // long past
+    a.e.addReminder(sub, '2020-01-02T09:00:00Z');
+    await a.e.sync();
+    await b.e.sync();
+
+    expect(b.e.task(sub)).toMatchObject({ due: '2020-01-02', parentId: parent });
+    expect(b.e.reminderAt(sub)).toBe('2020-01-02T09:00:00Z');
+    // It is listed as due, with the task it belongs to...
+    const item = b.e.reminders().find((r) => r.task.id === sub)!;
+    expect(item).toMatchObject({ parentTitle: 'Costco trip', listName: 'Groceries' });
+    expect(b.e.dueCount(Date.parse('2026-12-01T00:00:00Z'))).toBe(1);
+    // ...and as overdue, and findable in search.
+    const idx = b.e.searchIndex().find((i) => i.id === sub)!;
+    expect(idx).toMatchObject({ due: '2020-01-02', parentTitle: 'Costco trip' });
+
+    // Finishing the subtask clears it from the reminders, and the change reaches the other device.
+    a.e.setCompleted(sub, true);
+    await a.e.sync();
+    await b.e.sync();
+    expect(b.e.reminders().find((r) => r.task.id === sub)).toBeUndefined();
+  });
+
+  it('a moved task reaches other devices in the new list, and a view-only list is not a target', async () => {
+    const sam = await device('sam');
+    const phone = await device('sam');
+    const kim = await device('kim');
+    const a = sam.e.createList('Home');
+    const b = sam.e.createList('Shared');
+    const t = sam.e.addTask(a, 'Fix tap')!;
+    sam.e.addTask(a, 'washer', { parent: t });
+    await sam.e.sync();
+    await sam.api.share(b, 'kim', 'viewer');
+    await kim.e.sync();
+    expect(kim.e.canEdit(b)).toBe(false);
+    expect(kim.e.moveTargets(a)).not.toContain(b); // a view-only list is never offered as a destination
+
+    const { id } = sam.e.moveTask(t, b);
+    await sam.e.sync();
+    await phone.e.sync();
+    await kim.e.sync();
+    expect(sam.e.status.pending).toBe(0); // the server accepted every part of the move
+    expect(phone.e.tasks(a, null, 'manual')).toEqual([]);
+    expect(phone.e.tasks(b, null, 'manual').map((x) => x.title)).toEqual(['Fix tap']);
+    expect(phone.e.tasks(b, id, 'manual').map((x) => x.title)).toEqual(['washer']);
+    expect(kim.e.tasks(b, null, 'manual').map((x) => x.title)).toEqual(['Fix tap']); // the person it is shared with sees it
   });
 
   it('keeps the outbox and reports signed-out when the session has expired', async () => {

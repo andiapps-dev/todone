@@ -1,5 +1,6 @@
 <script lang="ts">
   import SyncStatus from './SyncStatus.svelte';
+  import NotificationPrefs from './NotificationPrefs.svelte';
   import TopBar from './TopBar.svelte';
   import { onMount } from 'svelte';
   import { app } from '../app.svelte';
@@ -112,3 +113,5 @@
   {/if}
   {#if message}<p class="notice-text" role="status">{message}</p>{/if}
 </section>
+
+<NotificationPrefs />

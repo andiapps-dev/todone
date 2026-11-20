@@ -15,6 +15,12 @@ export interface SearchItem {
   shared: boolean;
   /** The signed-in person has archived the list. */
   archived: boolean;
+  /** Starred; shared by everyone on the list. */
+  important?: boolean;
+  /** Local dates (YYYY-MM-DD) of this person's reminders on the task that they have not acknowledged. */
+  remindDays?: string[];
+  /** Soonest such reminder, in ms (undefined if none). */
+  remindMs?: number;
 }
 
 export type StatusFilter = 'all' | 'open' | 'done';

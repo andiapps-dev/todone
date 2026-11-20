@@ -614,3 +614,67 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 		t.Fatalf("second migrate: %v", err)
 	}
 }
+
+// ---- security regressions ----
+
+func TestAnEditorCannotSquatAnotherMembersReminderID(t *testing.T) {
+	// Reminder ids are derived from (user, task), so any list member can compute
+	// someone else's. Creating a row with it first would block that person from
+	// ever setting a reminder on the task.
+	s := requireDB(t)
+	sam, kim := mkUser(t, s, "sam"), mkUser(t, s, "kim")
+	ds, dk := newDev(t, "samphone"), newDev(t, "kimphone")
+	list, task := newID(), newID()
+	mustOK(t, push(t, s, sam, ds.list(list, "L"), ds.task(task, list, "Call mom", "V", nil)))
+	_ = s.SetMember(ctx, sam.ID, list, kim.ID, "editor")
+
+	samsID := merge.ReminderID(sam.ID, task)
+	if res := push(t, s, kim, dk.change(merge.TypeReminder, samsID, "task_id", task, "remind_at", "2026-12-01T09:00:00Z")); res[0].OK {
+		t.Fatal("kim created a reminder under the id reserved for sam")
+	}
+	mustOK(t, push(t, s, sam, ds.change(merge.TypeReminder, samsID, "task_id", task, "remind_at", "2026-12-01T09:00:00Z")))
+	mustOK(t, push(t, s, kim, dk.change(merge.TypeReminder, merge.ReminderID(kim.ID, task), "task_id", task, "remind_at", "2026-12-02T09:00:00Z")))
+}
+
+func TestConflictsStopWhenYouLoseAccessToTheList(t *testing.T) {
+	// The inbox shows the value that beat yours, i.e. another person's data. Once
+	// you have been removed from the list it must not keep serving it.
+	s := requireDB(t)
+	sam, kim := mkUser(t, s, "sam"), mkUser(t, s, "kim")
+	ds, dk := newDev(t, "samphone"), newDev(t, "kimphone")
+	list, task := newID(), newID()
+	mustOK(t, push(t, s, sam, ds.list(list, "L"), ds.task(task, list, "Dinner", "V", nil)))
+	_ = s.SetMember(ctx, sam.ID, list, kim.ID, "editor")
+	// Sam's edit is stamped after Kim's, so Kim's concurrent edit loses.
+	fromKim := dk.change(merge.TypeTask, task, "title", "Tacos")
+	ds.clock.Observe(fromKim.Fields["title"].Stamp)
+	fromSam := ds.change(merge.TypeTask, task, "title", "Pizza")
+	mustOK(t, push(t, s, sam, fromSam))
+	mustOK(t, push(t, s, kim, fromKim))
+	if cs, _ := s.Conflicts(ctx, kim.ID); len(cs) != 1 {
+		t.Fatalf("setup: want 1 conflict, got %d", len(cs))
+	}
+	_ = s.RemoveMember(ctx, sam.ID, list, kim.ID)
+	if cs, _ := s.Conflicts(ctx, kim.ID); len(cs) != 0 {
+		t.Fatalf("a removed member still sees %d conflicts carrying the list's data", len(cs))
+	}
+}
+
+func TestATextWithANulByteIsRejectedNotAServerError(t *testing.T) {
+	// Postgres cannot store \u0000 in jsonb; it must be refused as bad input
+	// rather than failing the whole request.
+	s := requireDB(t)
+	sam := mkUser(t, s, "sam")
+	ds := newDev(t, "samphone")
+	list, task := newID(), newID()
+	res, err := s.Push(ctx, sam.ID, []merge.Change{ds.list(list, "L"), ds.task(task, list, "bad\x00title", "V", nil)})
+	if err != nil {
+		t.Fatalf("a NUL byte in a title made the push fail outright: %v", err)
+	}
+	if res[1].OK {
+		t.Fatal("a title with a NUL byte was accepted")
+	}
+	if !res[0].OK {
+		t.Fatalf("the good change was dropped too: %s", res[0].Error)
+	}
+}

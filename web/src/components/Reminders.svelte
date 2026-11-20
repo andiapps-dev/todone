@@ -2,7 +2,11 @@
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
   import { app } from '../app.svelte';
-  import { describeWhen, inMinutes, tomorrowMorning } from '../lib/when';
+  import { search, DEFAULT_FILTERS } from '../lib/search';
+  import { describeRepeat } from '../lib/repeat';
+  import { describeDay, describeWhen, inMinutes, tomorrowMorning } from '../lib/when';
+
+  let { tab = 'due' }: { tab?: 'due' | 'upcoming' | 'overdue' } = $props();
 
   const items = $derived.by(() => {
     app.version;
@@ -11,8 +15,15 @@
   });
   const due = $derived(items.filter((i) => i.due));
   const upcoming = $derived(items.filter((i) => !i.due));
+  // Tasks whose due date has passed and are not finished, in any list.
+  const overdue = $derived.by(() => {
+    app.version;
+    return search(app.engine!.searchIndex(), { ...DEFAULT_FILTERS, due: 'overdue', status: 'open' }, app.today());
+  });
+  const today = $derived(app.today());
 
   const e = () => app.engine!;
+  type Item = (typeof items)[number];
 
   function done(taskId: string): void {
     app.run(() => {
@@ -20,53 +31,121 @@
       app.say('Marked done', () => app.run(() => e().setCompleted(taskId, false)));
     });
   }
-  function snooze(taskId: string, iso: string, text: string): void {
+  function gotIt(it: Item): void {
+    app.run(() => e().acknowledge(it.id, it.at));
+  }
+  function snooze(it: Item, iso: string, text: string): void {
     app.run(() => {
-      e().setReminder(taskId, iso);
+      e().snooze(it.id, it.at, iso);
       app.say(text);
     });
   }
-  function clear(taskId: string): void {
-    app.run(() => e().setReminder(taskId, null));
+  function remove(it: Item): void {
+    app.run(() => e().removeReminder(it.id));
   }
+  function toggle(id: string, v: boolean): void {
+    app.run(() => e().setCompleted(id, v));
+  }
+
+  // Upcoming, grouped by day.
+  const byDay = $derived.by(() => {
+    const groups: { label: string; rows: Item[] }[] = [];
+    for (const it of upcoming) {
+      const label = describeWhen(it.at, app.nowMs).replace(/ \d{1,2}:\d{2}.*$/, '');
+      const g = groups[groups.length - 1];
+      if (g && g.label === label) g.rows.push(it);
+      else groups.push({ label, rows: [it] });
+    }
+    return groups;
+  });
+
+  const TABS = $derived([
+    { id: 'due', label: 'Due now', n: due.length, href: '#/reminders' },
+    { id: 'upcoming', label: 'Upcoming', n: upcoming.length, href: '#/reminders/upcoming' },
+    { id: 'overdue', label: 'Overdue', n: overdue.length, href: '#/reminders/overdue' },
+  ] as const);
 </script>
 
 <TopBar title="Reminders" back="#/">
   {#snippet actions()}<SyncStatus />{/snippet}
 </TopBar>
 
-{#snippet card(it: (typeof items)[number])}
-  <li class="card reminder" class:due={it.due}>
-    <a class="what" href={`#/l/${it.task.listId}`}>
-      <b>{it.task.title}</b>
-      <span class="dim small">{it.listName}</span>
-    </a>
-    <span class="when" class:overdue={it.due}>{describeWhen(it.at, app.nowMs)}</span>
-    <div class="actions">
-      {#if it.due}
-        <button class="btn small primary" onclick={() => done(it.task.id)}>Done</button>
-        <button class="btn small" onclick={() => snooze(it.task.id, inMinutes(app.nowMs, 10), 'Snoozed 10 minutes')}>10 min</button>
-        <button class="btn small" onclick={() => snooze(it.task.id, inMinutes(app.nowMs, 60), 'Snoozed 1 hour')}>1 hour</button>
-        <button class="btn small" onclick={() => snooze(it.task.id, tomorrowMorning(app.nowMs), 'Snoozed until tomorrow')}>Tomorrow</button>
-      {:else}
-        <button class="btn small" onclick={() => done(it.task.id)}>Done</button>
-      {/if}
-      <button class="btn small ghost" onclick={() => clear(it.task.id)}>Clear</button>
-    </div>
-  </li>
+<nav class="tabs" aria-label="Reminder views">
+  {#each TABS as t (t.id)}
+    <a href={t.href} class="tab" class:on={tab === t.id} aria-current={tab === t.id ? 'page' : undefined}>{t.label}{#if t.n > 0}<span class="count">{t.n}</span>{/if}</a>
+  {/each}
+</nav>
+
+{#snippet what(it: Item)}
+  <a class="what" href={`#/l/${it.task.listId}/t/${it.task.id}`}>
+    <b>{it.task.title}</b>
+    <span class="dim small">{it.listName}{it.parentTitle ? ` › ${it.parentTitle}` : ''}{it.repeat ? ` · ${describeRepeat(it.repeat, it.days)}` : ''}</span>
+  </a>
 {/snippet}
 
-<p class="dim small">Your reminders live on this device too, so this list works offline. <a href="#/notifications">Notification settings</a></p>
-
-{#if items.length === 0}
-  <p class="center dim empty">No reminders. Open a task and tap “Remind me”.</p>
+{#if tab === 'due'}
+  {#if due.length === 0}
+    <div class="empty-state slim">
+      <p class="empty-title">Nothing due</p>
+      <p class="dim">{upcoming.length > 0 ? 'Your next reminder is under Upcoming.' : 'Open a task and add a reminder.'}</p>
+    </div>
+  {:else}
+    <ul class="reminders">
+      {#each due as it (it.id + it.at)}
+        <li class="card reminder due">
+          {@render what(it)}
+          <span class="when overdue">{describeWhen(it.at, app.nowMs)}</span>
+          <div class="actions">
+            <button class="btn small primary" onclick={() => done(it.task.id)}>Done</button>
+            <button class="btn small" onclick={() => gotIt(it)}>Got it</button>
+            <button class="btn small" onclick={() => snooze(it, inMinutes(app.nowMs, 10), 'Snoozed 10 minutes')}>10 min</button>
+            <button class="btn small" onclick={() => snooze(it, inMinutes(app.nowMs, 60), 'Snoozed 1 hour')}>1 hour</button>
+            <button class="btn small" onclick={() => snooze(it, tomorrowMorning(app.nowMs), 'Snoozed until tomorrow')}>Tomorrow</button>
+            <button class="btn small ghost" onclick={() => remove(it)}>Remove</button>
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+{:else if tab === 'upcoming'}
+  {#if upcoming.length === 0}
+    <div class="empty-state slim"><p class="empty-title">No upcoming reminders</p><p class="dim">Open a task and add one.</p></div>
+  {:else}
+    {#each byDay as g (g.label)}
+      <h2 class="section">{g.label}</h2>
+      <ul class="reminders">
+        {#each g.rows as it (it.id + it.at)}
+          <li class="card reminder">
+            {@render what(it)}
+            <span class="when">{describeWhen(it.at, app.nowMs).replace(/^.*?(\d{1,2}:\d{2}.*)$/, '$1')}</span>
+            <div class="actions">
+              <button class="btn small" onclick={() => done(it.task.id)}>Done</button>
+              <button class="btn small ghost" onclick={() => remove(it)}>Remove</button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/each}
+  {/if}
+{:else}
+  {#if overdue.length === 0}
+    <div class="empty-state slim"><p class="empty-title">Nothing overdue 🎉</p><p class="dim">Tasks whose due date has passed show up here.</p></div>
+  {:else}
+    <ul class="tasks results">
+      {#each overdue as it (it.id)}
+        <li class="task">
+          <input class="check" type="checkbox" checked={false} disabled={app.engine!.role(it.listId) === 'viewer'} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
+          <a class="task-main" href={`#/l/${it.listId}/t/${it.id}`}>
+            <span class="title">{it.title}</span>
+            <span class="chips">
+              <span class="chip-s">{it.listName}{it.parentTitle ? ` › ${it.parentTitle}` : ''}</span>
+              <span class="chip-s bad">{it.due ? describeDay(it.due, today) : ''}</span>
+            </span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 {/if}
 
-{#if due.length > 0}
-  <h2 class="section">Due now</h2>
-  <ul class="reminders">{#each due as it (it.id)}{@render card(it)}{/each}</ul>
-{/if}
-{#if upcoming.length > 0}
-  <h2 class="section">Upcoming</h2>
-  <ul class="reminders">{#each upcoming as it (it.id)}{@render card(it)}{/each}</ul>
-{/if}
+<p class="dim small footnote">Your reminders live on this device too, so this works offline. <a href="#/notifications">Notification settings</a></p>

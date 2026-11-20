@@ -44,6 +44,8 @@ they have signed in once.
 | `POST /api/push/subscribe` | `{endpoint, keys:{p256dh,auth}, label}` → 204. The endpoint must be a real push service over HTTPS (Google, Mozilla, Apple, Windows); anything else is 400, because the server POSTs to it. Registering a device someone else used moves it to you. |
 | `POST /api/push/unsubscribe` | `{endpoint}` → 204 (your own devices only) |
 | `POST /api/push/test` | Sends a test notification to your devices → `{devices, sent, failed}`; dead devices are dropped |
+| `GET /api/settings`, `PUT /api/settings` | Your notification preferences `{pushEnabled, quietStart, quietEnd, tz, snoozeMinutes}` (quiet times `"HH:MM"` or empty for none; snooze 1-1440). Invalid values are 400. |
+| `PUT /api/settings/zone` | `{tz}` an IANA zone name → `{changed}`. The app sends its device's zone; a change re-times the caller's following reminders and moves quiet hours. Unknown zone is 400. |
 | `POST /api/reminders/{id}/snooze` | `{minutes?}` (1-1440, default 10; body optional) → 204. Used by the notification's Snooze button |
 | `POST /api/reminders/{id}/done` | → 204. Completes the reminder's task; 403 for a view-only member. Used by the Done button |
 | `GET /healthz` | `ok` |
@@ -81,13 +83,22 @@ A `Change` is `{type:"list"|"task"|"reminder", id, fields:{name:{value,stamp,bas
 ## Reminders
 
 A reminder is an entity (`type:"reminder"`, fields `task_id`, `remind_at` as an
-RFC 3339 instant, `deleted`) owned by the person who set it: other members of the
-list never receive it. Its id is derived (UUIDv5 of `userId|taskId`), so there is
-one per person per task. A scheduler on the server announces each reminder time
+RFC 3339 instant, `repeat` (`""`, `daily`, `weekly`, `monthly`), `repeat_days` (weekdays 0-6 for weekly,
+1-31 or -1 for monthly), `tz`, `tz_mode` (`follow` or `fixed`), `wall` (`HH:MM`, for
+following reminders), `acked_for`,
+`last_due`, `deleted`) owned by the person who set it: other members of the list
+never receive it. A task can have any number (ids are random; older reminders
+keep their derived id). The server moves a repeating reminder on after it fires
+(writing `remind_at` and `last_due`). A person's list settings are a similar
+personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `color`,
+`icon`, `done_mode`, `hide_done_subtasks`), with the derived id UUIDv5 of
+`pref|userId|listId`. A scheduler on the server announces each reminder time
 once, by Web Push, when it falls due; a reminder set offline and synced after its
 time fires at once; ones more than seven days overdue are not announced (the
 in-app list still shows them). Snooze and Done from a notification are ordinary
-later edits made by the server's own clock, so they sync to every device.
+later edits made by the server's own clock, so they sync to every device (snoozing
+a repeating reminder adds a one-off reminder instead). Quiet hours hold a
+notification until they end; with notifications switched off nothing is sent.
 
 ## Not built yet
 

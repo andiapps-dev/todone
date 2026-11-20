@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,11 @@ type Config struct {
 	// group check (development and tests).
 	UserGroup  string
 	AdminGroup string
+
+	// MaxPendingLogins bounds sign-ins that have been started but not finished
+	// (0 = 5000). /auth/login needs no session, so without a bound anyone on the
+	// internet could grow this table until the pod runs out of memory.
+	MaxPendingLogins int
 }
 
 // Users is the slice of the store that auth needs.
@@ -79,6 +85,9 @@ func New(cfg Config, users Users) (*Auth, error) {
 	u, err := url.Parse(cfg.BaseURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return nil, fmt.Errorf("BASE_URL must be an absolute http(s) URL, got %q", cfg.BaseURL)
+	}
+	if cfg.MaxPendingLogins <= 0 {
+		cfg.MaxPendingLogins = 5000
 	}
 	if cfg.SessionTTL <= 0 {
 		cfg.SessionTTL = 365 * 24 * time.Hour
@@ -134,16 +143,24 @@ func safeReturn(s string) string {
 	return s
 }
 
-func (a *Auth) putPending(state string, p pending) {
+// putPending records a started sign-in. It reports false when the table is
+// full of unexpired logins (see Config.MaxPendingLogins).
+func (a *Auth) putPending(state string, p pending) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now()
-	for k, v := range a.pending { // expire abandoned logins
-		if now.After(v.expires) {
-			delete(a.pending, k)
+	if len(a.pending) >= a.cfg.MaxPendingLogins { // only sweep when we would refuse
+		now := time.Now()
+		for k, v := range a.pending { // expire abandoned logins
+			if now.After(v.expires) {
+				delete(a.pending, k)
+			}
+		}
+		if len(a.pending) >= a.cfg.MaxPendingLogins {
+			return false
 		}
 	}
 	a.pending[state] = p
+	return true
 }
 
 func (a *Auth) takePending(state string) (pending, bool) {
@@ -166,7 +183,12 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, nonce, verifier := random(24), random(24), oauth2.GenerateVerifier()
-	a.putPending(state, pending{nonce: nonce, verifier: verifier, returnTo: safeReturn(r.URL.Query().Get("return")), expires: time.Now().Add(loginTTL)})
+	if !a.putPending(state, pending{nonce: nonce, verifier: verifier, returnTo: safeReturn(r.URL.Query().Get("return")), expires: time.Now().Add(loginTTL)}) {
+		slog.Warn("too many sign-ins in progress; refusing new ones")
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "Too many people are signing in right now. Try again in a minute.", http.StatusTooManyRequests)
+		return
+	}
 
 	// Bind the flow to this browser: otherwise an attacker could start a login
 	// and trick a victim's browser into completing it (login CSRF).
@@ -175,12 +197,19 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, oc.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
 
+var oauthErrorCode = regexp.MustCompile(`^(invalid_request|unauthorized_client|access_denied|unsupported_response_type|invalid_scope|server_error|temporarily_unavailable|login_required|consent_required|interaction_required|account_selection_required)$`)
+
 func fail(w http.ResponseWriter, code int, msg string) { http.Error(w, msg, code) }
 
 // Callback completes the flow: GET /auth/callback?code=...&state=...
 func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
+		// The text comes from the URL, so anyone can put words in our mouth by
+		// sending someone a link. Only repeat a real OAuth error code.
+		if !oauthErrorCode.MatchString(e) {
+			e = "unknown_error"
+		}
 		fail(w, http.StatusBadRequest, "Sign-in was refused: "+e)
 		return
 	}
@@ -309,6 +338,16 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: token, Path: "/", MaxAge: int(a.ttl().Seconds()),
 		HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, p.returnTo, http.StatusFound)
+}
+
+// StillValid reports whether a session token still signs someone in. Long-lived
+// connections use it to end themselves when the session is revoked or expires.
+func (a *Auth) StillValid(ctx context.Context, token string) bool {
+	if token == "" {
+		return false
+	}
+	_, err := a.users.SessionUser(ctx, token, a.ttl())
+	return err == nil
 }
 
 // Logout deletes the session server-side (so a stolen cookie dies too).

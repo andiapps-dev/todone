@@ -15,7 +15,7 @@ import * as frac from './fracindex';
 import { Clock } from './hlc';
 import { apply, ChangeError } from './merge';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
-import { listPrefId, reminderId } from './uuid5';
+import { listPrefId } from './uuid5';
 import type { SearchItem } from './search';
 import { buildActivity, taskWho, type ActivityEvent, type TaskWho } from './activity';
 
@@ -38,6 +38,7 @@ export interface Task {
   title: string;
   description: string;
   completed: boolean;
+  important: boolean;
   due: string | null; // YYYY-MM-DD
   position: string;
   deleted: boolean;
@@ -92,14 +93,57 @@ export interface ListPrefs {
   hideDoneSubtasks: boolean;
 }
 
+export type Repeat = '' | 'daily' | 'weekly' | 'monthly';
+
+/** One reminder record on a task. */
+export interface ReminderEntry {
+  id: string;
+  taskId: string;
+  at: string | null;
+  atMs: number;
+  repeat: Repeat;
+  /** Weekdays (weekly) or days of the month (monthly) it repeats on; empty = from the time itself. */
+  days: number[];
+  /** 'follow' = same clock time wherever the person is; otherwise tied to `tz`. */
+  tzMode: string;
+  tz: string;
+  /** The occurrence the person has acknowledged. */
+  ackedFor: string | null;
+  /** For a repeating reminder: the occurrence that most recently fired (written by the server). */
+  lastDue: string | null;
+}
+
+/** One occurrence needing attention, for the Reminders screens. */
 export interface ReminderItem {
+  /** The reminder record's id (not unique per item: a repeating one can show twice). */
   id: string;
   task: Task;
   listName: string;
+  /** For a subtask: the title of the task it belongs to. */
+  parentTitle: string;
   /** ISO instant. */
   at: string;
   atMs: number;
+  repeat: Repeat;
+  days: number[];
+  /** A repeating reminder's earlier occurrence that fired and has not been acknowledged. */
+  missed: boolean;
 }
+
+export const localZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    return '';
+  }
+};
+
+/** The clock time ("09:00") of an instant in this device's time zone. */
+const localWall = (iso: string): string => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 export class Engine {
   private rows = new Map<string, Row>();
@@ -235,6 +279,7 @@ export class Engine {
       title: val(r, 'title', ''),
       description: val(r, 'description', ''),
       completed: val(r, 'completed', false),
+      important: val(r, 'important', false),
       due: val<string | null>(r, 'due_date', null),
       position: val(r, 'position', ''),
       deleted: val(r, 'deleted', false),
@@ -333,10 +378,36 @@ export class Engine {
           parentTitle: parent?.title ?? '',
           shared,
           archived: prefs.archived,
+          important: t.important,
+          ...this.reminderDays(t.id),
         });
       }
     }
     return out;
+  }
+
+  /**
+   * The days (in this device's time zone) this person has a reminder on a task,
+   * for the Today view: reminders still waiting, plus one that fired and has not
+   * been acknowledged yet.
+   */
+  private reminderDays(taskId: string): { remindDays: string[]; remindMs?: number } {
+    const days = new Set<string>();
+    let first: number | undefined;
+    const local = (ms: number) => {
+      const d = new Date(ms);
+      const p = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    };
+    for (const r of this.reminderEntries(taskId)) {
+      if (r.at && r.ackedFor !== r.at && Number.isFinite(r.atMs)) {
+        days.add(local(r.atMs));
+        first = first === undefined ? r.atMs : Math.min(first, r.atMs);
+      }
+      const last = r.lastDue ? Date.parse(r.lastDue) : NaN;
+      if (r.lastDue && r.ackedFor !== r.lastDue && Number.isFinite(last)) days.add(local(last));
+    }
+    return { remindDays: [...days], remindMs: first };
   }
 
   /** Per-list counts, computed from local data so they are right offline. */
@@ -470,6 +541,143 @@ export class Engine {
     return id;
   }
 
+  /**
+   * Add several tasks (or subtasks, with `parent`) at the end, in order. Returns
+   * the ids created; any that could not be placed are skipped.
+   */
+  addMany(listId: string, titles: string[], opts: { parent?: string | null } = {}): string[] {
+    const ids: string[] = [];
+    for (const t of titles) {
+      const id = this.addTask(listId, t, { parent: opts.parent ?? null });
+      if (id) ids.push(id);
+    }
+    return ids;
+  }
+
+  /** Delete several tasks at once (soft delete); returns an undo. */
+  deleteMany(ids: string[]): () => void {
+    const live = ids.filter((id) => this.task(id));
+    if (live.length === 0) return () => {};
+    const listId = this.task(live[0])!.listId;
+    this.requireEditable(listId);
+    this.commit(live.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), listId);
+    return () => {
+      const back = live.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, [['deleted', false]]));
+      if (back.length) this.commit(back, listId);
+    };
+  }
+
+  /** Lists a task could be moved to: visible lists the person can edit, other than the one it is in. */
+  moveTargets(fromListId: string): string[] {
+    return this.listIds().filter((id) => id !== fromListId && this.canEdit(id));
+  }
+
+  /**
+   * Move a top-level task, with its subtasks and this person's own reminders on
+   * them, to another list. A task's list is fixed at creation, so this makes the
+   * copy in the new list first and then removes the original; nothing is lost if
+   * it is interrupted between the two. The copy is a new task (it reads as added
+   * now) and other people's reminders on the old one do not come along. Returns
+   * the new task's id and an undo.
+   */
+  moveTask(taskId: string, toListId: string): { id: string; undo: () => void } {
+    const src = this.task(taskId);
+    if (!src || src.deleted) throw new Error('unknown task');
+    if (src.parentId !== null) throw new Error('only a task can be moved, not a subtask');
+    if (src.listId === toListId) throw new Error('it is already in that list');
+    this.requireEditable(src.listId);
+    this.requireEditable(toListId);
+    if (!this.listIds().includes(toListId)) throw new Error('that list is not available');
+    const subs = this.tasks(src.listId, taskId, 'manual');
+    const oldIds = [src.id, ...subs.map((t) => t.id)];
+
+    const creates: Change[] = [];
+    const idMap = new Map<string, string>();
+    const copy = (t: Task, parent: string | null, position: string): string => {
+      const id = crypto.randomUUID();
+      idMap.set(t.id, id);
+      const kv: [string, unknown][] = [['list_id', toListId], ['parent_id', parent], ['title', t.title], ['position', position]];
+      if (t.description) kv.push(['description', t.description]);
+      if (t.completed) kv.push(['completed', true]);
+      if (t.due) kv.push(['due_date', t.due]);
+      creates.push(this.mk(TYPE_TASK, id, kv));
+      return id;
+    };
+    const pos = this.positionAt(toListId, null, -1);
+    if (pos === null) throw new Error("Couldn't place the task in that list; try again.");
+    const newId = copy(src, null, pos);
+    for (const t of subs) copy(t, newId, t.position);
+
+    // This person's own reminders come along (what is left to fire, not what was acknowledged).
+    const oldReminders: string[] = [];
+    const newReminders: string[] = [];
+    for (const old of oldIds) {
+      for (const r of this.reminderEntries(old)) {
+        oldReminders.push(r.id);
+        if (!r.at || (r.ackedFor === r.at && !r.repeat)) continue; // nothing left to fire
+        const id = crypto.randomUUID();
+        newReminders.push(id);
+        const kv: [string, unknown][] = [['task_id', idMap.get(old)!], ['remind_at', r.at]];
+        if (r.repeat) kv.push(['repeat', r.repeat], ['tz', r.tz], ['tz_mode', r.tzMode]);
+        if (r.days.length) kv.push(['repeat_days', r.days]);
+        const row = this.rows.get(key(TYPE_REMINDER, r.id));
+        const wall = val<string>(row, 'wall', '');
+        if (wall) kv.push(['wall', wall]);
+        creates.push(this.mk(TYPE_REMINDER, id, kv));
+      }
+    }
+
+    this.commit(creates, toListId);
+    this.commit(
+      [...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]]))],
+      src.listId,
+    );
+
+    const undo = () => {
+      const newTaskIds = [...idMap.values()];
+      this.commit([...newTaskIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...newReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]]))], toListId);
+      this.commit([...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', false]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', false]]))], src.listId);
+    };
+    return { id: newId, undo };
+  }
+
+  /** The finished top-level tasks of a list that "Clear finished" would remove. */
+  finishedCount(listId: string): number {
+    return this.tasks(listId, null, 'manual').filter((t) => t.completed).length;
+  }
+
+  /**
+   * Remove every finished top-level task from a list (their subtasks go with
+   * them). Returns how many, and an undo that brings them back.
+   */
+  clearFinished(listId: string): { count: number; undo: () => void } {
+    this.requireEditable(listId);
+    const ids = this.tasks(listId, null, 'manual').filter((t) => t.completed).map((t) => t.id);
+    return { count: ids.length, undo: this.deleteMany(ids) };
+  }
+
+  /**
+   * Untick every finished task and subtask in a list: a shopping list is ready
+   * to use again. Returns how many were unticked, and an undo.
+   */
+  uncheckAll(listId: string): { count: number; undo: () => void } {
+    this.requireEditable(listId);
+    const ids: string[] = [];
+    for (const t of this.tasks(listId, null, 'manual')) {
+      if (t.completed) ids.push(t.id);
+      for (const s of this.tasks(listId, t.id, 'manual')) if (s.completed) ids.push(s.id);
+    }
+    if (ids.length === 0) return { count: 0, undo: () => {} };
+    this.commit(ids.map((id) => this.mk(TYPE_TASK, id, [['completed', false]])), listId);
+    return {
+      count: ids.length,
+      undo: () => {
+        const back = ids.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, [['completed', true]]));
+        if (back.length) this.commit(back, listId);
+      },
+    };
+  }
+
   private edit(taskId: string, kv: [string, unknown][]): void {
     const t = this.task(taskId);
     if (!t) throw new Error('unknown task');
@@ -480,6 +688,7 @@ export class Engine {
   setTitle = (id: string, title: string) => this.edit(id, [['title', title]]);
   setDescription = (id: string, d: string) => this.edit(id, [['description', d]]);
   setCompleted = (id: string, done: boolean) => this.edit(id, [['completed', done]]);
+  setImportant = (id: string, on: boolean) => this.edit(id, [['important', on]]);
   setDue = (id: string, due: string | null) => this.edit(id, [['due_date', due]]);
   deleteTask = (id: string) => this.edit(id, [['deleted', true]]);
   restoreTask = (id: string) => this.edit(id, [['deleted', false]]);
@@ -581,52 +790,165 @@ export class Engine {
 
   // --------------------------------------------------------------- reminders
 
-  private reminderKey(taskId: string): string {
+  private requireUser(): string {
     if (!this.userId) throw new Error('reminders need a signed-in user');
-    return key(TYPE_REMINDER, reminderId(this.userId, taskId));
+    return this.userId;
   }
 
-  /** This person's reminder time for a task (an ISO instant), or null. */
+  /** The reminders this person has on a task (not removed), soonest first. */
+  reminderEntries(taskId: string): ReminderEntry[] {
+    const out: ReminderEntry[] = [];
+    for (const r of this.rows.values()) {
+      if (r.type !== TYPE_REMINDER || val(r, 'deleted', false) || val<string>(r, 'task_id', '') !== taskId) continue;
+      const at = val<string | null>(r, 'remind_at', null);
+      out.push({
+        id: r.id,
+        taskId,
+        at,
+        atMs: at ? Date.parse(at) : NaN,
+        repeat: val<Repeat>(r, 'repeat', ''),
+        days: val<number[]>(r, 'repeat_days', []),
+        tzMode: val<string>(r, 'tz_mode', ''),
+        tz: val<string>(r, 'tz', ''),
+        ackedFor: val<string | null>(r, 'acked_for', null),
+        lastDue: val<string | null>(r, 'last_due', null),
+      });
+    }
+    return out.sort((a, b) => (a.atMs || Infinity) - (b.atMs || Infinity) || a.id.localeCompare(b.id));
+  }
+
+  /** The soonest reminder time on a task that the person has not acknowledged, or null. */
   reminderAt(taskId: string): string | null {
-    return val<string | null>(this.rows.get(this.reminderKey(taskId)), 'remind_at', null);
+    const live = this.reminderEntries(taskId).filter((r) => r.at && r.ackedFor !== r.at);
+    return live.length ? live[0].at : null;
   }
 
-  /**
-   * Set (or, with null, clear) the reminder this person has on a task. Anyone who
-   * can see a task may remind themselves of it, even on a view-only list.
-   */
-  setReminder(taskId: string, atIso: string | null): void {
+  /** How many unacknowledged reminders a task has. */
+  reminderCount(taskId: string): number {
+    return this.reminderEntries(taskId).filter((r) => r.at && r.ackedFor !== r.at).length;
+  }
+
+  private taskForReminder(taskId: string): Task {
     const t = this.task(taskId);
     if (!t) throw new Error('unknown task');
-    const id = reminderId(this.userId ?? (() => { throw new Error('reminders need a signed-in user'); })(), taskId);
-    const exists = this.rows.has(key(TYPE_REMINDER, id));
-    if (atIso === null && !exists) return;
-    this.commit(
-      [this.mk(TYPE_REMINDER, id, exists ? [['remind_at', atIso]] : [['task_id', taskId], ['remind_at', atIso]])],
-      t.listId,
-    );
+    return t;
   }
 
   /**
-   * Every reminder this person has on an open task, soonest first. Computed from
-   * local data, so it works offline: this is the fallback for platforms (iOS)
-   * that cannot schedule a notification on the device itself.
+   * Add a reminder to a task. A task can have any number; each is its own record.
+   * Anyone who can see a task may remind themselves of it, even on a view-only list.
+   */
+  addReminder(taskId: string, atIso: string, repeat: Repeat = '', days: number[] = [], mode: 'follow' | 'fixed' = 'follow'): string {
+    this.requireUser();
+    const t = this.taskForReminder(taskId);
+    const id = crypto.randomUUID();
+    const kv: [string, unknown][] = [['task_id', taskId], ['remind_at', atIso]];
+    if (repeat) {
+      kv.push(['repeat', repeat], ['tz', localZone()], ['tz_mode', mode]);
+      let chosen = repeat === 'weekly' || repeat === 'monthly' ? [...new Set(days)].sort((a, b) => a - b) : [];
+      if (mode === 'follow') {
+        // A following reminder is read in whatever zone the person is in later, so
+        // say outright which clock time and which days it means.
+        kv.push(['wall', localWall(atIso)]);
+        const d = new Date(atIso);
+        if (chosen.length === 0 && repeat === 'weekly') chosen = [d.getDay()];
+        if (chosen.length === 0 && repeat === 'monthly') chosen = [d.getDate()];
+      }
+      if (chosen.length) kv.push(['repeat_days', chosen]);
+    }
+    this.commit([this.mk(TYPE_REMINDER, id, kv)], t.listId);
+    return id;
+  }
+
+  /** Change when (and how often) a reminder fires. */
+  updateReminder(id: string, p: { at?: string; repeat?: Repeat }): void {
+    const k = key(TYPE_REMINDER, id);
+    const r = this.rows.get(k);
+    const listId = this.listOf.get(k);
+    if (!r || !listId) throw new Error('unknown reminder');
+    const kv: [string, unknown][] = [];
+    if (p.at !== undefined) {
+      kv.push(['remind_at', p.at], ['tz', localZone()]); // the time is meant in the zone the person is in now
+      if (val<string>(r, 'tz_mode', '') === 'follow') kv.push(['wall', localWall(p.at)]);
+    }
+    if (p.repeat !== undefined) kv.push(['repeat', p.repeat], ['tz', localZone()]);
+    if (kv.length) this.commit([this.mk(TYPE_REMINDER, id, kv)], listId);
+  }
+
+  removeReminder(id: string): void {
+    const k = key(TYPE_REMINDER, id);
+    const listId = this.listOf.get(k);
+    if (!this.rows.has(k) || !listId) return;
+    this.commit([this.mk(TYPE_REMINDER, id, [['deleted', true]])], listId);
+  }
+
+  /** Mark one occurrence as seen: it stops counting as due, and is not sent as a notification. */
+  acknowledge(id: string, occurrenceIso: string): void {
+    const k = key(TYPE_REMINDER, id);
+    const listId = this.listOf.get(k);
+    if (!this.rows.has(k) || !listId) return;
+    this.commit([this.mk(TYPE_REMINDER, id, [['acked_for', occurrenceIso]])], listId);
+  }
+
+  /**
+   * Snooze an occurrence until `untilIso`. A one-off reminder just moves. A
+   * repeating one keeps its schedule: the occurrence is acknowledged and a new
+   * one-off reminder is added for the snooze.
+   */
+  snooze(id: string, occurrenceIso: string, untilIso: string): void {
+    const r = this.rows.get(key(TYPE_REMINDER, id));
+    if (!r) return;
+    if (val<Repeat>(r, 'repeat', '') === '') {
+      this.updateReminder(id, { at: untilIso });
+      return;
+    }
+    this.acknowledge(id, occurrenceIso);
+    this.addReminder(val<string>(r, 'task_id', ''), untilIso);
+  }
+
+  /**
+   * Set (or, with null, clear) this person's reminder on a task: the simple
+   * single-reminder form. It moves the first reminder if there is one.
+   */
+  setReminder(taskId: string, atIso: string | null): void {
+    this.requireUser();
+    const entries = this.reminderEntries(taskId);
+    if (atIso === null) {
+      for (const e of entries) this.removeReminder(e.id);
+      return;
+    }
+    if (entries.length > 0) this.updateReminder(entries[0].id, { at: atIso });
+    else this.addReminder(taskId, atIso);
+  }
+
+  /**
+   * Every reminder occurrence this person has on an open task that still needs
+   * attention, soonest first: the next scheduled time, plus (for a repeating
+   * reminder) the last occurrence that fired if it has not been acknowledged.
+   * Computed from local data, so it works offline: this is the fallback for
+   * platforms (iOS) that cannot schedule a notification on the device itself.
    */
   reminders(): ReminderItem[] {
     const out: ReminderItem[] = [];
-    for (const [k, r] of this.rows) {
-      if (r.type !== TYPE_REMINDER) continue;
-      const at = val<string | null>(r, 'remind_at', null);
-      if (!at || val(r, 'deleted', false)) continue;
+    for (const r of this.rows.values()) {
+      if (r.type !== TYPE_REMINDER || val(r, 'deleted', false)) continue;
       const taskId = val<string>(r, 'task_id', '');
       const task = this.task(taskId);
-      const listId = this.listOf.get(key(TYPE_TASK, taskId)) ?? this.listOf.get(k) ?? '';
       if (!task || task.deleted || task.completed) continue;
+      const listId = this.listOf.get(key(TYPE_TASK, taskId)) ?? '';
       const list = this.rows.get(key(TYPE_LIST, listId));
       if (!list || val(list, 'deleted', false)) continue;
-      const atMs = Date.parse(at);
-      if (Number.isNaN(atMs)) continue;
-      out.push({ id: r.id, task, listName: val(list, 'name', ''), at, atMs });
+      const parentTitle = task.parentId ? (this.task(task.parentId)?.title ?? '') : '';
+      const repeat = val<Repeat>(r, 'repeat', '');
+      const days = val<number[]>(r, 'repeat_days', []);
+      const acked = val<string | null>(r, 'acked_for', null);
+      const add = (at: string | null, missed: boolean) => {
+        const atMs = at ? Date.parse(at) : NaN;
+        if (!at || Number.isNaN(atMs) || acked === at) return;
+        out.push({ id: r.id, task, listName: val(list, 'name', ''), parentTitle, at, atMs, repeat, days, missed });
+      };
+      add(val<string | null>(r, 'last_due', null), true);
+      add(val<string | null>(r, 'remind_at', null), false);
     }
     return out.sort((a, b) => a.atMs - b.atMs || a.id.localeCompare(b.id));
   }

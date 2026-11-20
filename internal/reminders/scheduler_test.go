@@ -420,6 +420,43 @@ func TestViewerCannotCompleteAnotherPersonsTask(t *testing.T) {
 	}
 }
 
+func TestAReadOnlyMemberIsNotOfferedADoneButton(t *testing.T) {
+	// Completing a task is an edit a viewer may not make; the button would only
+	// fail. Their own reminder (and Snooze) still works.
+	w := newWorld(t)
+	kim := w.user("kim")
+	w.subscribe(kim, "https://push.example/kim")
+	w.subscribe(w.sam, "https://push.example/sam")
+	sc := w.listWithTask(w.sam, "Shared", w.now.Add(time.Hour))
+	if err := st.SetMember(ctx, w.sam.ID, sc.list, kim.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	kc, _ := hlc.New("kimphone")
+	res, _ := st.Push(ctx, kim.ID, []merge.Change{{Type: merge.TypeReminder, ID: uuid.NewString(), Fields: map[string]merge.FieldState{
+		"task_id":   {Value: jv(sc.task), Stamp: kc.Now()},
+		"remind_at": {Value: jv(w.now.Add(time.Hour).UTC().Format(time.RFC3339)), Stamp: kc.Now()},
+	}}})
+	if !res[0].OK {
+		t.Fatal(res[0].Error)
+	}
+	w.now = w.now.Add(2 * time.Hour)
+	w.pass()
+	seen := map[string]bool{}
+	for _, c := range w.snd.calls {
+		seen[c.sub.UserID] = true
+		viewer := c.sub.UserID == kim.ID
+		if c.payload.NoDone != viewer {
+			t.Errorf("noDone=%v for user viewer=%v: a viewer must lose Done, the owner must keep it", c.payload.NoDone, viewer)
+		}
+		if c.payload.ID == "" {
+			t.Error("Snooze needs the reminder id")
+		}
+	}
+	if !seen[kim.ID] || !seen[w.sam.ID] {
+		t.Fatalf("both people should have been notified: %v", seen)
+	}
+}
+
 func TestSubscriptionFollowsWhoeverSignsInOnADevice(t *testing.T) {
 	w := newWorld(t)
 	kim := w.user("kim")
@@ -618,5 +655,164 @@ func TestSettingsAreValidatedAndDefaulted(t *testing.T) {
 	}
 	if got, _ := st.Settings(ctx, w.sam.ID); got != want {
 		t.Fatalf("saved %+v, read back %+v", want, got)
+	}
+}
+
+func TestRepeatOnNamedDaysFollowsThem(t *testing.T) {
+	w := newWorld(t)
+	w.subscribe(w.sam, "https://push.example/phone")
+	fri := time.Date(2026, 11, 20, 14, 0, 0, 0, time.UTC) // a Friday
+	w.now = fri.Add(time.Minute)
+	sc := w.listWithTask(w.sam, "Gym", fri)
+	w.push(w.sam, w.change(merge.TypeReminder, sc.rem, "repeat", "weekly", "tz", "UTC", "repeat_days", []int{1, 3, 5}))
+
+	for _, want := range []string{"2026-11-23T14:00:00Z", "2026-11-25T14:00:00Z", "2026-11-27T14:00:00Z"} { // Mon, Wed, Fri
+		if w.pass() != 1 {
+			t.Fatalf("did not announce before %s", want)
+		}
+		if got := w.field(sc.rem, "remind_at"); got != want {
+			t.Fatalf("next = %s, want %s", got, want)
+		}
+		at, _ := time.Parse(time.RFC3339, want)
+		w.now = at.Add(time.Minute)
+	}
+}
+
+func TestMonthlyOnNamedDaysIncludingTheLastDay(t *testing.T) {
+	w := newWorld(t)
+	w.subscribe(w.sam, "https://push.example/phone")
+	first := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
+	w.now = first.Add(time.Minute)
+	sc := w.listWithTask(w.sam, "Bills", first)
+	w.push(w.sam, w.change(merge.TypeReminder, sc.rem, "repeat", "monthly", "tz", "UTC", "repeat_days", []int{1, 15, -1}))
+	for _, want := range []string{"2026-01-15T09:00:00Z", "2026-01-31T09:00:00Z", "2026-02-01T09:00:00Z", "2026-02-15T09:00:00Z", "2026-02-28T09:00:00Z", "2026-03-01T09:00:00Z"} {
+		w.pass()
+		if got := w.field(sc.rem, "remind_at"); got != want {
+			t.Fatalf("next = %s, want %s", got, want)
+		}
+		at, _ := time.Parse(time.RFC3339, want)
+		w.now = at.Add(time.Minute)
+	}
+}
+
+// ---- time zones ----
+
+func (w *world) followReminder(sc scene, repeat, wall, tz string, days ...int) {
+	w.t.Helper()
+	kv := []any{"repeat", repeat, "tz", tz, "tz_mode", "follow", "wall", wall}
+	if len(days) > 0 {
+		kv = append(kv, "repeat_days", days)
+	}
+	w.push(w.sam, w.change(merge.TypeReminder, sc.rem, kv...))
+}
+
+func TestAFollowingReminderMovesOnInTheZoneThePersonIsNowIn(t *testing.T) {
+	w := newWorld(t)
+	w.subscribe(w.sam, "https://push.example/phone")
+	w.now = time.Date(2026, 11, 20, 14, 1, 0, 0, time.UTC)
+	// Made in New York (09:00 = 14:00Z), but the person has since moved to London.
+	sc := w.listWithTask(w.sam, "Pills", time.Date(2026, 11, 20, 14, 0, 0, 0, time.UTC))
+	w.followReminder(sc, "daily", "09:00", "America/New_York")
+	if _, err := st.SetZone(ctx, w.sam.ID, "Europe/London", w.now); err != nil {
+		t.Fatal(err)
+	}
+	if w.pass() != 1 {
+		t.Fatal("the due occurrence was not announced")
+	}
+	if got := w.field(sc.rem, "remind_at"); got != "2026-11-21T09:00:00Z" {
+		t.Fatalf("next = %s, want 09:00 in London tomorrow", got)
+	}
+}
+
+func TestFixedAndOlderRemindersStayOnTheirOwnZone(t *testing.T) {
+	w := newWorld(t)
+	w.subscribe(w.sam, "https://push.example/phone")
+	w.now = time.Date(2026, 11, 20, 14, 1, 0, 0, time.UTC)
+	fixed := w.listWithTask(w.sam, "Fixed", time.Date(2026, 11, 20, 14, 0, 0, 0, time.UTC))
+	w.push(w.sam, w.change(merge.TypeReminder, fixed.rem, "repeat", "daily", "tz", "America/New_York", "tz_mode", "fixed"))
+	legacy := w.listWithTask(w.sam, "Legacy", time.Date(2026, 11, 20, 14, 0, 0, 0, time.UTC))
+	w.push(w.sam, w.change(merge.TypeReminder, legacy.rem, "repeat", "daily", "tz", "America/New_York")) // no tz_mode
+	if _, err := st.SetZone(ctx, w.sam.ID, "Asia/Tokyo", w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	for _, id := range []string{fixed.rem, legacy.rem} {
+		if got := w.field(id, "remind_at"); got != "2026-11-21T14:00:00Z" {
+			t.Fatalf("a reminder tied to New York moved to %s after the person went to Tokyo", got)
+		}
+	}
+}
+
+func TestChangingZoneReTimesPendingFollowingReminders(t *testing.T) {
+	w := newWorld(t)
+	w.now = time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	sc := w.listWithTask(w.sam, "Pills", time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC)) // 9:00 New York tomorrow
+	w.followReminder(sc, "daily", "09:00", "America/New_York")
+	oneOff := w.listWithTask(w.sam, "One off", time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC))
+
+	changed, err := st.SetZone(ctx, w.sam.ID, "Europe/London", w.now)
+	if err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	if got := w.field(sc.rem, "remind_at"); got != "2026-11-21T09:00:00Z" {
+		t.Fatalf("a following reminder is at %s, want 09:00 London", got)
+	}
+	if got := w.field(oneOff.rem, "remind_at"); got != "2026-11-21T14:00:00Z" {
+		t.Fatalf("a one-off reminder moved to %s: it is an exact moment and must not", got)
+	}
+	if changed, _ := st.SetZone(ctx, w.sam.ID, "Europe/London", w.now); changed {
+		t.Fatal("reporting the same zone again reported a change")
+	}
+	if _, err := st.SetZone(ctx, w.sam.ID, "Mars/Olympus", w.now); !errors.Is(err, store.ErrBadRequest) {
+		t.Fatalf("an unknown zone: %v", err)
+	}
+}
+
+func TestQuietHoursFollowTheReportedZone(t *testing.T) {
+	w := newWorld(t)
+	w.subscribe(w.sam, "https://push.example/phone")
+	w.now = time.Date(2026, 11, 21, 4, 0, 0, 0, time.UTC) // 23:00 New York, 04:00 London
+	if err := st.SaveSettings(ctx, w.sam.ID, store.Settings{PushEnabled: true, QuietStart: "22:00", QuietEnd: "07:00", TZ: "America/New_York", SnoozeMinutes: 10}); err != nil {
+		t.Fatal(err)
+	}
+	w.listWithTask(w.sam, "Night", w.now.Add(-time.Minute))
+	if w.pass() != 0 {
+		t.Fatal("sent during quiet hours in New York")
+	}
+	// The person flies to Tokyo, where it is 13:00: not quiet.
+	if _, err := st.SetZone(ctx, w.sam.ID, "Asia/Tokyo", w.now); err != nil {
+		t.Fatal(err)
+	}
+	if w.pass() != 1 {
+		t.Fatal("still held back after the zone changed to one where it is daytime")
+	}
+}
+
+// ---- subtasks ----
+
+func TestAReminderOnASubtaskFiresWithItsTitleAndParent(t *testing.T) {
+	w := newWorld(t)
+	w.subscribe(w.sam, "https://push.example/phone")
+	sc := w.listWithTask(w.sam, "Costco trip", w.now.Add(time.Hour)) // the parent (its own reminder is in the future)
+	sub, rem := uuid.NewString(), uuid.NewString()
+	w.push(w.sam,
+		w.change(merge.TypeTask, sub, "list_id", sc.list, "parent_id", sc.task, "title", "Butter", "position", "V", "due_date", "2026-12-24"),
+		w.change(merge.TypeReminder, rem, "task_id", sub, "remind_at", rfc(w.now.Add(-time.Minute))),
+	)
+	if w.pass() != 1 {
+		t.Fatal("a due reminder on a subtask was not announced")
+	}
+	p := w.snd.calls[0].payload
+	if p.Title != "Butter" || !strings.Contains(p.Body, "Groceries › Costco trip") || !strings.Contains(p.Body, "due 2026-12-24") || p.ID != rem {
+		t.Fatalf("payload = %+v", p)
+	}
+	// Finishing the subtask silences a later reminder on it, as for any task.
+	later, rem2 := uuid.NewString(), uuid.NewString()
+	w.push(w.sam,
+		w.change(merge.TypeTask, later, "list_id", sc.list, "parent_id", sc.task, "title", "Eggs", "position", "W", "completed", true),
+		w.change(merge.TypeReminder, rem2, "task_id", later, "remind_at", rfc(w.now.Add(-time.Minute))),
+	)
+	if w.pass() != 0 {
+		t.Fatal("announced a reminder on a finished subtask")
 	}
 }

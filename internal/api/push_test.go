@@ -279,3 +279,34 @@ func TestNotificationSettingsAreKeptPerPersonAndValidated(t *testing.T) {
 		}
 	}
 }
+
+func TestTheAppReportsItsTimeZone(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	if r := e.raw("", "PUT", "/api/settings/zone", map[string]string{"tz": "Europe/London"}); r.code != 401 {
+		t.Fatalf("without a session: %d", r.code)
+	}
+	var out struct{ Changed bool }
+	if r := sam.do("PUT", "/api/settings/zone", map[string]string{"tz": "Europe/London"}); r.code != 200 {
+		t.Fatalf("report: %d %s", r.code, r.body)
+	} else {
+		r.json(t, &out)
+	}
+	if !out.Changed {
+		t.Fatal("a first report should count as a change")
+	}
+	sam.do("PUT", "/api/settings/zone", map[string]string{"tz": "Europe/London"}).json(t, &out)
+	if out.Changed {
+		t.Fatal("the same zone again should not count as a change")
+	}
+	var st store.Settings
+	sam.do("GET", "/api/settings", nil).json(t, &st)
+	if st.TZ != "Europe/London" {
+		t.Fatalf("settings zone = %q", st.TZ)
+	}
+	for name, body := range map[string]any{"unknown": map[string]string{"tz": "Mars/Olympus"}, "empty": map[string]string{"tz": ""}, "not json": "nope"} {
+		if r := sam.do("PUT", "/api/settings/zone", body); r.code != 400 {
+			t.Errorf("%s: %d, want 400", name, r.code)
+		}
+	}
+}

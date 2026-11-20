@@ -193,6 +193,12 @@ func (w *World) Verify(ctx context.Context) []string {
 			if p.value == final || recorded[p.id+"/"+p.field+"@"+string(p.stamp)] {
 				continue
 			}
+			// Someone who has since been removed from the list no longer has an
+			// inbox for it (it would carry other people's data), so there is no
+			// one left to tell.
+			if row, ok := union[key{p.typ, p.id}]; ok && !canSeeList(views[p.user], row.listID) {
+				continue
+			}
 			superseded := i == len(es)-1 // the winner needs no excuse
 			for _, q := range es[i+1:] {
 				if q.node == p.node || q.value == p.value || q.base >= p.stamp {
@@ -289,6 +295,15 @@ func (w *World) ownerCanStillSee(rem *entry, ledger []*entry, union map[key]serv
 	}
 	for _, l := range views[rem.user].Lists {
 		if l.ID == task.listID {
+			return true
+		}
+	}
+	return false
+}
+
+func canSeeList(v store.PullResult, listID string) bool {
+	for _, l := range v.Lists {
+		if l.ID == listID {
 			return true
 		}
 	}

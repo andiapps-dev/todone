@@ -20,6 +20,7 @@ const str =
   (min: number, max: number) =>
   (v: unknown): string | null => {
     if (typeof v !== 'string') return 'must be a string';
+    if (v.includes('\u0000')) return 'must not contain a NUL character';
     const n = runes(v);
     return n < min || n > max ? `length must be ${min}-${max}` : null;
   };
@@ -35,6 +36,20 @@ const oneOf =
     if (typeof v !== 'string') return 'must be a string';
     return allowed.includes(v) ? null : 'not an allowed value';
   };
+
+/** A list of up to 31 whole numbers from -1 to 31 (0 is Sunday for weekly reminders). */
+/** "HH:MM", 24-hour, or empty. */
+const clockTime = (v: unknown): string | null => {
+  if (typeof v !== 'string') return 'must be a string';
+  if (v === '') return null;
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? null : 'must look like 09:00';
+};
+
+const dayList = (v: unknown): string | null => {
+  if (!Array.isArray(v)) return 'must be a list of whole numbers';
+  if (v.length > 31) return 'at most 31 days';
+  return v.every((x) => typeof x === 'number' && Number.isInteger(x) && x >= -1 && x <= 31) ? null : 'days must be from -1 to 31';
+};
 
 const boolean = (v: unknown): string | null => (typeof v === 'boolean' ? null : 'must be true or false');
 
@@ -90,6 +105,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     title: { required: true, validate: str(1, 500) },
     description: { validate: str(0, 10000) },
     completed: { validate: boolean },
+    important: { validate: boolean }, // starred; shared by everyone on the list
     due_date: { validate: nullable(date) },
     position: { required: true, validate: position },
     deleted: { validate: boolean },
@@ -99,7 +115,10 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     task_id: { immutable: true, required: true, validate: uuid },
     remind_at: { validate: nullable(timestamp) },
     repeat: { validate: oneOf(REPEATS) }, // how it repeats ('' = once)
-    tz: { validate: str(0, 64) }, // the person's time zone, so a daily 9:00 stays 9:00 across daylight saving
+    tz: { validate: str(0, 64) },
+    tz_mode: { validate: oneOf(['', 'follow', 'fixed']) }, // 'follow': same clock time wherever the person is; 'fixed': stays on tz
+    wall: { validate: clockTime }, // the clock time a following reminder fires at
+    repeat_days: { validate: dayList }, // weekly: weekdays 0 (Sun) to 6; monthly: 1 to 31 or -1 for the last day // the person's time zone, so a daily 9:00 stays 9:00 across daylight saving
     acked_for: { validate: nullable(timestamp) }, // the occurrence the person has acknowledged
     last_due: { validate: nullable(timestamp) }, // written by the server: the occurrence that just fired
     deleted: { validate: boolean },

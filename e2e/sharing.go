@@ -7,19 +7,27 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
 
 // session starts its own Chrome (its own profile and cookies) signed in as the
 // owner of token, and waits for the app to be ready.
-func session(token string) (context.Context, func()) {
+func session(token string) (context.Context, func()) { return sessionAs(token, "") }
+
+// sessionAs is session with the browser pretending to be another device (a
+// user-agent string), set before the page loads.
+func sessionAs(token, userAgent string) (context.Context, func()) {
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath("/usr/bin/google-chrome"), chromedp.Flag("no-sandbox", true), chromedp.Flag("headless", true),
 		chromedp.WindowSize(420, 900))
 	actx, c1 := chromedp.NewExecAllocator(context.Background(), opts...)
 	ctx, c2 := chromedp.NewContext(actx)
 	ctx, c3 := context.WithTimeout(ctx, 180*time.Second)
+	if userAgent != "" {
+		must(chromedp.Run(ctx, emulation.SetUserAgentOverride(userAgent)), "pretend to be another device")
+	}
 	must(chromedp.Run(ctx, network.Enable(),
 		chromedp.ActionFunc(func(c context.Context) error {
 			return network.SetCookie("todone_session", token).WithURL(base).WithHTTPOnly(true).Do(c)
@@ -28,6 +36,12 @@ func session(token string) (context.Context, func()) {
 	// The app asks "are you sure?" before destructive actions; a script says yes.
 	eval(ctx, `window.confirm = () => true`, nil)
 	return ctx, func() { c3(); c2(); c1() }
+}
+
+// expandWhen opens the task sheet's collapsed "Due date & reminders" section.
+func expandWhen(ctx context.Context) {
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`.when-head`, chromedp.ByQuery)), "the due date and reminders section")
+	eval(ctx, `(() => { const b = document.querySelector('.when-head'); if (b && b.getAttribute('aria-expanded') === 'false') b.click(); })()`, nil)
 }
 
 func click(ctx context.Context, js string) {
@@ -85,8 +99,15 @@ func sharingScenarios() {
 	typeInto(sam, `input[aria-label="Username to share with"]`, "nobody-by-that-name")
 	check(waitJS(sam, `document.querySelector('.problem')?.textContent.includes('has signed in to ToDone yet')`, 5*time.Second), "sharing with someone who never signed in explains what to do")
 	eval(sam, `(() => { const i = document.querySelector('input[aria-label="Username to share with"]'); i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true})) })()`, nil)
-	typeInto(sam, `input[aria-label="Username to share with"]`, "kim")
+	// The people picker: typing the start of a name suggests who it is.
+	eval(sam, `(() => { const i = document.querySelector('input[aria-label="Username to share with"]'); i.focus(); i.value = 'ki'; i.dispatchEvent(new Event('input', {bubbles: true})) })()`, nil)
+	check(waitJS(sam, `[...document.querySelectorAll('ul.suggest button')].some(b => b.innerText.includes('Kim') && b.innerText.includes('@kim'))`, 5*time.Second), "typing the start of a name suggests the person")
+	click(sam, `[...document.querySelectorAll('ul.suggest button')].find(b => b.innerText.includes('@kim'))`)
+	check(waitJS(sam, `document.querySelector('input[aria-label="Username to share with"]').value === 'kim' && !document.querySelector('ul.suggest')`, 3*time.Second), "choosing a suggestion fills in the username")
+	click(sam, `document.querySelector('.people form.add .btn.primary')`)
 	check(waitJS(sam, `document.querySelector('.people')?.innerText.includes('Kim')`, 8*time.Second), "Kim appears in the list of people")
+	eval(sam, `(() => { const i = document.querySelector('input[aria-label="Username to share with"]'); i.focus(); i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true})) })()`, nil)
+	check(waitJS(sam, `!document.querySelector('ul.suggest')`, 3*time.Second), "someone already on the list is not suggested again")
 
 	check(waitJS(kim, `document.querySelector('ul.lists')?.innerText.includes('Family')`, 20*time.Second), "the list appears on Kim's phone by itself")
 	var sharedMark bool
@@ -127,7 +148,7 @@ func sharingScenarios() {
 	check(waitJS(kim, `[...document.querySelectorAll('ul.lists a.list-card')].some(a => a.innerText.includes('Dinners'))`, 20*time.Second), "Kim's lists show Dinners")
 	click(kim, `[...document.querySelectorAll('ul.lists a.list-card')].find(a => a.innerText.includes('Dinners'))`)
 	check(waitJS(kim, `[...document.querySelectorAll('li.task')].some(t => t.innerText.includes('Dinner'))`, 10*time.Second), "Kim sees the Dinner task")
-	check(waitJS(sam, `!!document.querySelector('.sync-dot')`, 10*time.Second) && waitJS(kim, `!!document.querySelector('.sync-dot')`, 10*time.Second), "both are fully synced")
+	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second) && waitJS(kim, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "both are fully synced")
 
 	var listHash string
 	eval(sam, `location.hash`, &listHash) // to come back to this list after the review screen

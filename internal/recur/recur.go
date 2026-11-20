@@ -5,6 +5,7 @@ package recur
 
 import (
 	"fmt"
+	"sort"
 	"time"
 	// Time zones travel inside the binary: the runtime image has no tzdata.
 	_ "time/tzdata"
@@ -36,7 +37,87 @@ func daysIn(year int, month time.Month) int {
 // 31st afterwards instead of drifting. It also returns the anchor day to pass
 // back next time. repeat "" (or unknown) reports ok=false.
 func Next(at time.Time, repeat, tz string, after time.Time, anchorDay int) (next time.Time, anchor int, ok bool) {
+	return NextOn(at, repeat, tz, after, anchorDay, nil)
+}
+
+// LastDay is the monthly day value meaning "the last day of the month".
+const LastDay = -1
+
+// ValidDays reports whether days make sense for a repeat: weekly takes weekdays
+// 0 (Sunday) to 6, monthly takes 1 to 31 or LastDay; other repeats take none.
+func ValidDays(repeat string, days []int) bool {
+	if len(days) > 31 {
+		return false
+	}
+	for _, d := range days {
+		switch repeat {
+		case "weekly":
+			if d < 0 || d > 6 {
+				return false
+			}
+		case "monthly":
+			if d != LastDay && (d < 1 || d > 31) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// monthDays resolves a monthly day list for one month: 31 in a short month and
+// LastDay both become the month's last day; the result is sorted and unique.
+func monthDays(days []int, dim int) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, d := range days {
+		if d == LastDay || d > dim {
+			d = dim
+		}
+		if d >= 1 && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
+// NextOn is Next for a reminder that names the weekdays (weekly) or days of the
+// month (monthly) it repeats on. With no days it behaves exactly like Next.
+func NextOn(at time.Time, repeat, tz string, after time.Time, anchorDay int, days []int) (next time.Time, anchor int, ok bool) {
 	loc := Location(tz)
+	if len(days) > 0 && ValidDays(repeat, days) {
+		w := at.In(loc)
+		y, m, d := w.Date()
+		h, mi, s := w.Clock()
+		later := func(c time.Time) bool { return c.After(after) && c.After(at) }
+		switch repeat {
+		case "weekly":
+			want := map[int]bool{}
+			for _, x := range days {
+				want[x] = true
+			}
+			for k := 0; k <= 400; k++ {
+				c := time.Date(y, m, d+k, h, mi, s, 0, loc)
+				if want[int(c.Weekday())] && later(c) {
+					return c.UTC(), anchorDay, true
+				}
+			}
+		case "monthly":
+			for k := 0; k <= 4000; k++ {
+				first := time.Date(y, m+time.Month(k), 1, 0, 0, 0, 0, time.UTC)
+				for _, day := range monthDays(days, daysIn(first.Year(), first.Month())) {
+					c := time.Date(first.Year(), first.Month(), day, h, mi, s, 0, loc)
+					if later(c) {
+						return c.UTC(), anchorDay, true
+					}
+				}
+			}
+		}
+		return time.Time{}, anchorDay, false
+	}
 	w := at.In(loc)
 	if anchorDay <= 0 || anchorDay > 31 {
 		anchorDay = w.Day()
@@ -98,4 +179,71 @@ func InQuiet(now time.Time, start, end, tz string) bool {
 		return cur >= a && cur < b
 	}
 	return cur >= a || cur < b
+}
+
+// NextFloating is the next occurrence of a reminder that follows its owner's
+// time zone: it fires at the same wall-clock time ("09:00") wherever they are,
+// so the days and time are read in tz (their current zone), not the zone the
+// reminder was made in. It returns the first occurrence after both `after` and
+// `at` (pass the zero time for no lower bound beyond `after`), counting today
+// if its time is still ahead. repeat "" reports ok=false. With no days named
+// for a weekly or monthly reminder it falls back to the weekday / day of month
+// of `at` in tz; the app normally names them explicitly.
+func NextFloating(repeat string, days []int, wall, tz string, after, at time.Time) (time.Time, bool) {
+	mins, err := ParseClock(wall)
+	if err != nil {
+		return time.Time{}, false
+	}
+	loc := Location(tz)
+	h, mi := mins/60, mins%60
+	base := after.In(loc)
+	y, m, d := base.Date()
+	later := func(c time.Time) bool { return c.After(after) && c.After(at) }
+	if !ValidDays(repeat, days) {
+		days = nil
+	}
+	switch repeat {
+	case "daily":
+		for k := 0; k <= 4000; k++ {
+			if c := time.Date(y, m, d+k, h, mi, 0, 0, loc); later(c) {
+				return c.UTC(), true
+			}
+		}
+	case "weekly":
+		if len(days) == 0 {
+			days = []int{int(at.In(loc).Weekday())}
+		}
+		want := map[int]bool{}
+		for _, x := range days {
+			want[x] = true
+		}
+		for k := 0; k <= 400; k++ {
+			c := time.Date(y, m, d+k, h, mi, 0, 0, loc)
+			if want[int(c.Weekday())] && later(c) {
+				return c.UTC(), true
+			}
+		}
+	case "monthly":
+		if len(days) == 0 {
+			days = []int{at.In(loc).Day()}
+		}
+		for k := 0; k <= 4000; k++ {
+			first := time.Date(y, m+time.Month(k), 1, 0, 0, 0, 0, time.UTC)
+			for _, day := range monthDays(days, daysIn(first.Year(), first.Month())) {
+				if c := time.Date(first.Year(), first.Month(), day, h, mi, 0, 0, loc); later(c) {
+					return c.UTC(), true
+				}
+			}
+		}
+	}
+	return time.Time{}, false
+}
+
+// ValidZone reports whether tz names a real IANA zone.
+func ValidZone(tz string) bool {
+	if tz == "" || len(tz) > 64 {
+		return false
+	}
+	_, err := time.LoadLocation(tz)
+	return err == nil
 }

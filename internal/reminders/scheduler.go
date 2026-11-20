@@ -114,12 +114,15 @@ func (s *Scheduler) RunOnce(ctx context.Context) (int, error) {
 			continue
 		}
 		body := d.ListName
+		if d.ParentTitle != "" {
+			body += " › " + d.ParentTitle
+		}
 		if d.DueDate != "" {
 			body += " · due " + d.DueDate
 		}
 		payload := Marshal(Payload{
 			Title: d.Title, Body: body, URL: "/#/l/" + d.ListID,
-			Tag: "reminder-" + d.ID, ID: d.ID, SnoozeLabel: s.snoozeLabel(d.Prefs.SnoozeMinutes),
+			Tag: "reminder-" + d.ID, ID: d.ID, SnoozeLabel: s.snoozeLabel(d.Prefs.SnoozeMinutes), NoDone: d.ReadOnly,
 		})
 
 		delivered, transient := false, false

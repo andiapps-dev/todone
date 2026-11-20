@@ -85,10 +85,18 @@ type DueReminder struct {
 	ListID   string
 	Title    string
 	ListName string
-	DueDate  string
-	At       string // the remind_at value exactly as stored (RFC 3339)
-	Repeat   string // "", daily, weekly or monthly
-	TZ       string // the person's zone when they set it
+	// For a subtask: the title of the task it belongs to.
+	ParentTitle string
+	DueDate     string
+	At          string // the remind_at value exactly as stored (RFC 3339)
+	Repeat      string // "", daily, weekly or monthly
+	TZ          string // the person's zone when they set it
+	Mode        string // "follow" (the owner's current zone), else fixed to TZ
+	Wall        string // clock time a following reminder fires at
+	Days        []int  // weekdays (weekly) or days of the month (monthly); empty = from the time itself
+	// ReadOnly: the owner may only view this list, so the notification must not
+	// offer Done (completing a task is an edit they are not allowed to make).
+	ReadOnly bool
 	// The owner's notification preferences.
 	Prefs Settings
 }
@@ -100,13 +108,15 @@ type DueReminder struct {
 func (s *Store) DueReminders(ctx context.Context, now time.Time) ([]DueReminder, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT e.id::text, e.owner_id::text, t.id::text, t.list_id::text,
-       COALESCE(t.fields->'title'->>'value',''), COALESCE(l.fields->'name'->>'value',''),
+       COALESCE(t.fields->'title'->>'value',''), COALESCE(l.fields->'name'->>'value',''), COALESCE(pt.fields->'title'->>'value',''),
        COALESCE(t.fields->'due_date'->>'value',''), e.fields->'remind_at'->>'value',
-       COALESCE(e.fields->'repeat'->>'value',''), COALESCE(e.fields->'tz'->>'value',''),
+       COALESCE(e.fields->'repeat'->>'value',''), COALESCE(e.fields->'tz'->>'value',''), COALESCE(e.fields->'repeat_days'->>'value','[]'), COALESCE(e.fields->'tz_mode'->>'value',''), COALESCE(e.fields->'wall'->>'value',''),
+       EXISTS (SELECT 1 FROM list_members rm WHERE rm.list_id = t.list_id AND rm.user_id = e.owner_id AND rm.role = 'viewer'),
        COALESCE(us.push_enabled, true), COALESCE(us.quiet_start,''), COALESCE(us.quiet_end,''), COALESCE(us.tz,''), COALESCE(us.snooze_minutes, 10)
 FROM entities e
 JOIN entities t ON t.type='task' AND t.id = (e.fields->'task_id'->>'value')::uuid
 LEFT JOIN entities l ON l.type='list' AND l.id = t.list_id
+LEFT JOIN entities pt ON pt.type='task' AND pt.id = (t.fields->'parent_id'->>'value')::uuid
 LEFT JOIN reminder_state st ON st.reminder_id = e.id
 LEFT JOIN user_settings us ON us.user_id = e.owner_id
 WHERE e.type='reminder'
@@ -130,9 +140,11 @@ LIMIT 200`, now)
 	var out []DueReminder
 	for rows.Next() {
 		var d DueReminder
-		if err := rows.Scan(&d.ID, &d.OwnerID, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.DueDate, &d.At, &d.Repeat, &d.TZ, &d.Prefs.PushEnabled, &d.Prefs.QuietStart, &d.Prefs.QuietEnd, &d.Prefs.TZ, &d.Prefs.SnoozeMinutes); err != nil {
+		var days string
+		if err := rows.Scan(&d.ID, &d.OwnerID, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.ParentTitle, &d.DueDate, &d.At, &d.Repeat, &d.TZ, &days, &d.Mode, &d.Wall, &d.ReadOnly, &d.Prefs.PushEnabled, &d.Prefs.QuietStart, &d.Prefs.QuietEnd, &d.Prefs.TZ, &d.Prefs.SnoozeMinutes); err != nil {
 			return nil, err
 		}
+		_ = json.Unmarshal([]byte(days), &d.Days) // bad data just means "no named days"
 		out = append(out, d)
 	}
 	return out, rows.Err()
@@ -291,6 +303,21 @@ func (s *Store) AdvanceReminder(ctx context.Context, d DueReminder, now time.Tim
 	if err != nil {
 		return nil
 	}
+	if d.Mode == "follow" {
+		// Reads the days and clock time in the owner's current zone.
+		tz := d.Prefs.TZ
+		if tz == "" {
+			tz = d.TZ
+		}
+		next, ok := recur.NextFloating(d.Repeat, d.Days, d.Wall, tz, now, at)
+		if !ok {
+			return nil
+		}
+		return s.serverEdit(ctx, d.OwnerID, merge.TypeReminder, d.ID, map[string]json.RawMessage{
+			"remind_at": jsonString(next.UTC().Format(time.RFC3339)),
+			"last_due":  jsonString(d.At),
+		})
+	}
 	var anchor int
 	var advanced sql.NullString
 	err = s.db.QueryRowContext(ctx, `SELECT anchor_day, advanced_to FROM reminder_state WHERE reminder_id=$1`, d.ID).Scan(&anchor, &advanced)
@@ -300,7 +327,7 @@ func (s *Store) AdvanceReminder(ctx context.Context, d DueReminder, now time.Tim
 	if !advanced.Valid || advanced.String != d.At {
 		anchor = 0 // the person set or edited this time: anchor on its day
 	}
-	next, anchor, ok := recur.Next(at, d.Repeat, d.TZ, now, anchor)
+	next, anchor, ok := recur.NextOn(at, d.Repeat, d.TZ, now, anchor, d.Days)
 	if !ok {
 		return nil
 	}
@@ -344,4 +371,82 @@ func (s *Store) CompleteReminderTask(ctx context.Context, userID, reminderID str
 		Type: merge.TypeTask, ID: info.taskID,
 		Fields: map[string]merge.FieldState{"completed": {Value: json.RawMessage("true"), Stamp: merge.Stamp(s.stampAfter(prev)), Base: merge.Stamp(prev)}},
 	}})
+}
+
+// SetZone records the time zone the person's device is in now. If it changed,
+// reminders that follow them are moved so they fire at the same clock time in
+// the new zone (a daily 9:00 becomes 9:00 where they are now). Quiet hours use
+// the same zone. It reports whether the zone changed.
+func (s *Store) SetZone(ctx context.Context, userID, tz string, now time.Time) (bool, error) {
+	if !recur.ValidZone(tz) {
+		return false, fmt.Errorf("%w: unknown time zone", ErrBadRequest)
+	}
+	var old string
+	err := s.db.QueryRowContext(ctx, `SELECT tz FROM user_settings WHERE user_id=$1`, userID).Scan(&old)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	if old == tz {
+		return false, nil
+	}
+	if _, err := s.db.ExecContext(ctx, `
+INSERT INTO user_settings(user_id,tz) VALUES($1,$2)
+ON CONFLICT (user_id) DO UPDATE SET tz=$2`, userID, tz); err != nil {
+		return false, err
+	}
+	return true, s.rebaseFollowing(ctx, userID, tz, now)
+}
+
+// rebaseFollowing re-times the person's pending following reminders for a new zone.
+func (s *Store) rebaseFollowing(ctx context.Context, userID, tz string, now time.Time) error {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id::text, fields FROM entities
+WHERE type='reminder' AND owner_id=$1
+  AND COALESCE((fields->'deleted'->>'value')::boolean, false) = false
+  AND fields->'tz_mode'->>'value' = 'follow'
+  AND COALESCE(fields->'repeat'->>'value','') <> ''`, userID)
+	if err != nil {
+		return err
+	}
+	type item struct {
+		id     string
+		fields map[string]merge.FieldState
+	}
+	var items []item
+	for rows.Next() {
+		var it item
+		var raw []byte
+		if err := rows.Scan(&it.id, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := json.Unmarshal(raw, &it.fields); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, it)
+	}
+	rows.Close()
+	for _, it := range items {
+		var cur, repeat, wall string
+		var days []int
+		_ = json.Unmarshal(it.fields["remind_at"].Value, &cur)
+		_ = json.Unmarshal(it.fields["repeat"].Value, &repeat)
+		_ = json.Unmarshal(it.fields["wall"].Value, &wall)
+		_ = json.Unmarshal(it.fields["repeat_days"].Value, &days)
+		at, err := time.Parse(time.RFC3339, cur)
+		if err != nil || !at.After(now) {
+			continue // not pending: the scheduler handles anything already due
+		}
+		next, ok := recur.NextFloating(repeat, days, wall, tz, now, time.Time{})
+		if !ok || next.Equal(at) {
+			continue
+		}
+		if err := s.serverEdit(ctx, userID, merge.TypeReminder, it.id, map[string]json.RawMessage{
+			"remind_at": jsonString(next.UTC().Format(time.RFC3339)),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

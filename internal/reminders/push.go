@@ -24,6 +24,7 @@ type Payload struct {
 	Tag         string `json:"tag,omitempty"`
 	ID          string `json:"id,omitempty"`          // the reminder id; present => show Done/Snooze
 	SnoozeLabel string `json:"snoozeLabel,omitempty"` // e.g. "Snooze 10m"
+	NoDone      bool   `json:"noDone,omitempty"`      // read-only list: offer Snooze but not Done
 }
 
 // Sender delivers one encrypted payload to one registered device and reports the
@@ -72,8 +73,10 @@ func (w *WebPush) Send(ctx context.Context, sub store.Subscription, payload []by
 // pushHosts are the only places a registration may point. The server POSTs to
 // whatever endpoint a signed-in user registers, so accepting any URL would let
 // someone make it call internal addresses (SSRF).
+//
+// Google is matched exactly, not as ".googleapis.com": that suffix also covers
+// storage.googleapis.com, where anyone can host an endpoint of their own.
 var pushHostSuffixes = []string{
-	".googleapis.com",            // Chrome / Android (FCM)
 	".push.services.mozilla.com", // Firefox
 	".push.apple.com",            // Safari / iOS
 	".notify.windows.com",        // Edge
@@ -88,6 +91,9 @@ func AllowedEndpoint(raw string) bool {
 	host := strings.ToLower(u.Hostname())
 	if u.Port() != "" && u.Port() != "443" {
 		return false
+	}
+	if host == "fcm.googleapis.com" { // Chrome / Android (FCM)
+		return true
 	}
 	for _, suf := range pushHostSuffixes {
 		if strings.HasSuffix(host, suf) {

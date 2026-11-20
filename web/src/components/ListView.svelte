@@ -3,6 +3,7 @@
   import { dragSort } from '../lib/dragsort';
   import type { SortMode } from '../lib/engine';
   import Bell from './Bell.svelte';
+  import BulkAdd from './BulkAdd.svelte';
   import Composer from './Composer.svelte';
   import Activity from './Activity.svelte';
   import ListLook from './ListLook.svelte';
@@ -53,6 +54,7 @@
   let doneOpen = $state(false);
   let showPeople = $state(false);
   let showLook = $state(false);
+  let bulk = $state<{ text: string } | null>(null);
   let showActivity = $state(false);
   let renaming = $state(false);
   let renameText = $state('');
@@ -76,6 +78,20 @@
   function dropped(tid: string, index: number): void {
     app.run(() => {
       if (!app.engine!.reorder(tid, index)) app.say("Couldn't move that task; try again.");
+    });
+  }
+
+  function clearFinished(): void {
+    app.run(() => {
+      const { count, undo } = app.engine!.clearFinished(id);
+      if (count > 0) app.say(`Cleared ${count} finished ${count === 1 ? 'task' : 'tasks'}`, () => app.run(undo));
+    });
+  }
+
+  function uncheckAll(): void {
+    app.run(() => {
+      const { count, undo } = app.engine!.uncheckAll(id);
+      if (count > 0) app.say(`Unticked ${count} ${count === 1 ? 'item' : 'items'}`, () => app.run(undo));
     });
   }
 
@@ -145,6 +161,14 @@
               <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
             </button>
           {/each}
+          {#if view.canEdit}
+            <hr />
+            <button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>
+            {#if view.done.length > 0}
+              <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Untick everything</button>
+              <button role="menuitem" onclick={() => { close(); clearFinished(); }}>Clear finished ({view.done.length})</button>
+            {/if}
+          {/if}
           <hr />
           <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}>{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
           <button role="menuitem" onclick={() => { close(); showActivity = true; }}>Recent activity</button>
@@ -211,11 +235,15 @@
   {/if}
 
   {#if view.canEdit}
-    <Composer label="New task" placeholder="Add a task" onsubmit={add} />
+    <Composer label="New task" placeholder="Add a task" onsubmit={add} onpastelist={(t) => (bulk = { text: t })} />
   {/if}
 
   {#if showPeople}
     <Sheet title="People" onclose={() => (showPeople = false)}><People listId={id} /></Sheet>
+  {/if}
+
+  {#if bulk}
+    <Sheet title="Add several tasks" onclose={() => (bulk = null)}><BulkAdd listId={id} initial={bulk.text} onclose={() => (bulk = null)} /></Sheet>
   {/if}
 
   {#if showActivity}
@@ -238,6 +266,6 @@
   {/if}
 
   {#if sheet}
-    <TaskSheet task={sheet.task} subs={sheet.subs} canEdit={view.canEdit} hideDoneSubs={view.prefs.hideDoneSubtasks} onclose={() => app.closeTask(id)} />
+    {#key sheet.task.id}<TaskSheet task={sheet.task} subs={sheet.subs} canEdit={view.canEdit} hideDoneSubs={view.prefs.hideDoneSubtasks} onclose={() => app.closeTask(id)} />{/key}
   {/if}
 {/if}

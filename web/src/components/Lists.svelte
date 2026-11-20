@@ -3,9 +3,11 @@
   import AccountMenu from './AccountMenu.svelte';
   import Bell from './Bell.svelte';
   import Composer from './Composer.svelte';
+  import InstallBanner from './InstallBanner.svelte';
   import SearchButton from './SearchButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
+  import { importantItems, todayItems } from '../lib/views';
 
   const all = $derived.by(() => {
     app.version;
@@ -28,6 +30,14 @@
       };
     });
   });
+  // The two smart lists, counted from local data so they are right offline.
+  const counts = $derived.by(() => {
+    app.version;
+    app.nowMs;
+    const items = app.engine!.searchIndex();
+    return { today: todayItems(items, app.today()).length, important: importantItems(items).length };
+  });
+
   // Archived wins over everything; then finished lists; pinned ones float to the top.
   const archived = $derived(all.filter((l) => l.prefs.archived));
   const live = $derived(all.filter((l) => !l.prefs.archived));
@@ -82,12 +92,18 @@
   {#snippet actions()}<SearchButton /><Bell /><SyncStatus /><AccountMenu />{/snippet}
 </TopBar>
 
+<InstallBanner />
+
 {#if all.length === 0}
   <div class="empty-state">
     <p class="empty-title">No lists yet</p>
     <p class="dim">Make one below, like “Groceries”.</p>
   </div>
 {:else}
+  <div class="views">
+    <a class="card view-card" href="#/today"><span class="view-icon" aria-hidden="true">☀️</span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0}>{counts.today}</span></a>
+    <a class="card view-card" href="#/important"><span class="view-icon" aria-hidden="true">⭐</span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>
+  </div>
   {#if pinned.length > 0}
     <div class="group-label">Pinned</div>
     <ul class="lists">{#each pinned as l (l.id)}{@render card(l)}{/each}</ul>
