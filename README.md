@@ -11,7 +11,7 @@ it is shown in the web app's account menu, the phone app's home and Admin screen
 
 **Lists and tasks**
 - Lists with tasks and subtasks; pin, archive, colour and icon; finished-task views; Today and Important views.
-- Several tasks at once, move a task to another list, clear or untick finished tasks, quick due dates.
+- Several tasks at once, move a task to another list, clear done tasks or uncheck them all, quick due dates.
 - Search across lists or within one, with filters; who changed or completed what, and recent activity.
 - Light, dark or match-my-phone. Installs as an app on Android and iPhone.
 
@@ -68,6 +68,7 @@ Android is built only in Docker; see `android/README.md`. Deployment and databas
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/DESIGN.md](docs/DESIGN.md): what it is for and the decisions made.
 - [docs/API.md](docs/API.md): the HTTP API, including the capture and say endpoints.
 - [docs/SECURITY.md](docs/SECURITY.md): the security review and what is left to decide.
+- [docs/WORDING.md](docs/WORDING.md): the one word for each thing in the apps.
 - [docs/TESTING.md](docs/TESTING.md), [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Releasing

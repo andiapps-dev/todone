@@ -21,7 +21,7 @@
 
   {#if app.phase === 'ready' && app.conflicts.length > 0 && app.route.name !== 'review'}
     <a class="notice" href="#/review">
-      {app.conflicts.length === 1 ? "1 of your edits was replaced by someone else's." : `${app.conflicts.length} of your edits were replaced by someone else's.`} <b>Review</b>
+      {app.conflicts.length === 1 ? "1 of your edits was replaced by someone else's." : `${app.conflicts.length} of your edits were replaced by someone else's.`} <b>See them</b>
     </a>
   {/if}
 
@@ -67,7 +67,7 @@
   {/if}
 
   {#if app.phase === 'ready' && app.voiceLaunch}
-    <SayPanel defaultList="Inbox" autoStart onclose={() => (app.voiceLaunch = false)} />
+    <SayPanel defaultList={app.voiceList} autoStart onclose={() => (app.voiceLaunch = false)} />
   {/if}
 
   <InstallHelp />

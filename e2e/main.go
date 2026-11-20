@@ -266,7 +266,7 @@ func main() {
 	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].every(t => t.textContent.trim() !== `+fmt.Sprintf("%q", ticked)+`)`, 3*time.Second), "a ticked task leaves the open tasks (it moves into Completed)")
 	time.Sleep(400 * time.Millisecond) // a person cannot tap and reload within a millisecond; the IndexedDB write takes a few ms
 	must(chromedp.Run(ctx, chromedp.Reload(), chromedp.WaitVisible(`li.task`, chromedp.ByQuery)), "reload offline again")
-	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Completed'))`)
+	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Done'))`)
 	check(waitJS(ctx, `[...document.querySelectorAll('ul.tasks.completed li.task .title')].some(t => t.textContent.trim() === `+fmt.Sprintf("%q", ticked)+`)`, 4*time.Second), "an edit made offline is still there after a reload (in Completed)")
 	check(waitJS(ctx, `/1 waiting/.test(document.querySelector('.pill')?.textContent)`, 8*time.Second), "and it is still waiting to sync")
 	offline(ctx, false)
@@ -297,7 +297,7 @@ func main() {
 	check(waitJS(ctx, `document.querySelector('ul.lists.completed')?.innerText.includes('All 1 done')`, 2*time.Second), "marked as all done")
 	click(ctx, `[...document.querySelectorAll('ul.lists.completed a.list-card')].find(a => a.innerText.includes('Finished'))`)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`.group-head`, chromedp.ByQuery)), "open the finished list")
-	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Completed'))`)
+	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Done'))`)
 	click(ctx, `document.querySelector('ul.tasks.completed li.task .check')`)
 	click(ctx, `document.querySelector('a.back-btn')`)
 	check(waitJS(ctx, `[...document.querySelectorAll('ul.lists:not(.completed) .list-name')].some(n => n.textContent.trim() === 'Finished')`, 4*time.Second), "un-ticking a task brings the list back to the main lists")
@@ -316,7 +316,7 @@ func main() {
 	check(waitJS(ctx, `document.querySelector('.group-label')?.innerText.toLowerCase() === 'pinned' && document.querySelector('ul.lists .list-name')?.textContent.includes('Finished')`, 3*time.Second), "a pinned list goes to the top under Pinned")
 	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Finished'))`)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "reopen Finished")
-	menu("Colour, icon")
+	menu("List appearance")
 	click(ctx, `document.querySelector('.swatch[data-color="red"]')`)
 	click(ctx, `[...document.querySelectorAll('.icon-pick')].find(b => b.textContent.trim() === '🛒')`)
 	click(ctx, `[...document.querySelectorAll('.mode')].find(b => b.innerText.includes('Hidden'))`)
@@ -329,14 +329,14 @@ func main() {
 	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Eggs')`, 3*time.Second), "the new task is in Groceries")
 	click(ctx, `document.querySelectorAll('li.task .check')[0]`)
 	check(waitJS(ctx, `!!document.querySelector('.group-head') && !document.querySelector('ul.tasks.completed')`, 3*time.Second), "a finished task sits in the collapsed Completed group by default")
-	menu("Colour, icon")
+	menu("List appearance")
 	click(ctx, `[...document.querySelectorAll('.mode')].find(b => b.innerText.includes('At the bottom'))`)
 	click(ctx, `document.querySelector('[aria-label="Close"]') || document.querySelector('.sheet-close')`)
 	check(waitJS(ctx, `!document.querySelector('.group-head') && !!document.querySelector('ul.tasks.completed.inline li.task.done')`, 3*time.Second), "'At the bottom' keeps finished tasks inline, last")
-	menu("Colour, icon")
+	menu("List appearance")
 	click(ctx, `[...document.querySelectorAll('.mode')].find(b => b.innerText.includes('Hidden'))`)
 	click(ctx, `document.querySelector('[aria-label="Close"]') || document.querySelector('.sheet-close')`)
-	check(waitJS(ctx, `!document.querySelector('ul.tasks.completed') && !document.querySelector('.group-head') && /\d+ finished tasks? hidden/.test(document.querySelector('.hidden-note')?.innerText ?? '')`, 3*time.Second), "'Hidden' removes finished tasks and says how many")
+	check(waitJS(ctx, `!document.querySelector('ul.tasks.completed') && !document.querySelector('.group-head') && /\d+ done tasks? hidden/.test(document.querySelector('.hidden-note')?.innerText ?? '')`, 3*time.Second), "'Hidden' removes finished tasks and says how many")
 	menu("Archive list")
 	check(waitJS(ctx, `!![...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Archived'))`, 3*time.Second) && waitJS(ctx, `![...document.querySelectorAll('ul.lists:not(.completed) .list-name')].some(n => n.textContent.includes('Groceries'))`, 3*time.Second), "an archived list leaves the main lists and is counted under Archived")
 	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Archived'))`)
@@ -404,14 +404,14 @@ func main() {
 	// Tick two, clear finished (with undo), then untick everything.
 	click(ctx, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Rice')).querySelector('.check')`)
 	click(ctx, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Beans')).querySelector('.check')`)
-	menu("Untick everything")
-	check(waitJS(ctx, `document.body.innerText.includes('Unticked')`, 3*time.Second), "untick everything reports how many")
+	menu("Uncheck all")
+	check(waitJS(ctx, `document.body.innerText.includes('Unchecked')`, 3*time.Second), "uncheck all reports how many")
 	click(ctx, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Rice')).querySelector('.check')`)
 	click(ctx, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Beans')).querySelector('.check')`)
-	menu("Clear finished")
+	menu("Clear done")
 	check(waitJS(ctx, `!['Rice', 'Beans'].some(n => [...document.querySelectorAll('li.task .title')].some(t => t.textContent === n)) && document.body.innerText.includes('Cleared')`, 3*time.Second), "clear finished removes ticked tasks")
 	click(ctx, `document.querySelector('.toast button')`)
-	check(waitJS(ctx, `Number(/(\d+) finished tasks? hidden/.exec(document.querySelector('.hidden-note')?.innerText ?? '')?.[1] ?? 0) >= 2`, 3*time.Second), "and Undo brings them back (this list hides finished tasks, so they return to the hidden count)")
+	check(waitJS(ctx, `Number(/(\d+) done tasks? hidden/.exec(document.querySelector('.hidden-note')?.innerText ?? '')?.[1] ?? 0) >= 2`, 3*time.Second), "and Undo brings them back (this list hides finished tasks, so they return to the hidden count)")
 
 	// Quick due date.
 	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
@@ -445,6 +445,12 @@ func main() {
 	check(waitJS(ctx, `document.querySelector('input[aria-label="Due date"]').value !== ''`, 3*time.Second), "due today is set")
 	click(ctx, `document.querySelector('[aria-label="Close"]')`)
 	check(waitJS(ctx, `[...document.querySelectorAll('li.task')].some(li => li.innerText.includes('Salsa') && li.querySelector('.star-btn.on'))`, 3*time.Second), "an important task shows its star in the list")
+	// the star on a row works both ways, without opening the task
+	rowStar := `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Salsa'))?.querySelector('.star-btn')`
+	click(ctx, rowStar)
+	check(waitJS(ctx, rowStar+`?.getAttribute('aria-pressed') === 'false' && `+rowStar+`?.innerText === '☆'`, 3*time.Second), "the star on a list row takes Important off")
+	click(ctx, rowStar)
+	check(waitJS(ctx, rowStar+`?.getAttribute('aria-pressed') === 'true' && `+rowStar+`?.innerText === '★'`, 3*time.Second), "and puts it back on, without opening the task")
 
 	backToLists(ctx)
 	viewCount := func(name string) int {
@@ -535,9 +541,15 @@ func main() {
 	eval(ctx, `location.reload()`, nil)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "reloaded")
 	check(waitJS(ctx, `document.documentElement.getAttribute('data-theme') === 'dark'`, 3*time.Second), "the choice is remembered after a reload")
-	accountTheme("Match my phone")
-	check(waitJS(ctx, `!document.documentElement.hasAttribute('data-theme')`, 3*time.Second), "Match my phone removes the override")
+	accountTheme("Automatic")
+	check(waitJS(ctx, `!document.documentElement.hasAttribute('data-theme')`, 3*time.Second), "Automatic removes the override")
 	_ = bg
+
+	// the account menu offers the person's data as a JSON download
+	check(waitJS(ctx, `(() => { const a = [...document.querySelectorAll('.menu a[role=menuitem]')].find(x => x.innerText === 'Export my data'); return !!a && a.getAttribute('href') === '/api/export' && a.hasAttribute('download') })()`, 3*time.Second), "the account menu offers Export my data")
+	var exported string
+	eval(ctx, `(() => { const x = new XMLHttpRequest(); x.open('GET', '/api/export', false); x.send(); const j = JSON.parse(x.responseText); return JSON.stringify({app: j.app, lists: j.lists.length, titles: j.lists.flatMap(l => l.tasks.map(t => t.title)).length > 0}) })()`, &exported)
+	check(strings.Contains(exported, `"app":"ToDone"`) && strings.Contains(exported, `"titles":true`), "and the export holds the lists and their tasks (%s)", exported)
 
 	// ------------------------------------------------------ search and filters
 	fmt.Println("search")

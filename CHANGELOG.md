@@ -5,6 +5,23 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [0.8.0] — 2026-11-20 — taking back mistakes, never missing a stuck item, and consistent words
+
+- **Undo for voice**: a spoken add shows **Undo** and **Open** (web), and **Undo** (phone app), which take back
+  everything that sentence added, including its review task (`POST /api/capture/say/{id}/undo`).
+- The main page shows how many things are **waiting to be reviewed** (the "Review: …" tasks the voice feature files
+  when it is not sure), so they are not forgotten.
+- **Phone app warns when something is stuck**: at once if the connection code stops working, or after two hours if
+  what you said still has not reached ToDone, with a notification that opens the app. Items remember when they were
+  kept; the check runs hourly even with no connection.
+- **Export my data** in the account menu: a JSON file of every list you can see, its tasks and your reminders
+  (`GET /api/export`).
+- **Wording reviewed** (see `docs/WORDING.md`): American spelling (Color), "done" and "Uncheck all" instead of
+  finished/ticked/untick, the list menu item and its window are both **List appearance**, the Chrome page is
+  **Save links & connect apps**, conflicts are **Replaced edits** (so "review" only means the voice feature),
+  **Automatic** instead of "Match my phone", **Install ToDone** everywhere.
+- Fixed a timing flake in a browser test.
+
 ## [0.7.0] — 2026-11-20 — the apps agree on a version, and the phone app gets a face
 
 - A version number is now visible everywhere: the web app's account menu (it also shows the server's version when
@@ -13,7 +30,12 @@ versions below group the history (`git log`) into releases after the fact.
 - **Phone app redesign**: cards, light and dark, an **Admin** screen (connection settings with address checking and
   a *Test connection* button, the waiting list with *Send now* and *Discard*, recent activity, watch notes) and an
   **Open ToDone** button that opens the web app.
-- Web: the microphone button starts listening as soon as it opens (no second tap).
+- Web: the microphone button starts listening as soon as it opens (no second tap). Safari fix (not yet confirmed
+  on a real iPhone): one recognizer is reused instead of a new one each time, closing the panel stops it cleanly, and a
+  microphone that starts but never answers is given up on after 8 seconds with a clear message instead of
+  showing "listening" forever.
+  On Safari and iPhone browsers, whose recognizer reports audio and then goes silent after its first use in a page,
+  the second tap reloads the page and reopens the panel listening for the same list.
 - Watch: a single press of the Action button opens the watch app; the lock-screen listener on the phone is more
   patient and listens a second time if it heard nothing.
 - A `README.md` and this changelog.

@@ -195,6 +195,8 @@ export class Api {
   logout = () => this.call<void>('POST', '/auth/logout');
 
   /** Add what a sentence asks for ("add milk, eggs and bread to groceries on friday at 9am"). */
+  /** Takes back what a sentence added (it was heard wrong). */
+  undoSay = (id: string) => this.call<{ removed: number }>('POST', `/api/capture/say/${id}/undo`);
   say = (body: { text: string; id?: string; defaultList?: string; tz?: string }) => this.call<SayResult>('POST', '/api/capture/say', body);
 
   // ---- connection codes for the browser extension ----

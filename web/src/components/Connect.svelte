@@ -56,12 +56,12 @@
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'never');
 </script>
 
-<TopBar title="Save links from Chrome" back="#/">
+<TopBar title="Save links & connect apps" back="#/">
   {#snippet actions()}<SyncStatus />{/snippet}
 </TopBar>
 
 <section class="connect">
-  <p class="dim">Click the ToDone button in Chrome on any page, pick a list (like “Watch later”), and the page's link and description are saved at the top of it. It installs from this server, not a web store.</p>
+  <p class="dim">Click the ToDone button in Chrome on any page, pick a list (like “Watch later”), and the page's link and description are saved at the top of it. It installs from this server, not a web store. A connection code also lets the ToDone Voice app on an Android phone add tasks.</p>
 
   <h2 class="connect-h">1. Install the extension</h2>
   <ol class="connect-steps">
@@ -86,7 +86,7 @@
         <button class="btn small" onclick={() => copy(fresh!)}>{copied ? 'Copied ✓' : 'Copy code'}</button>
         <button class="btn small" onclick={() => copy(server)}>Copy address</button>
       </div>
-      <p class="dim small">Click the ToDone button in Chrome, then enter the address <b>{server}</b> and this code.</p>
+      <p class="dim small">In the browser extension (click its ToDone button) or the Android voice app, enter the address <b>{server}</b> and this code.</p>
     </div>
   {/if}
 

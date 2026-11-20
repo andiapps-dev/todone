@@ -159,7 +159,7 @@ Principle: the main screens are quiet, and everything else is one tap away.
 
 - **Add several**: pasting a multi-line list into the add bar (or via the list menu)
   opens a sheet with one task per line (bullets, numbers and checkboxes stripped);
-  the same for subtasks. **Clear finished** and **Untick everything** reset a
+  the same for subtasks. **Clear done** and **Uncheck all** reset a
   shopping list; all have an Undo.
 - **Due date shortcuts**: Today, Tomorrow, This weekend, Next week.
 - **Move to another list**: a task's list is fixed at creation (it decides who sees
@@ -174,7 +174,7 @@ Principle: the main screens are quiet, and everything else is one tap away.
   Add to Home Screen; the menu, then Install). A banner on the lists screen (14-day
   "Not now") and an Install entry in the account menu. On iPhone it says why:
   reminders only arrive once installed.
-- **Appearance**: Match my phone, Light or Dark, kept on the device.
+- **Appearance**: Automatic (follows the device), Light or Dark, kept on the device.
 
 ## Organising, finding and following
 
@@ -189,7 +189,7 @@ Principle: the main screens are quiet, and everything else is one tap away.
 - **Who did what** is derived, not stored separately: every field already records
   who last wrote it and when, so "Completed by" / "Last changed by" and the
   recent-activity list are computed on the device. Limit: only the latest value of
-  each field is known (tick then untick shows once).
+  each field is known (check then uncheck shows once).
 
 ## Reminders in depth
 

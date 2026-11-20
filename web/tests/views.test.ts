@@ -74,3 +74,21 @@ describe('Important', () => {
     expect(titles(importantItems(items))).toEqual(['Parent']);
   });
 });
+
+describe('reviewItems', () => {
+  const item = (o: Partial<SearchItem>): SearchItem => ({
+    id: 'i', listId: 'l', listName: 'Needs review', title: 'x', description: '', completed: false, due: null,
+    parentId: null, parentTitle: '', shared: false, archived: false, ...o,
+  });
+  it('lists open top-level Review: tasks only', async () => {
+    const { reviewItems } = await import('../src/lib/views');
+    const got = reviewItems([
+      item({ id: 'a', title: 'Review: add paint to the garage list' }),
+      item({ id: 'b', title: 'Review: done one', completed: true }),
+      item({ id: 'c', title: 'paint', parentId: 'a', parentTitle: 'Review: add paint' }),
+      item({ id: 'd', title: 'Reviewing my budget' }),
+      item({ id: 'e', title: 'Review: archived', archived: true }),
+    ]);
+    expect(got.map((i) => i.id)).toEqual(['a']);
+  });
+});

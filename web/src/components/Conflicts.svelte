@@ -53,13 +53,13 @@
   }
 </script>
 
-<TopBar title="Review changes" back="#/">
+<TopBar title="Replaced edits" back="#/">
   {#snippet actions()}<SyncStatus />{/snippet}
 </TopBar>
 <p class="dim small">Someone else changed these at the same time as you, and their change was kept. You can keep theirs or put yours back.</p>
 
 {#if items.length === 0}
-  <p class="center dim empty">Nothing to review.</p>
+  <p class="center dim empty">No replaced edits.</p>
 {:else}
   <ul class="conflicts">
     {#each items as it (it.c.id)}

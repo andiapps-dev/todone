@@ -21,6 +21,8 @@ const fakeRecognizer = `(() => {
   window.__mode = 'ok';
   class Fake {
     start() {
+      if (window.__mode === 'half') { this.onaudiostart && this.onaudiostart(); return; } // starts, then nothing, ever
+      if (window.__mode === 'silent') return; // Safari at its worst: started, never answers, never ends
       setTimeout(() => {
         if (window.__mode === 'denied') { this.onerror && this.onerror({ error: 'not-allowed' }); this.onend && this.onend(); return; }
         const r = Object.assign([{ transcript: window.__say || '' }], { isFinal: true });
@@ -123,6 +125,17 @@ func voiceScenarios() {
 	closeSheet(ctx)
 	check(waitJS(ctx, `[...document.querySelectorAll('a.list-card .list-name')].some(n => n.textContent.includes('Needs review'))`, 8*time.Second), "a Needs review list appears")
 	check(!waitJS(ctx, `[...document.querySelectorAll('a.list-card .list-name')].some(n => n.textContent.toLowerCase().includes('garage'))`, 1*time.Second), "and no list was invented from the mis-heard name")
+	// the main page counts what needs review, so it is not forgotten
+	check(waitJS(ctx, `document.querySelector('.review-card')?.innerText.includes('1 to review')`, 5*time.Second), "the main page says one thing is waiting to be reviewed")
+
+	// heard it wrong: Undo takes back everything that sentence added (the items and their review task)
+	eval(ctx, `window.__say = 'Add glue to the shed list'`, nil)
+	openVoice(ctx)
+	check(waitJS(ctx, `document.querySelector('.say-result.review') && [...document.querySelectorAll('.say-actions button')].some(b => b.innerText === 'Undo')`, 8*time.Second), "a result offers Undo and Open")
+	click(ctx, `[...document.querySelectorAll('.say-actions button')].find(b => b.innerText === 'Undo')`)
+	check(waitJS(ctx, `document.querySelector('.say-result')?.innerText.includes('Taken back: 2 tasks removed')`, 8*time.Second), "Undo takes back the items and the review task")
+	closeSheet(ctx)
+	check(waitJS(ctx, `document.querySelector('.review-card')?.innerText.includes('1 to review')`, 8*time.Second), "and the count of things to review goes back to one")
 
 	// ---------------------------------------------------------- the microphone is blocked
 	eval(ctx, `window.__mode = 'denied'`, nil)
@@ -139,6 +152,19 @@ func voiceScenarios() {
 		return browser.SetPermission(&browser.PermissionDescriptor{Name: "microphone"}, browser.PermissionSettingGranted).WithOrigin(base).Do(c)
 	})), "allow the microphone again")
 	eval(ctx, `window.__mode = 'ok'`, nil)
+
+	// ---------------------------------------------------------- a microphone that starts but never answers
+	eval(ctx, `window.__mode = 'silent'`, nil)
+	click(ctx, `document.querySelector('.mic-big')`)
+	check(waitJS(ctx, `document.querySelector('.say-status')?.innerText.includes('Listening')`, 2*time.Second), "it shows that it is listening")
+	check(waitJS(ctx, `document.querySelector('.share-error')?.innerText.includes('did not respond') && document.querySelector('.say-status')?.innerText.includes('Tap and speak')`, 14*time.Second), "a microphone that never answers is given up on, not left 'listening' forever")
+	// The Safari case: the microphone reports that audio started, then nothing ever comes, and it never ends.
+	eval(ctx, `window.__mode = 'half'`, nil)
+	click(ctx, `document.querySelector('.mic-big')`)
+	check(waitJS(ctx, `document.querySelector('.share-error')?.innerText.includes('did not respond') && document.querySelector('details')?.textContent.includes('audio started')`, 30*time.Second), "a microphone that starts but then says nothing is given up on too, with what it reported")
+	eval(ctx, `window.__mode = 'ok'; window.__say = 'Add salt to pantry'`, nil)
+	click(ctx, `document.querySelector('.mic-big')`)
+	check(waitJS(ctx, `document.querySelector('.say-result')?.innerText.includes('Added “salt” to Pantry.')`, 8*time.Second), "and the next tap works")
 
 	// ---------------------------------------------------------- offline: kept, then sent
 	eval(ctx, `window.__say = 'Add flour to pantry'`, nil)
@@ -163,6 +189,20 @@ func voiceScenarios() {
 		res.Body.Close()
 		check(strings.Contains(string(b), `"url": "/?voice=1"`) && strings.Contains(string(b), "Add by voice"), "the app icon's menu offers Add by voice")
 	}
+
+	// ---------------------------------------------------------- Safari: its recognizer works once per page load
+	closeCtx()
+	safariUA := `Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1`
+	ctxS, closeS := voiceSession(token, fakeRecognizer+`Object.defineProperty(navigator,'userAgent',{get:()=>'`+safariUA+`'}); window.__say = 'add eggs to pantry';`)
+	defer closeS()
+	openVoice(ctxS)
+	check(waitJS(ctxS, `document.querySelector('.say-result')?.innerText.includes('Added “eggs” to Pantry.')`, 10*time.Second), "Safari: the first use works")
+	eval(ctxS, `window.__beforeReload = 1`, nil)
+	click(ctxS, `document.querySelector('.mic-big')`)
+	check(waitJS(ctxS, `window.__beforeReload === undefined && !!document.querySelector('.say')`, 10*time.Second), "Safari: the second use reloads the page and reopens the panel by itself")
+	check(waitJS(ctxS, `document.querySelectorAll('.say-result').length === 1 && document.querySelector('.say-result').innerText.includes('Added “eggs” to Pantry.')`, 10*time.Second), "and it listens straight away, on a fresh recognizer")
+	check(waitJS(ctxS, `!document.getElementById('voice-cover')`, 3*time.Second), "the cover that hides the reload is gone once the panel is up")
+	closeS()
 
 	// ---------------------------------------------------------- a browser that cannot listen
 	closeCtx()

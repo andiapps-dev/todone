@@ -40,7 +40,7 @@ func installScenarios() {
 	must(chromedp.Run(and2, chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "reloaded")
 	check(!waitJS(and2, `!!document.querySelector('.install-banner')`, 1500*time.Millisecond), "and stays hidden after a reload")
 	click(and2, `document.querySelector('button[aria-label="Account"]')`)
-	check(waitJS(and2, `[...document.querySelectorAll('[role=menuitem]')].some(b => b.innerText === 'Install app')`, 2*time.Second), "while Install app stays in the account menu")
+	check(waitJS(and2, `[...document.querySelectorAll('[role=menuitem]')].some(b => b.innerText === 'Install ToDone')`, 2*time.Second), "while Install ToDone stays in the account menu")
 	closeAnd2()
 
 	// iPhone: no install button exists, so the steps are shown.

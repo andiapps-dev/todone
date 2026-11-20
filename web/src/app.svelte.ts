@@ -6,7 +6,7 @@ import { Engine, localZone } from './lib/engine';
 import { disable as disablePush } from './lib/push';
 import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
 import { parseShare, type SharePayload } from './lib/share';
-import { flushSays, SayQueue } from './lib/say';
+import { flushSays, SayQueue, takeVoiceResume } from './lib/say';
 
 export type Phase = 'loading' | 'signedOut' | 'needsNetwork' | 'ready' | 'error';
 
@@ -70,6 +70,8 @@ class App {
 
   /** Opened from the "Add by voice" launcher (/?voice=1): show the voice panel, already listening. */
   voiceLaunch = $state(false);
+  /** Where a spoken sentence with no destination goes, for a panel reopened after a reload. */
+  voiceList = $state('Inbox');
 
   /** What the phone's share sheet handed us (ToDone opened at /share), until it is saved or dismissed. */
   share: SharePayload | null = $state(null);
@@ -127,7 +129,11 @@ class App {
       });
       this.engine = engine;
       this.phase = 'ready';
-      if (new URLSearchParams(location.search).get('voice') === '1') {
+      const resumeList = takeVoiceResume(); // Safari: the page was reloaded to revive the microphone
+      if (resumeList !== null) {
+        this.voiceList = resumeList;
+        this.voiceLaunch = true;
+      } else if (new URLSearchParams(location.search).get('voice') === '1') {
         // A launcher (home-screen shortcut or the app icon's menu) that goes straight to talking.
         this.voiceLaunch = true;
         history.replaceState(null, '', location.pathname + location.hash); // a reload must not start listening again

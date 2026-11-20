@@ -85,14 +85,14 @@
   function clearFinished(): void {
     app.run(() => {
       const { count, undo } = app.engine!.clearFinished(id);
-      if (count > 0) app.say(`Cleared ${count} finished ${count === 1 ? 'task' : 'tasks'}`, () => app.run(undo));
+      if (count > 0) app.say(`Cleared ${count} done ${count === 1 ? 'task' : 'tasks'}`, () => app.run(undo));
     });
   }
 
   function uncheckAll(): void {
     app.run(() => {
       const { count, undo } = app.engine!.uncheckAll(id);
-      if (count > 0) app.say(`Unticked ${count} ${count === 1 ? 'item' : 'items'}`, () => app.run(undo));
+      if (count > 0) app.say(`Unchecked ${count} ${count === 1 ? 'item' : 'items'}`, () => app.run(undo));
     });
   }
 
@@ -166,14 +166,14 @@
             <hr />
             <button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>
             {#if view.done.length > 0}
-              <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Untick everything</button>
-              <button role="menuitem" onclick={() => { close(); clearFinished(); }}>Clear finished ({view.done.length})</button>
+              <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
+              <button role="menuitem" onclick={() => { close(); clearFinished(); }}>Clear done ({view.done.length})</button>
             {/if}
           {/if}
           <hr />
           <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}>{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
           <button role="menuitem" onclick={() => { close(); showActivity = true; }}>Recent activity</button>
-          <button role="menuitem" onclick={() => { close(); showLook = true; }}>Colour, icon &amp; view…</button>
+          <button role="menuitem" onclick={() => { close(); showLook = true; }}>List appearance…</button>
           <button role="menuitem" onclick={() => { close(); togglePref('archived'); }}>{view.prefs.archived ? 'Restore from archive' : 'Archive list'}</button>
           {#if view.role === 'owner'}
             <hr />
@@ -213,7 +213,7 @@
   {/if}
 
   {#if view.done.length > 0 && view.prefs.doneMode === 'hide'}
-    <p class="hidden-note dim small">{view.done.length} finished {view.done.length === 1 ? 'task' : 'tasks'} hidden · <button class="link-btn" onclick={() => (showLook = true)}>Change</button></p>
+    <p class="hidden-note dim small">{view.done.length} done {view.done.length === 1 ? 'task' : 'tasks'} hidden · <button class="link-btn" onclick={() => (showLook = true)}>Change</button></p>
   {:else if view.done.length > 0 && view.prefs.doneMode === 'bottom'}
     <ul class="tasks completed inline">
       {#each view.done as row (row.task.id)}
@@ -223,7 +223,7 @@
   {:else if view.done.length > 0}
     <button class="group-head" aria-expanded={doneOpen} onclick={() => (doneOpen = !doneOpen)}>
       <span class="chev" class:open={doneOpen} aria-hidden="true">›</span>
-      Completed
+      Done
       <span class="count">{view.done.length}</span>
     </button>
     {#if doneOpen}
@@ -252,7 +252,7 @@
   {/if}
 
   {#if showLook}
-    <Sheet title="Look and feel" onclose={() => (showLook = false)}><ListLook listId={id} /></Sheet>
+    <Sheet title="List appearance" onclose={() => (showLook = false)}><ListLook listId={id} /></Sheet>
   {/if}
 
   {#if renaming}

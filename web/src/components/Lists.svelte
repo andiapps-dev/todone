@@ -8,7 +8,7 @@
   import VoiceButton from './VoiceButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
-  import { importantItems, todayItems } from '../lib/views';
+  import { importantItems, reviewItems, todayItems } from '../lib/views';
 
   const all = $derived.by(() => {
     app.version;
@@ -36,7 +36,8 @@
     app.version;
     app.nowMs;
     const items = app.engine!.searchIndex();
-    return { today: todayItems(items, app.today()).length, important: importantItems(items).length };
+    const review = reviewItems(items);
+    return { today: todayItems(items, app.today()).length, important: importantItems(items).length, review: review.length, reviewList: review[0]?.listId ?? '' };
   });
 
   // Archived wins over everything; then finished lists; pinned ones float to the top.
@@ -101,6 +102,12 @@
     <p class="dim">Make one below, like “Groceries”.</p>
   </div>
 {:else}
+  {#if counts.review > 0}
+    <a class="card review-card" href={`#/l/${counts.reviewList}`}>
+      <span aria-hidden="true">⚠️</span>
+      <span><b>{counts.review} to review</b><span class="dim small"> — I wasn't sure about {counts.review === 1 ? 'one thing' : 'some things'} you said</span></span>
+    </a>
+  {/if}
   <div class="views">
     <a class="card view-card" href="#/today"><span class="view-icon" aria-hidden="true">☀️</span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0}>{counts.today}</span></a>
     <a class="card view-card" href="#/important"><span class="view-icon" aria-hidden="true">⭐</span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>

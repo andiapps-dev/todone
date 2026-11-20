@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit
 class FlushWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val r = VoiceAdder.forContext(applicationContext).flush()
-        return if (r.remaining == 0) Result.success() else Result.retry() // retried with a growing delay
+        // A refused connection code cannot be fixed by retrying: stop, and the app sends them once it is replaced.
+        return if (r.remaining == 0 || r.stuck == Outcome.AUTH) Result.success() else Result.retry() // else retried with a growing delay
     }
 
     companion object {

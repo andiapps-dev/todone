@@ -5,8 +5,19 @@ import { app } from './app.svelte';
 import { install } from './lib/install.svelte';
 import { POLL_EVERY_MS, shouldCheck, updateAction } from './lib/updates';
 import { applyTheme, getTheme } from './lib/theme';
+import { hideVoiceCover, showVoiceCover } from './lib/voicecover';
 
 applyTheme(getTheme()); // before anything is drawn, so there is no flash of the wrong look
+
+// A page reloaded to revive Safari's microphone starts under a steady screen, not a flash of the app booting.
+try {
+  if (sessionStorage.getItem('todone.voice.resume') !== null) {
+    showVoiceCover();
+    setTimeout(hideVoiceCover, 6000); // never stay if the panel does not come up (signed out, offline)
+  }
+} catch {
+  /* no session storage: no cover */
+}
 
 mount(App, { target: document.getElementById('app')! });
 void app.init();

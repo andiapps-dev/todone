@@ -48,7 +48,7 @@ class AdminActivity : ComponentActivity() {
         testResult = Ui.body(c, "").apply { setPadding(0, dp(c, 10), 0, 0) }
         content.addView(Ui.card(c).apply {
             addView(Ui.sectionLabel(c, "Connection"))
-            addView(Ui.muted(c, "In ToDone: account menu → Save links from Chrome → make a connection code.").apply { setPadding(0, dp(c, 6), 0, 0) })
+            addView(Ui.muted(c, "In ToDone: account menu → Save links & connect apps → make a connection code.").apply { setPadding(0, dp(c, 6), 0, 0) })
             addView(Ui.muted(c, "ToDone address").apply { setPadding(0, dp(c, 10), 0, 0) }); addView(server)
             addView(Ui.muted(c, "Connection code").apply { setPadding(0, dp(c, 10), 0, 0) }); addView(token)
             addView(Ui.chip(c, "Show code", themedColor(c, R.color.text_muted)).apply {

@@ -19,6 +19,14 @@ export function todayItems(items: SearchItem[], today: string): SearchItem[] {
     );
 }
 
+/**
+ * Tasks the voice pipeline filed because it was not sure ("Review: …"), still open. The person is meant to check
+ * each one, move whatever is wrong, and complete it; the main page counts them so they are not forgotten.
+ */
+export function reviewItems(items: SearchItem[]): SearchItem[] {
+  return items.filter((it) => !it.completed && !it.archived && it.parentId === null && it.title.startsWith('Review: ')).sort(byTitle);
+}
+
 /** Open starred tasks, soonest due first, undated last. Lists I archived are left out. */
 export function importantItems(items: SearchItem[]): SearchItem[] {
   return items

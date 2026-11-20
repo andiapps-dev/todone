@@ -300,7 +300,7 @@
       {/each}
     </ul>
     {#if hideDoneSubs && doneSubs > 0}
-      <p class="dim small">{doneSubs} finished {doneSubs === 1 ? 'subtask' : 'subtasks'} hidden (change in the list's Colour, icon &amp; view)</p>
+      <p class="dim small">{doneSubs} done {doneSubs === 1 ? 'subtask' : 'subtasks'} hidden (change in the list's List appearance)</p>
     {/if}
     {#if canEdit}
       <form class="inline-add" onsubmit={addSub}>

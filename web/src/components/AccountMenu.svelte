@@ -5,7 +5,7 @@
   import Menu from './Menu.svelte';
 
   let theme = $state<Theme>(getTheme());
-  const THEMES: [Theme, string][] = [['auto', 'Match my phone'], ['light', 'Light'], ['dark', 'Dark']];
+  const THEMES: [Theme, string][] = [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']];
   function chooseTheme(t: Theme): void {
     theme = t;
     setTheme(t);
@@ -31,11 +31,12 @@
     {/each}
     <hr />
     <button role="menuitem" onclick={() => { close(); location.hash = '#/notifications'; }}>Notifications</button>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/connect'; }}>Save links from Chrome</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/connect'; }}>Save links &amp; connect apps</button>
     {#if install.canOfferInstall}
-      <button role="menuitem" onclick={() => { close(); void install.start(); }}>Install app</button>
+      <button role="menuitem" onclick={() => { close(); void install.start(); }}>Install ToDone</button>
     {/if}
     <button role="menuitem" onclick={() => { close(); void app.engine?.sync(); }}>Sync now</button>
+    <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}>Export my data</a>
     <button role="menuitem" class="danger" onclick={() => { close(); void app.signOut(); }}>Sign out</button>
     <div class="menu-version dim small">ToDone {appVersion}{serverVersion && serverVersion !== appVersion ? ` · server ${serverVersion}` : ''}</div>
   {/snippet}

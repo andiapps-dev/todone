@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** One sentence waiting to be sent. The id is made up here, and makes a resend safe (see TodoneClient). */
-data class PendingItem(val id: String, val text: String, val list: String)
+data class PendingItem(val id: String, val text: String, val list: String, val at: Long = 0L)
 
 /** Where the waiting items are kept. */
 interface Store {
@@ -33,7 +33,7 @@ class Outbox(private val store: Store) {
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             // "title" is what an earlier version called it.
-            PendingItem(o.getString("id"), o.optString("text").ifBlank { o.optString("title") }, o.optString("list", "Inbox"))
+            PendingItem(o.getString("id"), o.optString("text").ifBlank { o.optString("title") }, o.optString("list", "Inbox"), o.optLong("at", 0L))
         }
     }
 
@@ -45,7 +45,7 @@ class Outbox(private val store: Store) {
 
     private fun save(items: List<PendingItem>) {
         val arr = JSONArray()
-        for (i in items) arr.put(JSONObject().put("id", i.id).put("text", i.text).put("list", i.list))
+        for (i in items) arr.put(JSONObject().put("id", i.id).put("text", i.text).put("list", i.list).put("at", i.at))
         store.write(arr.toString())
     }
 }

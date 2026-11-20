@@ -11,6 +11,7 @@ import (
 
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/store"
+	"todone-web-api/internal/version"
 )
 
 // captureTargets lists the lists a link can be saved to.
@@ -65,6 +66,32 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusOK
 	}
 	writeJSON(w, code, res)
+}
+
+// sayUndo takes back what a spoken sentence added (for when it was heard wrong).
+func (s *Server) sayUndo(w http.ResponseWriter, r *http.Request) {
+	n, err := s.store.UndoSay(r.Context(), auth.User(r.Context()).ID, r.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, store.ErrBadRequest) {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"removed": n})
+}
+
+// export downloads everything the person can see as JSON. A signed-in browser only: a capture token cannot read.
+func (s *Server) export(w http.ResponseWriter, r *http.Request) {
+	out, err := s.store.ExportAll(r.Context(), auth.User(r.Context()).ID, version.Version)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="todone-export.json"`)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ---- capture tokens (the signed-in browser only; a token cannot manage tokens) ----

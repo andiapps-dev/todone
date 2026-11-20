@@ -101,7 +101,7 @@ async function connectScreen(note) {
   }, 'Connect');
   show(
     header(),
-    note ? message('warn', note) : el('p', { class: 'small' }, 'In ToDone, open the account menu and choose “Save links from Chrome” to make a connection code.'),
+    note ? message('warn', note) : el('p', { class: 'small' }, 'In ToDone, open the account menu and choose “Save links & connect apps” to make a connection code.'),
     el('div', { class: 'row' }, el('label', { for: 'server' }, 'ToDone address'), server),
     el('div', { class: 'row' }, el('label', { for: 'code' }, 'Connection code'), code),
     go,

@@ -76,6 +76,7 @@ func linkScenarios() {
 
 	// Reopening the app puts me back in the list I was in (the remembered place).
 	must(chromedp.Run(sam, chromedp.Navigate(base+"/"), chromedp.WaitVisible(`li.task`, chromedp.ByQuery)), "reload")
+	waitJS(sam, `document.querySelectorAll("li.task").length >= 2`, 4*time.Second) // let the list finish loading first
 	check(len(taskTitles(sam)) == 2, "reloading did not save it a second time (%v)", taskTitles(sam))
 	click(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('A great video'))`)
 	check(waitJS(sam, `document.querySelector('.sheet .link-open .link-host')?.textContent === 'example.com' && document.querySelector('.sheet textarea.notes')?.value === 'Worth watching for the intro.'`, 3*time.Second), "the task shows its link and the summary in the notes")

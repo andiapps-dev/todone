@@ -124,6 +124,8 @@ func (s *Server) Handler() http.Handler {
 	capture("GET /api/capture/targets", s.captureTargets)
 	capture("POST /api/capture", s.capture)
 	capture("POST /api/capture/say", s.say)
+	capture("POST /api/capture/say/{id}/undo", s.sayUndo)
+	api("GET /api/export", s.export)
 	api("GET /api/tokens", s.tokensList)
 	api("POST /api/tokens", s.tokensCreate)
 	api("DELETE /api/tokens/{id}", s.tokensDelete)

@@ -54,7 +54,7 @@ export class SayQueue {
 }
 
 export type SayOutcome =
-  | { kind: 'done'; result: SayResult }
+  | { kind: 'done'; result: SayResult; id: string } // id: the sentence's, for taking it back
   | { kind: 'queued'; message: string } // kept on this device, will be sent when possible
   | { kind: 'refused'; message: string }; // the server said no, for good
 
@@ -116,7 +116,7 @@ export async function say(api: Sender, queue: SayQueue, text: string, list: stri
   };
   if (flushed.stuck) return keep(flushed.stuck);
   try {
-    return { kind: 'done', result: await api.say({ text: clean, id, defaultList: list, tz: zone() }) };
+    return { kind: 'done', id, result: await api.say({ text: clean, id, defaultList: list, tz: zone() }) };
   } catch (e) {
     if (e instanceof HttpError) return { kind: 'refused', message: `ToDone refused that: ${e.message}` };
     return keep(e instanceof AuthError ? 'auth' : 'offline');
@@ -132,6 +132,60 @@ export function speechRecognizer(win: unknown = typeof window === 'undefined' ? 
   return ctor ?? null;
 }
 
+let shared: SpeechRecognitionLike | null = null;
+
+/**
+ * One recognizer for the whole page, made on first use. Safari gets stuck ("listening" with nothing coming
+ * through) when a new one is made after an earlier one was closed, so it is reused; every listen sets its own
+ * handlers. [dropRecognizer] throws it away after it stops responding, so the next listen starts fresh.
+ */
+export function sharedRecognizer(Ctor: new () => SpeechRecognitionLike): SpeechRecognitionLike {
+  return (shared ??= new Ctor());
+}
+export function dropRecognizer(): void {
+  shared = null;
+}
+
+/** Safari, and every browser on an iPhone or iPad (they all use Safari's engine and its speech recognizer). */
+export function isSafariEngine(ua: string = typeof navigator === 'undefined' ? '' : navigator.userAgent): boolean {
+  if (/iPhone|iPad|iPod/.test(ua)) return true;
+  return /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Android|Edg|OPR/.test(ua);
+}
+
+const RESUME_KEY = 'todone.voice.resume';
+let recognizedOnce = false;
+/** Safari's recognizer goes silent after its first successful use in a page; a reload revives it. */
+export const markRecognized = (): void => {
+  recognizedOnce = true;
+};
+export const recognizedBefore = (): boolean => recognizedOnce;
+
+/** Remember to reopen the voice panel (for this list) after the page reloads. */
+export function resumeVoiceAfterReload(list: string): void {
+  try {
+    sessionStorage.setItem(RESUME_KEY, list);
+  } catch {
+    /* private mode: the person just taps the microphone again */
+  }
+}
+
+/** The list to reopen the voice panel for, once, if a reload was made to revive the microphone. */
+export function takeVoiceResume(): string | null {
+  try {
+    const v = sessionStorage.getItem(RESUME_KEY);
+    sessionStorage.removeItem(RESUME_KEY);
+    return v;
+  } catch {
+    return null;
+  }
+}
+
+/** After the microphone has started but said nothing at all (no speech, no result, no end) for this long, give up. */
+export const NO_SPEECH_EVER_MS = 20000;
+
+/** How long to wait for the microphone to show any sign of life before giving up on this attempt. */
+export const NO_SIGN_OF_LIFE_MS = 8000;
+
 /** The small part of the browser's SpeechRecognition that is used. */
 export interface SpeechRecognitionLike {
   lang: string;
@@ -141,6 +195,8 @@ export interface SpeechRecognitionLike {
   onresult: ((e: SpeechResultEventLike) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
+  onaudiostart?: (() => void) | null;
+  onspeechstart?: (() => void) | null;
   start(): void;
   stop(): void;
   abort(): void;

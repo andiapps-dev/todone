@@ -23,6 +23,6 @@
         </li>
       {/each}
     </ul>
-    <p class="dim small">Shows the latest change to each part of a task, so a task ticked and then unticked appears once.</p>
+    <p class="dim small">Shows the latest change to each part of a task, so a task checked and then unchecked appears once.</p>
   {/if}
 </div>

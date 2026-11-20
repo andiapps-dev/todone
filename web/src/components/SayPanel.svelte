@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { app } from '../app.svelte';
-  import { describeSpeechError, explainNotAllowed, heard, micPermission, say, SayQueue, speechRecognizer, type SayOutcome, type SpeechRecognitionLike } from '../lib/say';
+  import { describeSpeechError, dropRecognizer, isSafariEngine, markRecognized, NO_SIGN_OF_LIFE_MS, NO_SPEECH_EVER_MS, recognizedBefore, resumeVoiceAfterReload, sharedRecognizer, explainNotAllowed, heard, micPermission, say, SayQueue, speechRecognizer, type SayOutcome, type SpeechRecognitionLike } from '../lib/say';
+  import { hideVoiceCover, showVoiceCover } from '../lib/voicecover';
   import Sheet from './Sheet.svelte';
 
   /** listenNow: opened by tapping the microphone button, so start listening at once (the tap is the permission to). */
@@ -14,7 +15,52 @@
   let text = $state('');
   let error = $state('');
   let outcome = $state<SayOutcome | null>(null);
+  let undoing = $state(false);
+  let undone = $state('');
   let rec: SpeechRecognitionLike | null = null;
+  const safari = isSafariEngine();
+  let canReset = $state(false);
+  function reloadForMicrophone(): void {
+    resumeVoiceAfterReload(defaultList);
+    showVoiceCover();
+    location.reload();
+  }
+  let input: HTMLInputElement | undefined = $state();
+  // What the browser reported, with times, shown when something goes wrong so it can be told what it did.
+  let trace = $state<string[]>([]);
+  let t0 = 0;
+  const note = (what: string) => (trace = [...trace, `${((Date.now() - t0) / 1000).toFixed(1)}s ${what}`].slice(-12));
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  const stillMine = (r: SpeechRecognitionLike) => rec === r;
+
+  /** Stops an attempt that is not answering: forgets this recognizer so the next try gets a fresh one. */
+  function giveUp(r: SpeechRecognitionLike): void {
+    if (!stillMine(r)) return;
+    rec = null;
+    listening = false;
+    detach(r);
+    dropRecognizer();
+    note('gave up');
+    error = safari
+      ? 'The microphone did not respond. Reload to reset it, or tap the box below and use the microphone on your keyboard.'
+      : 'The microphone did not respond. Tap it to try again, or type instead.';
+    if (safari) {
+      canReset = true;
+      input?.focus();
+    }
+  }
+
+  /** Lets go of a recognizer without its late events touching this panel. */
+  function detach(r: SpeechRecognitionLike): void {
+    clearTimeout(watchdog);
+    r.onresult = r.onerror = r.onend = null;
+    r.onaudiostart = r.onspeechstart = null;
+    try {
+      r.stop();
+    } catch {
+      /* already stopped */
+    }
+  }
 
   const queue = () => new SayQueue(localStorage, `todone.say.${app.user?.id ?? ''}`);
   const waiting = $derived.by(() => {
@@ -29,6 +75,7 @@
   async function send(sentence: string): Promise<void> {
     sending = true;
     error = '';
+    undone = '';
     try {
       outcome = await say(app.api, queue(), sentence, defaultList);
       if (outcome.kind === 'done') {
@@ -40,22 +87,63 @@
     }
   }
 
+  /** Heard it wrong: take back everything that sentence added. */
+  async function undo(id: string): Promise<void> {
+    undoing = true;
+    try {
+      const { removed } = await app.api.undoSay(id);
+      undone = `Taken back: ${removed} ${removed === 1 ? 'task' : 'tasks'} removed.`;
+      void app.engine?.sync();
+    } catch {
+      error = 'Could not undo that right now. You can delete the tasks from the list.';
+    } finally {
+      undoing = false;
+    }
+  }
+
+  function openWhereItWent(listId: string): void {
+    onclose();
+    location.hash = `#/l/${listId}`;
+  }
+
   function listen(automatic = false): void {
     if (!Recognizer || listening) return;
+    // Safari's recognizer only works once per page load (it reports audio and then nothing): reload, and the
+    // panel reopens by itself for the same list.
+    if (safari && recognizedBefore()) return reloadForMicrophone();
     error = '';
+    canReset = false;
     outcome = null;
+    undone = '';
     text = '';
     let last = { text: '', final: false };
-    const r = new Recognizer();
+    const r = sharedRecognizer(Recognizer);
     r.lang = navigator.language || 'en-US';
     r.interimResults = true; // show the words as they come
     r.continuous = false;
     r.maxAlternatives = 1;
+    t0 = Date.now();
+    trace = [];
+    // Two stages: some sign the microphone started, then some speech or a result or the end.
+    const alive = () => clearTimeout(watchdog);
+    r.onaudiostart = () => {
+      note('audio started');
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => giveUp(r), NO_SPEECH_EVER_MS);
+    };
+    r.onspeechstart = () => {
+      note('speech heard');
+      alive();
+    };
     r.onresult = (e) => {
+      note('result');
+      alive();
       last = heard(e);
       text = last.text;
     };
     r.onerror = (e) => {
+      note(`error ${e.error}`);
+      alive();
       if (e.error === 'not-allowed') {
         // Say why, from the microphone's real permission state, not a guess.
         void micPermission().then((state) => (error = explainNotAllowed(state, automatic)));
@@ -65,17 +153,27 @@
       }
     };
     r.onend = () => {
+      note('ended');
+      alive();
+      if (!stillMine(r)) return;
       listening = false;
       rec = null;
       if (error) return;
-      if (last.text) void send(last.text);
+      if (last.text) {
+        markRecognized();
+        void send(last.text);
+      }
       else error = describeSpeechError('no-speech');
     };
     rec = r;
     listening = true;
+    note('start');
+    watchdog = setTimeout(() => giveUp(r), NO_SIGN_OF_LIFE_MS);
     try {
       r.start();
     } catch {
+      clearTimeout(watchdog);
+      dropRecognizer();
       listening = false;
       rec = null;
       error = 'Could not start listening. Try again, or type instead.';
@@ -88,6 +186,7 @@
   }
 
   onMount(() => {
+    hideVoiceCover(); // a page reloaded for Safari's microphone held a cover until now
     if (autoStart) listen(true);
     else if (listenNow) listen(false);
   });
@@ -97,7 +196,11 @@
     if (text.trim() && !sending) void send(text);
   }
 
-  onDestroy(() => rec?.abort());
+  onDestroy(() => {
+    // Closing the panel stops listening cleanly (not abort(), which leaves Safari's microphone stuck).
+    if (rec) detach(rec);
+    rec = null;
+  });
 </script>
 
 <Sheet title="Add by voice" {onclose}>
@@ -112,15 +215,29 @@
     {/if}
 
     <form class="say-form" onsubmit={submit}>
-      <input aria-label="What to add" placeholder="add milk, eggs and bread to groceries" bind:value={text} maxlength="2000" autocomplete="off" enterkeyhint="send" />
+      <input bind:this={input} aria-label="What to add" placeholder="add milk, eggs and bread to groceries" bind:value={text} maxlength="2000" autocomplete="off" enterkeyhint="send" />
       <button class="btn small primary" type="submit" disabled={sending || !text.trim()}>Add</button>
     </form>
 
-    {#if error && error !== '…'}<p class="share-error" role="alert">{error}</p>{/if}
+    {#if safari && Recognizer && !error}
+      <p class="dim small">On iPhone and Safari, if the microphone stops responding, tap the box below and use the microphone on your keyboard.</p>
+    {/if}
+    {#if error && error !== '…'}
+      <p class="share-error" role="alert">{error}</p>
+      {#if canReset}<button class="btn small" type="button" onclick={reloadForMicrophone}>Reload to reset the microphone</button>{/if}
+      {#if trace.length}<details class="dim small"><summary>What the browser reported</summary>{trace.join(' · ')}</details>{/if}
+    {/if}
     {#if outcome}
       <p class="say-result" class:review={outcome.kind === 'done' && outcome.result.review} class:queued={outcome.kind === 'queued'} class:refused={outcome.kind === 'refused'} role="status">
-        {outcome.kind === 'done' ? outcome.result.message : outcome.message}
+        {undone || (outcome.kind === 'done' ? outcome.result.message : outcome.message)}
       </p>
+      {#if outcome.kind === 'done' && !outcome.result.duplicate && !undone}
+        {@const done = outcome}
+        <div class="row-actions say-actions">
+          <button class="btn small" type="button" onclick={() => openWhereItWent(done.result.listId)}>Open</button>
+          <button class="btn small" type="button" disabled={undoing} onclick={() => undo(done.id)}>Undo</button>
+        </div>
+      {/if}
     {/if}
     {#if waiting > 0}<p class="dim small">{waiting} waiting to send</p>{/if}
 

@@ -52,7 +52,14 @@
   {#if task.url}
     <a class="open-link" href={task.url} target="_blank" rel="noopener noreferrer" aria-label={`Open the link for “${task.title}”`} title={task.url}>↗</a>
   {/if}
-  {#if task.important}
-    <button class="star-btn on small" disabled={!canEdit} aria-label="Important. Tap to remove" title="Important" onclick={() => app.run(() => app.engine!.setImportant(task.id, false))}>★</button>
+  {#if task.important || (canEdit && !task.completed)}
+    <button
+      class="star-btn small"
+      class:on={task.important}
+      disabled={!canEdit}
+      aria-pressed={task.important}
+      aria-label={task.important ? `Important: “${task.title}”. Tap to remove` : `Mark “${task.title}” as important`}
+      title={task.important ? 'Important' : 'Mark as important'}
+      onclick={() => app.run(() => app.engine!.setImportant(task.id, !task.important))}>{task.important ? '★' : '☆'}</button>
   {/if}
 </li>

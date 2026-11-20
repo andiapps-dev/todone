@@ -94,4 +94,18 @@ class TodoneClientTest {
         assertEquals(Outcome.AUTH, TodoneClient.say(Config("", "", "Inbox"), "something", "Inbox").outcome)
         assertEquals(Outcome.AUTH, TodoneClient.say(Config("http://x", "", "Inbox"), "something", "Inbox").outcome)
     }
+
+    @Test fun undoAsksTheServerToTakeTheSentenceBack() {
+        val url = serve(200, """{"removed":3}""")
+        val r = TodoneClient.undo(Config(url, "tdn_secret", "Inbox"), "abc-1")
+        assertTrue(r.message, r.ok)
+        assertEquals("Taken back: 3 tasks removed.", r.message)
+        assertEquals("/api/capture/say/abc-1/undo POST", seenPath)
+        assertEquals("Bearer tdn_secret", seenAuth)
+    }
+
+    @Test fun undoWithNothingLeftIsRefusedNotRetried() {
+        val url = serve(404, """{"error":"not found"}""")
+        assertEquals(Outcome.REJECTED, TodoneClient.undo(Config(url, "tdn_x", "Inbox"), "abc-1").outcome)
+    }
 }

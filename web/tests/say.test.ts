@@ -33,6 +33,51 @@ function server(...answers: (Error | 'ok')[]) {
 
 const queue = () => new SayQueue(new MemoryStore(), 'k');
 
+describe('reviving the microphone by reloading', () => {
+  it('remembers the list across a reload, once', async () => {
+    const { resumeVoiceAfterReload, takeVoiceResume } = await import('../src/lib/say');
+    const store = new Map<string, string>();
+    (globalThis as unknown as { sessionStorage: unknown }).sessionStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    expect(takeVoiceResume()).toBeNull();
+    resumeVoiceAfterReload('Groceries');
+    expect(takeVoiceResume()).toBe('Groceries');
+    expect(takeVoiceResume()).toBeNull(); // used up: a later reload does not reopen it
+  });
+});
+
+describe('telling Safari from Chrome', () => {
+  it('treats Safari and every iPhone browser as Safari, and Chrome as not', async () => {
+    const { isSafariEngine } = await import('../src/lib/say');
+    expect(isSafariEngine('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15')).toBe(true);
+    expect(isSafariEngine('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0 Mobile/15E148 Safari/604.1')).toBe(true);
+    expect(isSafariEngine('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36')).toBe(false);
+    expect(isSafariEngine('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36')).toBe(false);
+  });
+});
+
+describe('the shared recognizer', () => {
+  it('is made once and reused until it is dropped', async () => {
+    const { sharedRecognizer, dropRecognizer } = await import('../src/lib/say');
+    let made = 0;
+    class R {
+      constructor() { made++; }
+    }
+    const Ctor = R as unknown as new () => import('../src/lib/say').SpeechRecognitionLike;
+    dropRecognizer();
+    const a = sharedRecognizer(Ctor);
+    expect(sharedRecognizer(Ctor)).toBe(a);
+    expect(made).toBe(1);
+    dropRecognizer();
+    expect(sharedRecognizer(Ctor)).not.toBe(a);
+    expect(made).toBe(2);
+    dropRecognizer();
+  });
+});
+
 describe('saying a sentence', () => {
   it('sends it as said, with a zone and an id, and shows the server answer', async () => {
     const s = server();

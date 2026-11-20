@@ -98,6 +98,29 @@ object TodoneClient {
         }
     }
 
+    /** Takes back what a sentence added (it was heard wrong). `id` is the sentence's id. Blocking. */
+    fun undo(cfg: Config, id: String): AddResult {
+        val base = normalizeServer(cfg.server) ?: return AddResult(Outcome.REJECTED, "That address does not look right.")
+        return try {
+            val conn = URL("$base/api/capture/say/$id/undo").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.setRequestProperty("Authorization", "Bearer " + cfg.token.trim())
+            val code = conn.responseCode
+            val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            val removed = try { JSONObject(response).optInt("removed") } catch (e: Exception) { 0 }
+            when {
+                code in 200..299 -> AddResult(Outcome.ADDED, "Taken back: $removed ${if (removed == 1) "task" else "tasks"} removed.")
+                code == 404 -> AddResult(Outcome.REJECTED, "There is nothing left to take back.")
+                code == 401 -> AddResult(Outcome.AUTH, "The connection code no longer works.")
+                else -> AddResult(Outcome.RETRY, "Couldn't undo that right now ($code).")
+            }
+        } catch (e: IOException) {
+            AddResult(Outcome.RETRY, "Can't reach the server to undo that.")
+        }
+    }
+
     /** Asks the server whether the address and connection code work (lists what the code may add to). Blocking. */
     fun check(cfg: Config): AddResult {
         val base = normalizeServer(cfg.server) ?: return AddResult(Outcome.REJECTED, "That address does not look right. Use something like https://todone.example.org")

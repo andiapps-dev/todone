@@ -192,6 +192,20 @@ The response has a ready-to-show `message` (`"Added 3 items to Groceries › Sho
 look), `listId/listName`, `parentId/parentTitle`, `tasks`, `review`/`reviewTaskId`, `duplicate`. `id` makes a retry
 safe: every task id (and the review task and its reminder) is derived from it, so a resend adds nothing.
 
+### Taking a sentence back: `POST /api/capture/say/{id}/undo`
+
+For when it was heard wrong. `{id}` is the `id` the sentence was sent with (the apps always send one). Deletes
+the tasks that sentence added (its items, and its review task if it made one), like any deletion, and only for
+someone who may edit the list; the list itself stays. Works with a session or a connection code.
+`200 {"removed": 3}`; `404` if nothing from that sentence is left; `400` for a bad id.
+
+### Exporting your data: `GET /api/export`
+
+Everything the person can see, as plain JSON (`todone-export.json`, sent as a download): their user, and each
+list they own or belong to with its `role`, its fields (name, color, icon…), its tasks (subtasks refer to their
+parent by `parent_id`) and the person's own reminders. No sync internals, no deleted things, and never other
+people's reminders. A signed-in session only: a connection code gets `401`.
+
 ## Not built yet
 
 Rate limiting (relies on the proxy), and Postgres LISTEN/NOTIFY for events and

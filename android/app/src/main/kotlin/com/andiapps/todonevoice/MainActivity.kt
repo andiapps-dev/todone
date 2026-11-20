@@ -22,10 +22,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private var last = ""
+    private var lastId = "" // the sentence just added (for Undo); empty when there is nothing to take back
+    private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(Ui.screen(this) { content = this })
+        // To warn when something could not be sent for a long time. Android asks once; "no" is respected.
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     override fun onResume() {
@@ -71,6 +77,7 @@ class MainActivity : ComponentActivity() {
                 }
             })
             if (last.isNotBlank()) addView(Ui.body(this@MainActivity, last).apply { setPadding(0, dp(this@MainActivity, 12), 0, 0) })
+            if (lastId.isNotBlank()) addView(Ui.pill(this@MainActivity, "Undo", filled = false, heightDp = 40).apply { setOnClickListener { undo(lastId) } })
         })
 
         // Open the web app
@@ -121,10 +128,23 @@ class MainActivity : ComponentActivity() {
 
     private fun add(words: String) {
         last = "Adding “$words”…"
+        lastId = ""
         render()
         val cfg = Prefs.load(this)
         thread {
             val r = VoiceAdder.forContext(applicationContext).add(words, cfg.list)
+            runOnUiThread { last = r.message; lastId = if (r.added > 0) r.id else ""; render() }
+        }
+    }
+
+    /** Heard it wrong: take back what that sentence added. */
+    private fun undo(id: String) {
+        val cfg = Prefs.load(this)
+        lastId = ""
+        last = "Taking that back…"
+        render()
+        thread {
+            val r = TodoneClient.undo(cfg, id)
             runOnUiThread { last = r.message; render() }
         }
     }

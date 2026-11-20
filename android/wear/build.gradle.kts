@@ -11,8 +11,8 @@ android {
         applicationId = "com.andiapps.todonevoice"
         minSdk = 30
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
     }
 
     buildTypes {
@@ -34,6 +34,8 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.1")
+    // Play Services drags in Fragment 1.1.0, which release lint rejects for the Activity Result API (needs 1.3.0+).
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     // Sends items that were saved while offline, in the background, once there is a connection.
     implementation("androidx.work:work-runtime:2.9.1")
