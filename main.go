@@ -19,6 +19,7 @@ import (
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
+	"todone-web-api/internal/version"
 )
 
 //go:embed static
@@ -134,7 +135,7 @@ func main() {
 		defer cancel()
 		_ = hs.Shutdown(sc)
 	}()
-	slog.Info("listening", "addr", hs.Addr, "base", baseURL)
+	slog.Info("listening", "addr", hs.Addr, "base", baseURL, "version", version.Version)
 	if err := hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("server", "err", err)
 		os.Exit(1)

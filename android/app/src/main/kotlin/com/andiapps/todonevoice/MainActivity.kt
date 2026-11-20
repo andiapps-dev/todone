@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.title(this@MainActivity, "ToDone", 28f))
-                addView(Ui.muted(this@MainActivity, "Add tasks by voice"))
+                addView(Ui.muted(this@MainActivity, "Add tasks by voice · v${versionName()}"))
             })
             addView(Ui.spacer(this@MainActivity))
             addView(
@@ -106,6 +106,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun entryView(e: HistoryEntry) = entryRow(this, e)
+
+    private fun versionName(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
 
     private fun openAdmin() = startActivity(Intent(this, AdminActivity::class.java))
 

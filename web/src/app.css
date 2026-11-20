@@ -109,6 +109,7 @@ input, select, textarea { font: inherit; color: inherit; font-size: 16px; /* 16p
 .menu button.danger, .menu .danger { color: var(--bad); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
 .menu-head { display: grid; padding: 8px 12px 10px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.menu-version { padding: 8px 12px 4px; margin-top: 4px; border-top: 1px solid var(--line); text-align: center; }
 .menu-label { padding: 8px 12px 2px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); }
 .tick { width: 1.1em; color: var(--accent); font-weight: 800; }
 

@@ -46,9 +46,12 @@ class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
             setPadding(24, 24, 24, 24)
             addView(status)
             addView(again)
+            addView(TextView(this@WearMainActivity).apply { textSize = 10f; gravity = Gravity.CENTER; alpha = 0.6f; text = "ToDone v" + version() })
         })
         if (savedInstanceState == null) listen()
     }
+
+    private fun version(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
 
     override fun onResume() {
         super.onResume()

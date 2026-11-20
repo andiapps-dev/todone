@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"todone-web-api/internal/version"
 )
 
 func appFS() fstest.MapFS {
@@ -164,4 +165,19 @@ func keys(m map[string]string) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// The server's release number is told to signed-in people only (the web app's menu shows it).
+func TestVersionIsForSignedInPeopleOnly(t *testing.T) {
+	e := newEnv(t)
+	if r := e.raw("", "GET", "/api/version", nil); r.code != 401 {
+		t.Errorf("/api/version without a session: %d, want 401", r.code)
+	}
+	var v struct {
+		Version string `json:"version"`
+	}
+	e.signIn("kim").do("GET", "/api/version", nil).json(t, &v)
+	if v.Version != version.Version {
+		t.Errorf("/api/version says %q, want %q", v.Version, version.Version)
+	}
 }

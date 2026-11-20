@@ -44,8 +44,12 @@ function serviceWorker(): Plugin {
 
 // The built app is embedded into the Go server (static/app) and served at the
 // site root. In the dev container web.sh mounts that folder at /out.
+// The release number (package.json, kept equal to the server's by a Go test) is shown in the account menu.
+const appVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string;
+
 export default defineConfig({
   base: '/',
+  define: { __APP_VERSION__: JSON.stringify(appVersion) },
   plugins: [svelte(), serviceWorker()],
   build: {
     outDir: process.env.OUT_DIR ?? '../static/app',

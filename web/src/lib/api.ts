@@ -172,6 +172,10 @@ export class Api {
     return (await this.call<{ results: ChangeResult[] }>('POST', '/api/sync/push', { changes })).results;
   }
   pull = (cursors: Record<string, number>) => this.call<PullResult>('POST', '/api/sync/pull', { cursors });
+  /** The server's release number (it can differ from the app's while a new version is still being fetched). */
+  async serverVersion(): Promise<string> {
+    return (await this.call<{ version: string }>('GET', '/api/version')).version;
+  }
   async members(listId: string): Promise<Member[]> {
     return (await this.call<{ members: Member[] }>('GET', `/api/lists/${listId}/members`)).members;
   }

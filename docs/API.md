@@ -32,6 +32,7 @@ they have signed in once.
 | | |
 |---|---|
 | `GET /api/me` | `{id, username, displayName}` |
+| `GET /api/version` | `{version}`: the server's release number (shown in the web app's account menu). |
 | `POST /api/sync/push` | `{changes:[Change]}` → `{results:[{type,id,ok,error?,conflicts?}]}` (same order) |
 | `POST /api/sync/pull` | `{cursors:{listId:version}}` → `{lists, entities, removed}` |
 | `GET /api/events` | Server-sent events: `hello`, `sync` (`{"type":"list"|"access","list":id,"version":n}`), `: ping` every 20 s |

@@ -11,6 +11,11 @@
     setTheme(t);
   }
 
+  const appVersion = __APP_VERSION__;
+  let serverVersion = $state('');
+  // Asked only when the menu is first built; a failure (offline) just leaves the server's number out.
+  void app.api?.serverVersion().then((v) => (serverVersion = v)).catch(() => {});
+
   const initial = $derived((app.user?.displayName || app.user?.username || '?').trim().charAt(0).toUpperCase());
 </script>
 
@@ -32,5 +37,6 @@
     {/if}
     <button role="menuitem" onclick={() => { close(); void app.engine?.sync(); }}>Sync now</button>
     <button role="menuitem" class="danger" onclick={() => { close(); void app.signOut(); }}>Sign out</button>
+    <div class="menu-version dim small">ToDone {appVersion}{serverVersion && serverVersion !== appVersion ? ` · server ${serverVersion}` : ''}</div>
   {/snippet}
 </Menu>

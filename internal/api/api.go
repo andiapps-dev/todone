@@ -21,6 +21,7 @@ import (
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/merge"
 	"todone-web-api/internal/store"
+	"todone-web-api/internal/version"
 )
 
 const (
@@ -99,6 +100,9 @@ func (s *Server) Handler() http.Handler {
 
 	api := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(h)) }
 	api("GET /api/me", s.me)
+	api("GET /api/version", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
+	})
 	api("POST /api/sync/push", s.push)
 	api("POST /api/sync/pull", s.pull)
 	api("GET /api/events", s.events)
