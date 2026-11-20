@@ -1,0 +1,133 @@
+package api
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"net/http"
+	"path"
+	"strconv"
+
+	"todone-web-api/internal/auth"
+	"todone-web-api/internal/store"
+)
+
+// captureTargets lists the lists a link can be saved to.
+func (s *Server) captureTargets(w http.ResponseWriter, r *http.Request) {
+	ts, err := s.store.CaptureTargets(r.Context(), auth.User(r.Context()).ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lists": ts})
+}
+
+// capture saves one link as a task at the top of a list (see store.Capture).
+func (s *Server) capture(w http.ResponseWriter, r *http.Request) {
+	var req store.CaptureReq
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.store.Capture(r.Context(), auth.User(r.Context()).ID, req)
+	if err != nil {
+		if errors.Is(err, store.ErrBadRequest) {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		storeErr(w, err)
+		return
+	}
+	code := http.StatusCreated
+	if res.Duplicate {
+		code = http.StatusOK
+	}
+	writeJSON(w, code, res)
+}
+
+// ---- capture tokens (the signed-in browser only; a token cannot manage tokens) ----
+
+func (s *Server) tokensList(w http.ResponseWriter, r *http.Request) {
+	ts, err := s.store.Tokens(r.Context(), auth.User(r.Context()).ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": ts})
+}
+
+func (s *Server) tokensCreate(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Label string `json:"label"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	secret, t, err := s.store.CreateToken(r.Context(), auth.User(r.Context()).ID, b.Label)
+	if err != nil {
+		if errors.Is(err, store.ErrBadRequest) {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		storeErr(w, err)
+		return
+	}
+	// The secret is shown this once; only its hash is kept.
+	writeJSON(w, http.StatusCreated, map[string]any{"token": secret, "item": t})
+}
+
+func (s *Server) tokensDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	if err := s.store.DeleteToken(r.Context(), auth.User(r.Context()).ID, id); err != nil {
+		storeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---- the browser extension, served from the app itself ----
+
+// extensionZip packs the extension folder (web/public/extension, built into the
+// app at /extension/) so it can be downloaded and installed with "Load unpacked".
+// There is no web store: the app is where the extension is installed and updated from.
+func (s *Server) extensionZip(w http.ResponseWriter, r *http.Request) {
+	sub, err := fs.Sub(s.app, "extension")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if _, err := fs.Stat(sub, "manifest.json"); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/zip")
+	h.Set("Content-Disposition", `attachment; filename="todone-extension.zip"`)
+	h.Set("Cache-Control", "no-cache")
+	zw := zip.NewWriter(w)
+	defer zw.Close()
+	// Pre-fill the popup with this server's address, so it only asks for the code.
+	if f, err := zw.Create("todone-extension/config.json"); err == nil {
+		cfg, _ := json.Marshal(map[string]string{"server": s.origin})
+		_, _ = f.Write(cfg)
+	}
+	_ = fs.WalkDir(sub, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		f, err := zw.Create(path.Join("todone-extension", p))
+		if err != nil {
+			return err
+		}
+		b, err := fs.ReadFile(sub, p)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(b)
+		return err
+	})
+}

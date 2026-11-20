@@ -70,6 +70,9 @@ func (s *Store) RevokeUser(ctx context.Context, userID string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

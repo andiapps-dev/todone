@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">ToDone Voice</string>
+    <string name="quick_add_name">Add task by voice</string>
+    <string name="app_function_app_description">Adds tasks to the user\'s ToDone family todo app.
+Operational Patterns:
+  - To add something to do, call \'addTask\' with the words the user said as the title.
+  - If the user names a list ("add milk to groceries"), pass it as listName; otherwise leave it empty and the default list is used.
+  - If the user gives a day ("by Friday", "tomorrow"), convert it to a date and pass it as dueDate.
+Constraints:
+  - The title cannot be empty.</string>
+    <string name="app_function_app_display_description">Add tasks to ToDone by voice.</string>
+</resources>

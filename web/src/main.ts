@@ -3,6 +3,7 @@ import './app.css';
 import App from './App.svelte';
 import { app } from './app.svelte';
 import { install } from './lib/install.svelte';
+import { POLL_EVERY_MS, shouldCheck, updateAction } from './lib/updates';
 import { applyTheme, getTheme } from './lib/theme';
 
 applyTheme(getTheme()); // before anything is drawn, so there is no flash of the wrong look
@@ -13,24 +14,54 @@ install.init();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('/sw.js').catch(() => {
-    /* offline support is a bonus; the app still works online */
+  const loadedAt = Date.now();
+  let lastCheck: number | null = null;
+  let registration: ServiceWorkerRegistration | undefined;
+
+  // The browser only looks for a new version when a page is opened fresh (or about
+  // once a day). A phone app that is resumed instead can stay old for days, so ask
+  // ourselves: when the app comes to the front, when the network returns, and now
+  // and then while it stays open.
+  const check = (force = false): void => {
+    if (!registration || (!force && !shouldCheck(Date.now(), lastCheck))) return;
+    lastCheck = Date.now();
+    registration.update().catch(() => {
+      /* offline: try again next time */
+    });
+  };
+
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then((r) => {
+      registration = r;
+      check(true);
+    })
+    .catch(() => {
+      /* offline support is a bonus; the app still works online */
+    });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) check();
   });
+  window.addEventListener('online', () => check());
+  setInterval(() => {
+    if (!document.hidden) check();
+  }, POLL_EVERY_MS);
+
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     // The very first install also "changes" the controller; only announce real updates.
     if (!hadController) return;
-    // The page in memory is still the old version. Edits are saved on the
-    // device before anything else, so reloading never loses work: do it as
-    // soon as the person looks away (the app is hidden or switched), and
-    // offer it right now in case they keep looking.
-    if (document.hidden) {
+    const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+    const action = updateAction({ hidden: document.hidden, sinceLoadMs: Date.now() - loadedAt, pending: app.engine?.status.pending ?? 0, typing });
+    if (action === 'reload') {
       location.reload();
       return;
     }
-    const onHide = () => {
+    // The page in memory is still the old version. Edits are saved on the device
+    // before anything else, so reloading never loses work: keep a banner up until
+    // they reload, and reload by ourselves as soon as they look away.
+    app.updateReady = true;
+    document.addEventListener('visibilitychange', () => {
       if (document.hidden) location.reload();
-    };
-    document.addEventListener('visibilitychange', onHide);
-    app.say('ToDone was updated.', () => location.reload(), 'Reload');
+    });
   });
 }

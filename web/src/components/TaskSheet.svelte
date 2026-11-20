@@ -8,6 +8,7 @@
   import { describeDay, describeWhen, duePresets, localInputToIso, REPEAT_LABELS, reminderPresets } from '../lib/when';
   import BulkAdd from './BulkAdd.svelte';
   import Sheet from './Sheet.svelte';
+  import { hostOf } from '../lib/share';
 
   let { task, subs, canEdit, hideDoneSubs = false, onclose }: { task: Task; subs: Task[]; canEdit: boolean; hideDoneSubs?: boolean; onclose: () => void } = $props();
 
@@ -100,13 +101,14 @@
   }
 
   function remove(): void {
-    const listId = task.listId;
+    // Take the id now: once the task is deleted this sheet's `task` goes away with
+    // it, and Undo (pressed later) must not read it again.
+    const id = task.id;
     app.run(() => {
-      e().deleteTask(task.id);
+      e().deleteTask(id);
       onclose();
-      app.say('Task deleted', () => app.run(() => e().restoreTask(task.id)));
+      app.say('Task deleted', () => app.run(() => e().restoreTask(id)));
     });
-    void listId;
   }
 
   function addSub(ev: SubmitEvent): void {
@@ -164,6 +166,15 @@
       title={task.important ? 'Important' : 'Mark as important'}
       onclick={() => app.run(() => e().setImportant(task.id, !task.important))}>{task.important ? '★' : '☆'}</button>
   </div>
+
+  {#if task.url}
+    <div class="link-row">
+      <a class="link-open" href={task.url} target="_blank" rel="noopener noreferrer" title={task.url}>
+        <span aria-hidden="true">🔗</span><span class="link-host">{hostOf(task.url)}</span><span class="link-full dim small">{task.url}</span>
+      </a>
+      {#if canEdit}<button type="button" class="icon-btn small" aria-label="Remove the link" onclick={() => app.run(() => e().setUrl(task.id, null))}>✕</button>{/if}
+    </div>
+  {/if}
 
   <section class="when-section" aria-label="Due date and reminders">
     <button type="button" class="when-head" aria-expanded={whenOpen} aria-controls="when-body" onclick={() => (whenOpen = !whenOpen)}>
@@ -314,9 +325,18 @@
     </p>
   {/if}
 
-  {#if canEdit && !isSub && targets.length > 0}
-    <button type="button" class="link-btn move-btn" aria-expanded={moving} onclick={() => (moving = !moving)}>Move to another list…</button>
-    {#if moving}
+  {#if canEdit}
+    <div class="sheet-foot">
+      {#if !isSub && targets.length > 0}
+        <button type="button" class="link-btn move-btn" aria-expanded={moving} onclick={() => (moving = !moving)}>Move to another list…</button>
+      {:else}
+        <span></span>
+      {/if}
+      <button type="button" class="trash-btn" aria-label={isSub ? 'Delete subtask' : 'Delete task'} title={isSub ? 'Delete subtask' : 'Delete task'} onclick={remove}>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+      </button>
+    </div>
+    {#if moving && !isSub && targets.length > 0}
       <div class="move-list" role="group" aria-label="Move to">
         {#each targets as t (t.id)}
           <button type="button" class="move-target" onclick={() => moveTo(t.id, t.name)}>
@@ -326,10 +346,6 @@
         <p class="dim small">It moves with its subtasks and your own reminders. Other people's reminders on it, and its activity history, stay behind.</p>
       </div>
     {/if}
-  {/if}
-
-  {#if canEdit}
-    <button class="delete-btn" onclick={remove}>{isSub ? 'Delete subtask' : 'Delete task'}</button>
   {/if}
 
   {#if bulkText !== null}

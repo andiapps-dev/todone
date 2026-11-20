@@ -25,6 +25,26 @@ const str =
     return n < min || n > max ? `length must be ${min}-${max}` : null;
   };
 
+const enc = new TextEncoder();
+
+/** A saved link: an http(s) address with a host, no spaces or control characters, no login in it. Mirrors Go's CheckURL. */
+const httpUrl = (v: unknown): string | null => {
+  if (typeof v !== 'string') return 'must be a string';
+  const bytes = enc.encode(v).length;
+  if (bytes < 1 || bytes > 2048) return 'must be 1-2048 characters';
+  if (/[\u0000-\u0020\u007f]/.test(v)) return 'must not contain spaces or control characters';
+  // The browser's parser forgives "https:///x" (and backslashes) and invents a host; Go does not.
+  if (!/^https?:\/\/[^/?#\\]/i.test(v)) return 'must be an http or https address';
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return 'must be an http or https address';
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.hostname === '' || u.username !== '' || u.password !== '') return 'must be an http or https address';
+  return null;
+};
+
 /** Colours a list can be given (empty = none), and ways finished tasks can be shown. */
 export const LIST_COLORS = ['', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'] as const;
 export const REPEATS = ['', 'daily', 'weekly', 'monthly'] as const;
@@ -106,6 +126,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     description: { validate: str(0, 10000) },
     completed: { validate: boolean },
     important: { validate: boolean }, // starred; shared by everyone on the list
+    url: { validate: nullable(httpUrl) }, // a saved link (Review/Watch later); null = none
     due_date: { validate: nullable(date) },
     position: { required: true, validate: position },
     deleted: { validate: boolean },

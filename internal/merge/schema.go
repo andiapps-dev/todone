@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	googleuuid "github.com/google/uuid"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -57,7 +58,8 @@ var Schemas = map[string]map[string]FieldSpec{
 		"title":       {Required: true, Validate: str(1, 500)},
 		"description": {Validate: str(0, 10000)},
 		"completed":   {Validate: boolean},
-		"important":   {Validate: boolean}, // starred; shared by everyone on the list
+		"important":   {Validate: boolean},           // starred; shared by everyone on the list
+		"url":         {Validate: nullable(httpURL)}, // a saved link (Review/Watch later); null = none
 		"due_date":    {Validate: nullable(date)},
 		"position":    {Required: true, Validate: position},
 		"deleted":     {Validate: boolean},
@@ -178,6 +180,36 @@ func clockTime(v json.RawMessage) error {
 		return errors.New("must look like 09:00")
 	}
 	return nil
+}
+
+// MaxURLLength bounds a saved link.
+const MaxURLLength = 2048
+
+// CheckURL reports whether s is an http(s) address that is safe to keep and to
+// show as a link: absolute, with a host, no control characters, and above all
+// not javascript:, data: or file:, which would run or read things when tapped.
+func CheckURL(s string) error {
+	if s == "" || len(s) > MaxURLLength {
+		return fmt.Errorf("must be 1-%d characters", MaxURLLength)
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == ' ' {
+			return errors.New("must not contain spaces or control characters")
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return errors.New("must be an http or https address")
+	}
+	return nil
+}
+
+func httpURL(v json.RawMessage) error {
+	s, err := asString(v)
+	if err != nil {
+		return err
+	}
+	return CheckURL(s)
 }
 
 func boolean(v json.RawMessage) error {

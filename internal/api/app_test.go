@@ -1,6 +1,10 @@
 package api
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -100,4 +104,64 @@ func TestWithoutABuiltAppRootStillRedirects(t *testing.T) {
 	if r := e.raw("", "GET", "/", nil); r.code != 302 || r.h.Get("Location") != "/signin" {
 		t.Fatalf("/ -> %d %q", r.code, r.h.Get("Location"))
 	}
+}
+
+func TestTheShareSheetOpensTheApp(t *testing.T) {
+	// Android opens the installed app at /share?title=..&url=.. ; that must be the
+	// app shell, not a 404, and sharing must not change what other paths do.
+	e := appEnv(t)
+	r := e.raw("", "GET", "/share?title=x&url=https%3A%2F%2Fexample.com", nil)
+	if r.code != 200 || !strings.Contains(string(r.body), "the app") {
+		t.Fatalf("/share: %d %q", r.code, r.body)
+	}
+	if r := e.raw("", "GET", "/nope", nil); r.code != 404 {
+		t.Fatalf("an unknown path should still be 404, got %d", r.code)
+	}
+}
+
+func TestTheExtensionIsDownloadableFromTheApp(t *testing.T) {
+	e := newEnv(t)
+	app := appFS()
+	app["extension/manifest.json"] = &fstest.MapFile{Data: []byte(`{"version":"1.2.3"}`)}
+	app["extension/popup.js"] = &fstest.MapFile{Data: []byte("// popup")}
+	app["extension/icons/icon-16.png"] = &fstest.MapFile{Data: []byte("png")}
+	e.srv.SetApp(app)
+	e.ts.Config.Handler = e.srv.Handler()
+
+	// The files are plain static files too (the popup checks manifest.json for updates).
+	if r := e.raw("", "GET", "/extension/manifest.json", nil); r.code != 200 || !strings.Contains(string(r.body), "1.2.3") {
+		t.Fatalf("manifest: %d %s", r.code, r.body)
+	}
+	r := e.raw("", "GET", "/extension.zip", nil)
+	if r.code != 200 || r.h.Get("Content-Type") != "application/zip" || !strings.Contains(r.h.Get("Content-Disposition"), "todone-extension.zip") {
+		t.Fatalf("zip: %d %q %q", r.code, r.h.Get("Content-Type"), r.h.Get("Content-Disposition"))
+	}
+	zr, err := zip.NewReader(bytes.NewReader(r.body), int64(len(r.body)))
+	if err != nil {
+		t.Fatalf("not a zip: %v", err)
+	}
+	got := map[string]string{}
+	for _, f := range zr.File {
+		rc, _ := f.Open()
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		got[f.Name] = string(b)
+	}
+	for _, want := range []string{"todone-extension/manifest.json", "todone-extension/popup.js", "todone-extension/icons/icon-16.png"} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("zip lacks %s (has %v)", want, keys(got))
+		}
+	}
+	var cfg struct{ Server string }
+	if err := json.Unmarshal([]byte(got["todone-extension/config.json"]), &cfg); err != nil || cfg.Server != e.base {
+		t.Fatalf("config.json = %q (want this server's address %q): %v", got["todone-extension/config.json"], e.base, err)
+	}
+}
+
+func keys(m map[string]string) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }

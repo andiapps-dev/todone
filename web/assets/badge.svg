@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Notification badge: Android only uses the shape (white on transparent). Same drawing as icon.svg, in white. -->
+  <defs>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff"/>
+      <!-- the tick, widened: cuts a clean gap where it crosses the box -->
+      <path d="M172 264 L248 340 L452 92" fill="none" stroke="#000" stroke-width="106" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect x="68" y="110" width="328" height="348" rx="90" fill="none" stroke="#ffffff" stroke-width="40" mask="url(#gap)"/>
+  <path d="M172 264 L248 340 L452 92" fill="none" stroke="#ffffff" stroke-width="78" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

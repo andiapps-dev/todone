@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+// The extension is plain JavaScript (no build step), so it is imported as is.
+import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft, tidy } from '../public/extension/lib.js';
+
+describe('the extension: connecting', () => {
+  it('turns whatever was typed into a server address', () => {
+    expect(normalizeServer('todone.example.org')).toBe('https://todone.example.org');
+    expect(normalizeServer('  https://todone.example.org/  ')).toBe('https://todone.example.org');
+    expect(normalizeServer('http://192.168.1.5:8110/x/y')).toBe('http://192.168.1.5:8110');
+    expect(normalizeServer('')).toBe('');
+    expect(normalizeServer('javascript:alert(1)')).toBe('');
+    expect(normalizeServer('ftp://example.com')).toBe('');
+  });
+
+  it('knows when a newer version is available', () => {
+    expect(isOlder('1.0.0', '1.0.1')).toBe(true);
+    expect(isOlder('1.9.0', '1.10.0')).toBe(true); // numbers, not text
+    expect(isOlder('1.0.0', '1.0.0')).toBe(false);
+    expect(isOlder('2.0.0', '1.9.9')).toBe(false);
+    expect(isOlder('1.0', '1.0.1')).toBe(true);
+  });
+});
+
+describe('the extension: what gets saved', () => {
+  it('only offers to save ordinary web pages', () => {
+    expect(isSavable('https://www.reddit.com/r/x/comments/1')).toBe(true);
+    expect(isSavable('http://192.168.1.5/page')).toBe(true);
+    for (const u of ['chrome://extensions', 'chrome-extension://abc/popup.html', 'about:blank', 'file:///home/x.html', 'https://chromewebstore.google.com/detail/x', 'not a url', '']) {
+      expect(isSavable(u), u).toBe(false);
+    }
+  });
+
+  it('prefers what you selected over the page description, and tidies it', () => {
+    const tab = { title: 'Tab title', url: 'https://example.com/a' };
+    const page = { title: 'Page title', url: 'https://example.com/canon', description: 'A long\n\n  description', selection: '' };
+    expect(pageToDraft(page, tab)).toEqual({ title: 'Page title', url: 'https://example.com/canon', summary: 'A long description' });
+    expect(pageToDraft({ ...page, selection: 'the bit I cared about' }, tab).summary).toBe('the bit I cared about');
+  });
+
+  it('falls back to the tab when the page could not be read', () => {
+    expect(pageToDraft(null, { title: 'A PDF', url: 'https://example.com/x.pdf' })).toEqual({ title: 'A PDF', url: 'https://example.com/x.pdf', summary: '' });
+  });
+
+  it('caps long text without cutting words in half badly', () => {
+    expect(tidy('x'.repeat(2000), 100).length).toBeLessThanOrEqual(100);
+    expect(tidy('  hello   world ', 50)).toBe('hello world');
+  });
+
+  it('asks for exactly one of an existing list or a new one', () => {
+    const draft = { title: 'T', url: 'https://example.com/', summary: 'S' };
+    expect(buildPayload(draft, { listId: 'abc' })).toEqual({ url: 'https://example.com/', title: 'T', summary: 'S', listId: 'abc' });
+    expect(buildPayload(draft, { newList: '  Watch later ' })).toEqual({ url: 'https://example.com/', title: 'T', summary: 'S', newList: 'Watch later' });
+    expect('listId' in buildPayload(draft, { newList: 'X', listId: 'abc' })).toBe(false);
+  });
+});

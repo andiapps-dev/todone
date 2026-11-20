@@ -208,7 +208,9 @@ li.sub.done .sub-title { color: var(--dim); text-decoration: line-through; }
 .inline-add { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--dim); }
 .inline-add input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; }
 .inline-add input:focus { outline: none; }
-.delete-btn { min-height: 48px; border: 0; background: none; color: var(--bad); font-weight: 600; border-top: 1px solid var(--line); margin-top: 6px; cursor: pointer; }
+.sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
+.trash-btn { flex: none; display: inline-grid; place-items: center; min-width: 48px; min-height: 48px; border: 0; background: none; color: var(--bad); border-radius: 12px; cursor: pointer; }
+.trash-btn:hover, .trash-btn:focus-visible { background: color-mix(in srgb, var(--bad) 12%, transparent); }
 form.rename { display: grid; gap: 12px; padding-right: 30px; }
 form.rename h2 { font-size: 1.2rem; }
 form.rename input { min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--bg); }
@@ -373,3 +375,31 @@ ol.install-steps { padding-left: 1.2em; display: grid; gap: 10px; margin: 8px 0 
 /* ---- Notes now sit at the bottom of the task sheet ---- */
 .notes-section { margin-top: 18px; display: grid; gap: 6px; }
 .notes-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); font-weight: 700; }
+
+/* ---- saving links: share target, link chips, connect screen ---- */
+.share-card { display: grid; gap: 8px; margin: 4px 0 8px; }
+.share-title { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 1.05rem; }
+.share-url { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-error { color: var(--bad); margin: 8px 4px; }
+.share-lists { margin-top: 4px; }
+.share-pick { width: 100%; text-align: left; cursor: pointer; border: 0; }
+.share-new { margin-top: 12px; }
+.open-link { flex: none; display: inline-grid; place-items: center; min-width: 40px; min-height: 44px; font-size: 1.25rem; color: var(--accent); text-decoration: none; border-radius: 10px; }
+.link-row { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; }
+.link-open { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: inherit; }
+.link-open .link-host { font-weight: 600; }
+.link-open .link-full { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connect { display: grid; gap: 8px; padding-bottom: 32px; }
+.connect-h { font-size: 0.95rem; margin: 16px 0 2px; }
+.connect-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.connect code { background: var(--surface); padding: 1px 6px; border-radius: 6px; font-size: 0.88em; }
+.token-box { border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; }
+.token-box p { margin: 0; }
+.token { display: block; word-break: break-all; user-select: all; padding: 10px; background: var(--surface); border-radius: 8px; font-size: 0.9rem; }
+.token-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.token-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.token-list li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.token-list .token-name { font-weight: 600; }
+.token-list .dim { grid-column: 1; }
+.token-list .link-btn { grid-row: 1 / span 2; grid-column: 2; }
+.update-notice { width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }

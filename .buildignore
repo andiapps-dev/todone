@@ -1,0 +1,3 @@
+# Left out of the server image's build package (see the build tooling/utils/docker/docker-build.sh).
+# The Android app is built with its own Docker image; it is not part of the server.
+android

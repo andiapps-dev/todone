@@ -13,6 +13,7 @@ import { Api, AuthError, NetworkError, type ChangeResult, type ListInfo, type Pu
 import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
 import * as frac from './fracindex';
 import { Clock } from './hlc';
+import { SCHEMAS } from './schema';
 import { apply, ChangeError } from './merge';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
 import { listPrefId } from './uuid5';
@@ -39,6 +40,8 @@ export interface Task {
   description: string;
   completed: boolean;
   important: boolean;
+  /** A saved link (Review / Watch later), or null. */
+  url: string | null;
   due: string | null; // YYYY-MM-DD
   position: string;
   deleted: boolean;
@@ -61,6 +64,27 @@ export interface Rejection {
 }
 
 const key = (type: string, id: string): string => `${type}/${id}`;
+
+/**
+ * Bump this whenever a release adds fields or kinds of data. An app that is
+ * older than the server's data skips what it does not understand but still moves
+ * its sync bookmark past it, so after it updates it would never fetch those rows.
+ * On the first start under a new epoch the app therefore re-fetches every list it
+ * holds (the one safe way to do that; edits not yet sent are kept and re-applied).
+ *   1: before 2026-11-20.  2: tasks gained `important` and `url`.
+ */
+export const SCHEMA_EPOCH = 2;
+
+/** What makes two saved links "the same page": the address without its #fragment. */
+export function linkKey(url: string): string {
+  try {
+    const u = new URL(url);
+    u.hash = '';
+    return u.href;
+  } catch {
+    return url;
+  }
+}
 const PUSH_CHUNK = 500;
 
 function newNode(): string {
@@ -195,6 +219,10 @@ export class Engine {
     for (const l of snap.lists) e.lists.set(l.id, l);
     e.cursors = snap.meta.cursors ?? {};
     e.views = (snap.meta.view as Record<string, SortMode>) ?? {};
+    if (snap.meta.epoch !== SCHEMA_EPOCH) {
+      for (const id of e.lists.keys()) e.dirty.add(id); // see SCHEMA_EPOCH
+      await db.write({ meta: { epoch: SCHEMA_EPOCH } });
+    }
     e.outbox = snap.outbox;
     e.nextSeq = snap.outbox.reduce((m, o) => Math.max(m, o.seq), 0) + 1;
     e.status.pending = e.outbox.length;
@@ -280,6 +308,7 @@ export class Engine {
       description: val(r, 'description', ''),
       completed: val(r, 'completed', false),
       important: val(r, 'important', false),
+      url: val<string | null>(r, 'url', null),
       due: val<string | null>(r, 'due_date', null),
       position: val(r, 'position', ''),
       deleted: val(r, 'deleted', false),
@@ -524,7 +553,13 @@ export class Engine {
     }
   }
 
-  addTask(listId: string, title: string, opts: { parent?: string | null; index?: number } = {}): string | null {
+  /** A task in the list that already holds this link (ignoring the #fragment), if any: saving a link twice does nothing. */
+  taskWithUrl(listId: string, url: string): Task | undefined {
+    const want = linkKey(url);
+    return this.allTasks(listId).find((t) => !t.deleted && t.url !== null && linkKey(t.url) === want);
+  }
+
+  addTask(listId: string, title: string, opts: { parent?: string | null; index?: number; url?: string | null; description?: string } = {}): string | null {
     this.requireEditable(listId);
     const parent = opts.parent ?? null;
     if (parent !== null) {
@@ -534,8 +569,11 @@ export class Engine {
     const pos = this.positionAt(listId, parent, opts.index ?? -1);
     if (pos === null) return null;
     const id = crypto.randomUUID();
+    const extra: [string, unknown][] = [];
+    if (opts.url) extra.push(['url', opts.url]);
+    if (opts.description) extra.push(['description', opts.description]);
     this.commit(
-      [this.mk(TYPE_TASK, id, [['list_id', listId], ['parent_id', parent], ['title', title], ['position', pos]])],
+      [this.mk(TYPE_TASK, id, [['list_id', listId], ['parent_id', parent], ['title', title], ['position', pos], ...extra])],
       listId,
     );
     return id;
@@ -689,6 +727,7 @@ export class Engine {
   setDescription = (id: string, d: string) => this.edit(id, [['description', d]]);
   setCompleted = (id: string, done: boolean) => this.edit(id, [['completed', done]]);
   setImportant = (id: string, on: boolean) => this.edit(id, [['important', on]]);
+  setUrl = (id: string, url: string | null) => this.edit(id, [['url', url]]);
   setDue = (id: string, due: string | null) => this.edit(id, [['due_date', due]]);
   deleteTask = (id: string) => this.edit(id, [['deleted', true]]);
   restoreTask = (id: string) => this.edit(id, [['deleted', false]]);
@@ -1056,9 +1095,15 @@ export class Engine {
     const batch: Batch = { putRows: [], putLists: [], deleteLists: [], deleteListRows: [], deleteOutboxForLists: [] };
     for (const e of pr.entities) {
       for (const f of Object.values(e.fields)) this.clock.observe(f.stamp); // anything we write next sorts after what we've seen
+      // A server newer than this app may send kinds of data or fields it does not
+      // know yet. Ignore those rather than refusing the whole row (which used to
+      // drop a task just because it carried a new field).
+      const spec = SCHEMAS[e.type];
+      if (!spec) continue;
+      const fields = Object.fromEntries(Object.entries(e.fields).filter(([name]) => name in spec));
       const k = key(e.type, e.id);
       try {
-        const res = apply(this.rows.get(k) ?? null, { type: e.type, id: e.id, fields: e.fields }, this.nowMs());
+        const res = apply(this.rows.get(k) ?? null, { type: e.type, id: e.id, fields }, this.nowMs());
         this.rows.set(k, res.row);
         this.listOf.set(k, e.listId);
         batch.putRows!.push({ key: k, listId: e.listId, row: res.row });

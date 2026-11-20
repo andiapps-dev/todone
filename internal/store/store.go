@@ -241,6 +241,9 @@ DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE sub=$1)`, sub)
 	if err != nil {
 		return err
 	}
+	if _, err = s.db.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id IN (SELECT id FROM users WHERE sub=$1)`, sub); err != nil {
+		return err
+	}
 	_, err = s.db.ExecContext(ctx, `UPDATE users SET groups='{}', is_admin=false WHERE sub=$1`, sub)
 	return err
 }

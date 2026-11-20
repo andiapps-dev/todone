@@ -1,0 +1,199 @@
+// The popup: shows the page, asks which list, saves it through the ToDone API.
+// There is no background script and no broad permission: it reads the current
+// page only when you click the button (activeTab), and talks to the one server
+// you connected it to.
+import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft } from './lib.js';
+
+const app = document.getElementById('app');
+const store = chrome.storage.local;
+
+/** Runs inside the page: what it says about itself. Self-contained (it is serialised into the tab). */
+function extractPage() {
+  const meta = (sel) => document.querySelector(sel)?.getAttribute('content')?.trim() || '';
+  let url = location.href;
+  const canon = document.querySelector('link[rel="canonical"]')?.href;
+  try {
+    if (canon && new URL(canon).origin === location.origin) url = canon;
+  } catch {
+    /* keep location.href */
+  }
+  return {
+    title: meta('meta[property="og:title"]') || document.title,
+    url,
+    description: meta('meta[property="og:description"]') || meta('meta[name="description"]') || meta('meta[name="twitter:description"]'),
+    selection: String(getSelection() ?? '').trim(),
+  };
+}
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v !== undefined) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+
+const header = () => el('h1', {}, el('img', { src: 'icons/icon-48.png', alt: '' }), 'Save to ToDone');
+const show = (...nodes) => app.replaceChildren(...nodes);
+const message = (cls, text) => el('p', { class: 'msg ' + cls }, text);
+
+async function api(cfg, method, path, body) {
+  let res;
+  try {
+    res = await fetch(cfg.server + path, {
+      method,
+      headers: { Authorization: 'Bearer ' + cfg.token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    });
+  } catch {
+    throw Object.assign(new Error("Can't reach " + cfg.server + '. Are you on the home network or connected?'), { kind: 'network' });
+  }
+  const text = await res.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    /* not JSON */
+  }
+  if (res.status === 401) throw Object.assign(new Error('This connection code no longer works.'), { kind: 'auth' });
+  if (!res.ok) throw Object.assign(new Error(data.error || 'The server said ' + res.status), { kind: 'http', status: res.status });
+  return data;
+}
+
+async function defaultServer() {
+  try {
+    const r = await fetch(chrome.runtime.getURL('config.json'));
+    return normalizeServer((await r.json()).server);
+  } catch {
+    return ''; // loaded from a folder with no config.json
+  }
+}
+
+// ---------------------------------------------------------------- connecting
+
+async function connectScreen(note) {
+  const server = el('input', { id: 'server', value: (await store.get('server')).server || (await defaultServer()), placeholder: 'https://todone.example.org', autocomplete: 'off' });
+  const code = el('input', { id: 'code', placeholder: 'tdn_…', autocomplete: 'off', spellcheck: 'false' });
+  const status = el('div');
+  const go = el('button', {
+    onclick: async () => {
+      const origin = normalizeServer(server.value);
+      const token = code.value.trim();
+      if (!origin || !token) return status.replaceChildren(message('err', 'Enter the address and the connection code.'));
+      go.disabled = true;
+      status.replaceChildren(message('ok', 'Connecting…'));
+      try {
+        // Needed so the extension may talk to this one server (the browser asks you).
+        const granted = await chrome.permissions.request({ origins: [origin + '/*'] });
+        if (!granted) throw Object.assign(new Error('Permission to reach ' + origin + ' was not granted.'), { kind: 'perm' });
+        await api({ server: origin, token }, 'GET', '/api/capture/targets');
+        await store.set({ server: origin, token });
+        await main();
+      } catch (e) {
+        go.disabled = false;
+        status.replaceChildren(message('err', e.message));
+      }
+    },
+  }, 'Connect');
+  show(
+    header(),
+    note ? message('warn', note) : el('p', { class: 'small' }, 'In ToDone, open the account menu and choose “Save links from Chrome” to make a connection code.'),
+    el('div', { class: 'row' }, el('label', { for: 'server' }, 'ToDone address'), server),
+    el('div', { class: 'row' }, el('label', { for: 'code' }, 'Connection code'), code),
+    go,
+    status,
+  );
+}
+
+// -------------------------------------------------------------------- saving
+
+async function main() {
+  const cfg = await store.get(['server', 'token', 'lastList']);
+  if (!cfg.server || !cfg.token) return connectScreen();
+
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !isSavable(tab.url)) {
+    return show(header(), message('warn', 'This kind of page can’t be saved. Open an ordinary web page and try again.'), disconnectRow(cfg));
+  }
+  let page = null;
+  try {
+    [{ result: page }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: extractPage });
+  } catch {
+    /* a page we may not read (e.g. a PDF): fall back to the tab's own title and address */
+  }
+  const draft = pageToDraft(page, tab);
+
+  let lists;
+  try {
+    lists = (await api(cfg, 'GET', '/api/capture/targets')).lists;
+  } catch (e) {
+    return e.kind === 'auth' ? connectScreen(e.message + ' Make a new one in ToDone and enter it here.') : show(header(), message('err', e.message), disconnectRow(cfg));
+  }
+
+  const title = el('input', { id: 'title', value: draft.title, maxlength: '500' });
+  const summary = el('textarea', { id: 'summary', maxlength: '10000', placeholder: 'Why you want to come back to it' }, draft.summary);
+  const NEW = '__new__';
+  const pick = el('select', { id: 'list' },
+    ...lists.map((l) => el('option', { value: l.id, selected: l.id === cfg.lastList }, l.name)),
+    el('option', { value: NEW, selected: lists.length === 0 }, '＋ New list…'));
+  const newName = el('input', { id: 'newlist', placeholder: 'e.g. Watch later', maxlength: '200', hidden: true });
+  const sync = () => (newName.hidden = pick.value !== NEW);
+  pick.addEventListener('change', sync);
+  sync();
+  const status = el('div');
+  const save = el('button', {
+    onclick: async () => {
+      const creating = pick.value === NEW;
+      if (creating && !newName.value.trim()) return status.replaceChildren(message('err', 'Name the new list.'));
+      save.disabled = true;
+      status.replaceChildren(message('ok', 'Saving…'));
+      try {
+        const r = await api(cfg, 'POST', '/api/capture', buildPayload({ ...draft, title: title.value, summary: summary.value }, creating ? { newList: newName.value } : { listId: pick.value }));
+        await store.set({ lastList: r.listId });
+        status.replaceChildren(message('ok', (r.duplicate ? 'Already in “' : 'Saved to “') + r.listName + '”.' + (r.duplicate ? '' : ' ✓')));
+        save.disabled = false; // saving again is harmless: the server never adds the same page twice
+        if (!r.duplicate) setTimeout(() => window.close(), 1200);
+      } catch (e) {
+        save.disabled = false;
+        status.replaceChildren(message('err', e.message));
+      }
+    },
+  }, 'Save');
+
+  show(
+    header(),
+    el('div', { class: 'row' }, el('label', { for: 'title' }, 'Title'), title, el('p', { class: 'url', title: draft.url }, draft.url)),
+    el('div', { class: 'row' }, el('label', { for: 'summary' }, 'Summary'), summary),
+    el('div', { class: 'row' }, el('label', { for: 'list' }, 'Save to'), pick, newName),
+    save,
+    status,
+    disconnectRow(cfg),
+  );
+  checkForUpdate(cfg);
+}
+
+function disconnectRow(cfg) {
+  return el('div', { class: 'foot' },
+    el('p', { class: 'small' }, cfg.server.replace(/^https?:\/\//, '')),
+    el('button', { class: 'quiet', onclick: async () => { await store.remove(['token']); await connectScreen(); } }, 'Disconnect'));
+}
+
+/** Tell the person when the server has a newer extension (they install it themselves; there is no store). */
+async function checkForUpdate(cfg) {
+  try {
+    const mine = chrome.runtime.getManifest().version;
+    const r = await fetch(cfg.server + '/extension/manifest.json', { cache: 'no-store' });
+    const latest = (await r.json()).version;
+    if (latest && isOlder(mine, latest)) {
+      app.prepend(el('p', { class: 'msg warn' }, 'A newer version (' + latest + ') is available. ', el('a', { href: cfg.server + '/extension.zip', target: '_blank' }, 'Download it'), ', replace the folder’s files, then reload it in chrome://extensions.'));
+    }
+  } catch {
+    /* offline or not reachable: skip */
+  }
+}
+
+main().catch((e) => show(header(), message('err', e.message)));

@@ -26,6 +26,7 @@
     {/each}
     <hr />
     <button role="menuitem" onclick={() => { close(); location.hash = '#/notifications'; }}>Notifications</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/connect'; }}>Save links from Chrome</button>
     {#if install.canOfferInstall}
       <button role="menuitem" onclick={() => { close(); void install.start(); }}>Install app</button>
     {/if}

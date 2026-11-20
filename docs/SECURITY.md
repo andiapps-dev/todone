@@ -37,6 +37,32 @@ Each fix has a test that fails without it (the cap, the freshness window, the
 stream check, the error text and the HSTS header were each broken on purpose
 to confirm).
 
+## Saving links: connection codes
+
+Added later (see API.md). A connection code lets the browser extension add tasks.
+
+- **Scope.** A code works on `/api/capture/*` only: list the person's editable lists,
+  add a task. It cannot read tasks, manage codes, or reach anything else, and is never
+  an admin. Codes are made, listed and deleted from the signed-in app only.
+- **Storage.** 256 random bits, shown once; only a SHA-256 is kept (like sessions).
+  At most 10 per person. Deleting one, blocking the person, or losing the LDAP group
+  at sign-in ends them at once.
+- **CSRF.** A bearer request on a capture route skips the same-origin check (the
+  extension's origin is `chrome-extension://…`). That is safe because a web page cannot
+  attach an `Authorization` header cross-site without a CORS preflight, which the
+  server never grants. The skip applies to capture routes only, and a bearer header on
+  any other route does not bypass anything (tested).
+- **Links are untrusted input.** Only http(s) addresses with a host are stored (no
+  `javascript:`, `data:`, `file:`, no embedded login, no spaces); links open in a new
+  tab with `rel="noopener noreferrer"`. Page titles and descriptions are plain text,
+  never HTML. Server and client validate the link identically (shared test vectors).
+- **No server-side fetching.** The page description comes from the extension (which
+  reads the page you are on) or from what the share sheet sent. The server never
+  fetches a link on anyone's behalf, so there is no SSRF surface.
+- **The extension** asks for no broad host access: it reads the current page only
+  when clicked (`activeTab`) and is allowed to talk to the one server it was connected
+  to. The code is kept in the extension's own storage.
+
 ## Residual risks and decisions for the owner
 
 1. **Removed from the LDAP group ≠ signed out.** Group membership is checked only

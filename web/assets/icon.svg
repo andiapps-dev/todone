@@ -1,7 +1,12 @@
-<!-- ToDone: a bold split checkmark (two slanted blocks with a diagonal gap). Transparent background. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <g fill="#22c55e" stroke="#22c55e" stroke-width="28" stroke-linejoin="round">
-    <polygon points="54.0,244.0 170.0,244.0 300.2,454.0 184.2,454.0"/>
-    <polygon points="326.0,58.0 458.0,58.0 301.3,342.9 231.4,230.1"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- ToDone: a checkbox with the tick breaking out of its corner. Transparent background. -->
+  <defs>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff"/>
+      <!-- the tick, widened: cuts a clean gap where it crosses the box -->
+      <path d="M172 264 L248 340 L452 92" fill="none" stroke="#000" stroke-width="106" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect x="68" y="110" width="328" height="348" rx="90" fill="none" stroke="#22c55e" stroke-width="40" mask="url(#gap)"/>
+  <path d="M172 264 L248 340 L452 92" fill="none" stroke="#22c55e" stroke-width="78" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -64,6 +64,7 @@ type Users interface {
 	CreateSession(ctx context.Context, userID, userAgent string, ttl time.Duration) (string, error)
 	SessionUser(ctx context.Context, token string, ttl time.Duration) (store.User, error)
 	DeleteSession(ctx context.Context, token string) error
+	TokenUser(ctx context.Context, token string) (store.User, error)
 }
 
 type pending struct {
@@ -384,6 +385,43 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 		}
 		if err != nil {
 			slog.Error("session lookup", "err", err)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "internal error"})
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+	})
+}
+
+// BearerToken returns the capture token in an Authorization header, if any.
+func BearerToken(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+
+// RequireOrToken is Require for the few endpoints a capture token may use: it
+// accepts either the browser's session cookie or "Authorization: Bearer
+// tdn_...". Tokens work nowhere else (Require never looks at them), and a token
+// never makes anyone an admin.
+func (a *Auth) RequireOrToken(next http.Handler) http.Handler {
+	viaCookie := a.Require(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := BearerToken(r)
+		if tok == "" {
+			viaCookie.ServeHTTP(w, r)
+			return
+		}
+		u, err := a.users.TokenUser(r.Context(), tok)
+		if errors.Is(err, store.ErrNotFound) {
+			unauthorized(w)
+			return
+		}
+		if err != nil {
+			slog.Error("token lookup", "err", err)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "internal error"})

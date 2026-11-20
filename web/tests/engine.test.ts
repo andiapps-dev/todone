@@ -4,7 +4,8 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Api, NetworkError } from '../src/lib/api';
-import { Engine, startLive } from '../src/lib/engine';
+import { Db } from '../src/lib/db';
+import { Engine, SCHEMA_EPOCH, startLive } from '../src/lib/engine';
 
 let n = 0;
 const live: Engine[] = [];
@@ -59,6 +60,115 @@ describe('list settings (no server needed)', () => {
     expect(e.prefs(list).color).toBe('blue'); // untouched
     expect(() => e.setPrefs('00000000-0000-4000-8000-000000000000', { pinned: true })).toThrow();
   });
+});
+
+describe('an app older than the server (no server needed)', () => {
+  const LIST = '11111111-1111-4111-8111-111111111111';
+  const TASK = '22222222-2222-4222-8222-222222222222';
+  const info = (version: number) => ({ id: LIST, owner: { userId: 'u', username: 'sam', displayName: 'Sam', role: 'owner' }, role: 'owner' as const, version, members: [] });
+  const st = (v: unknown) => ({ value: v, stamp: '0000000000001-0000-srv' });
+
+  /** An Api whose server returns `pull` and records the cursors every pull sent. */
+  function fakeServer(pull: unknown) {
+    const sent: Record<string, number>[] = [];
+    const api = new Api({
+      base: 'http://x',
+      fetch: async (url, init) => {
+        const u = String(url);
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (u.endsWith('/api/sync/pull')) {
+          sent.push(body.cursors);
+          return new Response(JSON.stringify(pull), { status: 200 });
+        }
+        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      },
+    });
+    return { api, sent };
+  }
+
+  it('keeps a task that carries a field this version has never heard of (minus that field), and ignores unknown kinds of data', async () => {
+    const pull = {
+      lists: [info(3)],
+      removed: [],
+      entities: [
+        { type: 'task', id: TASK, listId: LIST, rev: 3, fields: { list_id: st(LIST), parent_id: st(null), title: st('Watch this'), position: st('V'), brand_new_field: st('???') } },
+        { type: 'hologram', id: '33333333-3333-4333-8333-333333333333', listId: LIST, rev: 3, fields: { x: st(1) } },
+      ],
+    };
+    const { api } = fakeServer(pull);
+    const e = await Engine.open({ api, dbName: dbName(), userId: 'u' });
+    live.push(e);
+    await e.sync();
+    expect(e.task(TASK)?.title).toBe('Watch this');
+    expect(e.rejections).toEqual([]);
+  });
+
+  it('after an update that adds fields, re-fetches every list once from the start, then goes back to incremental', async () => {
+    const name = dbName();
+    // A device last built under an older data model, with a bookmark at version 5.
+    const db = await Db.open(name);
+    await db.write({ putLists: [info(5)], meta: { cursors: { [LIST]: 5 }, epoch: SCHEMA_EPOCH - 1 } });
+    db.close();
+
+    const first = fakeServer({ lists: [info(5)], entities: [], removed: [] });
+    const e1 = await Engine.open({ api: first.api, dbName: name, userId: 'u' });
+    live.push(e1);
+    await e1.sync();
+    expect(first.sent[0]).toEqual({ [LIST]: 0 }); // from the start, not from 5
+    e1.close();
+
+    const second = fakeServer({ lists: [info(5)], entities: [], removed: [] });
+    const e2 = await Engine.open({ api: second.api, dbName: name, userId: 'u' });
+    live.push(e2);
+    await e2.sync();
+    expect(second.sent[0]).toEqual({ [LIST]: 5 }); // done once: incremental again
+  });
+
+  it('a brand new device does not start with a pointless re-fetch of lists it does not have', async () => {
+    const { api, sent } = fakeServer({ lists: [], entities: [], removed: [] });
+    const e = await Engine.open({ api, dbName: dbName(), userId: 'u' });
+    live.push(e);
+    await e.sync();
+    expect(sent[0]).toEqual({});
+  });
+});
+
+describe('saved links (no server needed)', () => {
+  it('a saved link goes to the top with its address and summary, and survives a reload', async () => {
+    const db = dbName();
+    const { e } = await device(undefined, db);
+    const list = e.createList('Watch later');
+    e.addTask(list, 'Older');
+    const id = e.addTask(list, 'A great video', { index: 0, url: 'https://example.com/v?id=1', description: 'Why it is great' })!;
+    expect(e.tasks(list, null).map((t) => t.title)).toEqual(['A great video', 'Older']);
+    expect(e.task(id)).toMatchObject({ url: 'https://example.com/v?id=1', description: 'Why it is great' });
+    await e.flush();
+    e.close();
+    const again = await device(undefined, db);
+    expect(again.e.task(id)?.url).toBe('https://example.com/v?id=1');
+  });
+
+  it('knows a link is already saved, ignoring the #fragment, per list, and not once deleted', async () => {
+    const { e } = await device();
+    const a = e.createList('A');
+    const b = e.createList('B');
+    const id = e.addTask(a, 'One', { url: 'https://example.com/page' })!;
+    expect(e.taskWithUrl(a, 'https://example.com/page#section')?.id).toBe(id);
+    expect(e.taskWithUrl(b, 'https://example.com/page')).toBeUndefined(); // another list: fine to save again
+    expect(e.taskWithUrl(a, 'https://example.com/other')).toBeUndefined();
+    e.deleteTask(id);
+    expect(e.taskWithUrl(a, 'https://example.com/page')).toBeUndefined();
+  });
+
+  it('a link can be removed from a task again, and tasks without one say so', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const id = e.addTask(list, 'x', { url: 'https://example.com/' })!;
+    e.setUrl(id, null);
+    expect(e.task(id)?.url).toBeNull();
+    expect(e.task(e.addTask(list, 'plain')!)?.url).toBeNull();
+  });
+
 });
 
 describe('adding and clearing in bulk (no server needed)', () => {

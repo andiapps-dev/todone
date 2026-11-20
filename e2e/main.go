@@ -149,7 +149,7 @@ func main() {
 	defer cancel()
 	ctx, cancel2 := chromedp.NewContext(actx)
 	defer cancel2()
-	ctx, cancel3 := context.WithTimeout(ctx, 150*time.Second)
+	ctx, cancel3 := context.WithTimeout(ctx, 300*time.Second)
 	defer cancel3()
 
 	// ---------------------------------------------------------------- signed out
@@ -488,6 +488,20 @@ func main() {
 	click(ctx, `document.querySelector('li.task .check')`) // put it back
 	backToLists(ctx)
 
+	// Delete is an icon (a trash can), and still undoable.
+	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Groceries'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open Groceries")
+	typeInto(ctx, `input[aria-label="New task"]`, "Temp to delete")
+	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Temp to delete'))`)
+	check(waitJS(ctx, `!!document.querySelector('.sheet button.trash-btn[aria-label="Delete task"] svg') && ![...document.querySelectorAll('.sheet button')].some(b => b.textContent.trim() === 'Delete task')`, 3*time.Second), "Delete task is an icon button, not a text button")
+	click(ctx, `document.querySelector('.sheet .trash-btn')`)
+	check(waitJS(ctx, `!document.querySelector('.sheet') && ![...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete') && document.body.innerText.includes('Task deleted')`, 4*time.Second), "pressing it deletes the task and closes the sheet")
+	click(ctx, `document.querySelector('.toast button')`)
+	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete')`, 4*time.Second), "and Undo brings it back")
+	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Temp to delete'))`)
+	click(ctx, `document.querySelector('.sheet .trash-btn')`)
+	check(waitJS(ctx, `![...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete')`, 4*time.Second), "deleted again, for good")
+
 	// ------------------------------------------------------------ theme choice
 	fmt.Println("appearance")
 	backToLists(ctx)
@@ -534,6 +548,7 @@ func main() {
 	cancel3() // done with the single-user browser
 	sharingScenarios()
 	reminderScenarios()
+	linkScenarios()
 	installScenarios()
 
 	fmt.Println()

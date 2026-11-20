@@ -313,6 +313,10 @@ func genValidation() []ValidationCase {
 		jv([]int{}), jv([]int{1, 3, 5}), jv([]int{0, 6}), jv([]int{-1}), jv([]int{0}), jv([]int{32}), jv([]int{-2}), jv([]float64{1.5}), jv([]string{"1"}), jv([]int{1, 1}), jv(make([]int, 31)), jv(make([]int, 32)), jv("follow"), jv("fixed"), jv("auto"), jv("09:00"), jv("00:00"), jv("23:59"), jv("9:00"), jv("24:00"), jv("12:60"), jv("09:00:00"), jv("ab:cd"), jv("daily"), jv("weekly"), jv("monthly"), jv("yearly"), jv("Daily"), jv("red"), jv("blue"), jv("Red"), jv("magenta"), jv("group"), jv("bottom"), jv("hide"), jv("show"),
 		jv(rep("a", 8)), jv(rep("a", 9)), jv(rep("😀", 8)), jv(rep("😀", 9)),
 		jv("a\x00b"), jv("\x00"),
+		jv("https://example.com/"), jv("http://example.com/a?b=c#d"), jv("https://example.com:8080/x"), jv("http://[::1]/x"),
+		jv("javascript:alert(1)"), jv("data:text/html,x"), jv("file:///etc/passwd"), jv("ftp://example.com/x"), jv("//example.com/x"),
+		jv("example.com"), jv("https://"), jv("https:///x"), jv("https://user:pw@example.com/"), jv("https://exa mple.com/"), jv("https://example.com/a\nb"),
+		jv("https://example.com/" + rep("a", 2028)), jv("https://example.com/" + rep("a", 2029)),
 		jv("V"), jv("0"), jv("a!"), jv("Vz"), jv("zz"), jv("10"), jv("A B"),
 	}
 	var out []ValidationCase

@@ -100,6 +100,51 @@ later edits made by the server's own clock, so they sync to every device (snoozi
 a repeating reminder adds a one-off reminder instead). Quiet hours hold a
 notification until they end; with notifications switched off nothing is sent.
 
+## Saving links (browser extension, share sheet)
+
+A page can be saved to a list as a task: the page's title becomes the task title,
+its address goes in the task's `url` field, and a summary goes in the notes. New
+links go to the **top** of the list.
+
+The extension cannot use the browser's sign-in cookie, so it uses a **connection
+code** (capture token): `Authorization: Bearer tdn_…`. A code works on the capture
+routes only (it can list the person's lists and add tasks; it reads nothing else,
+manages no tokens, is never an admin) and stops working the moment it is deleted
+or the person is blocked or loses access.
+
+| | |
+|---|---|
+| `GET /api/tokens` | the person's codes (name, made, last used; never the secret) — cookie only |
+| `POST /api/tokens` `{label}` | make one; the secret is returned **once** (`{token, item}`); at most 10 — cookie only |
+| `DELETE /api/tokens/{id}` | revoke one at once — cookie only |
+| `GET /api/capture/targets` | `{lists:[{id,name,role}]}`: lists the person owns or may edit, by name — cookie or code |
+| `POST /api/capture` | `{url, title, summary, due, listId}` **or** `{…, newList}` — cookie or code. `url` and `due` (`YYYY-MM-DD`) are optional; with no `url` it is a plain task from words (needs a `title`), which is what the phone and watch voice app sends |
+
+`POST /api/capture` answers `201 {listId, listName, taskId, duplicate:false}`, or
+`200 … duplicate:true` when the page (ignoring its `#fragment`) is already in the
+list, in which case nothing is added (only links are deduplicated; the same words
+said twice are two tasks). A `newList` name matching an existing list
+the person can edit (ignoring case) reuses it, so saving to "Watch later" twice never
+makes two lists. `url` must be http(s) with a host and no spaces, control characters
+or login; `javascript:`, `data:` and `file:` are refused (a saved link is shown
+as a tappable link). A missing title falls back to the site name; titles are cut at
+500 characters and summaries at 10,000. `403` for a read-only list, `404` for a
+list the person cannot see.
+
+Requests that carry a bearer code on a capture route are let through even though
+their `Origin` is the extension's (`chrome-extension://…`); every other route, and
+every cookie request, keeps the same-origin checks.
+
+The extension itself is served by the app: `GET /extension/…` (the files, so the
+popup can read `manifest.json` to see whether a newer version exists) and
+`GET /extension.zip` (the folder zipped, with a `config.json` holding this server's
+address). There is no web store; see [DEPLOY.md](DEPLOY.md).
+
+On a phone, the installed app is a **Web Share Target** (Android): sharing a page to
+ToDone opens `/share?title=&text=&url=`, which shows "save to which list" and adds the
+task locally (so it works offline and syncs like any other edit). iPhone has no such
+feature for web apps, so there is no iPhone share route yet.
+
 ## Not built yet
 
 Rate limiting (relies on the proxy), and Postgres LISTEN/NOTIFY for events and

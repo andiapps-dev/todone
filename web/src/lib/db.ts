@@ -31,6 +31,8 @@ export type Meta = {
   clock?: { high: string };
   cursors?: Record<string, number>;
   view?: Record<string, string>; // per-list sort mode (local preference)
+  /** Which version of the data model this device's copy was last (re)built under; see SCHEMA_EPOCH. */
+  epoch?: number;
 };
 
 export interface Snapshot {

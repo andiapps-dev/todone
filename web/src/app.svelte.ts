@@ -5,6 +5,7 @@ import { Api, AuthError, NetworkError, type ConflictItem, type Me } from './lib/
 import { Engine, localZone } from './lib/engine';
 import { disable as disablePush } from './lib/push';
 import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
+import { parseShare, type SharePayload } from './lib/share';
 
 export type Phase = 'loading' | 'signedOut' | 'needsNetwork' | 'ready' | 'error';
 
@@ -21,6 +22,8 @@ export type Route =
   | { name: 'review' }
   | { name: 'today' }
   | { name: 'important' }
+  | { name: 'share' }
+  | { name: 'connect' }
   | { name: 'reminders'; tab: 'due' | 'upcoming' | 'overdue' }
   | { name: 'notifications' }
   | { name: 'search'; list?: string };
@@ -32,6 +35,7 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/review') return { name: 'review' };
   if (hash === '#/today') return { name: 'today' };
   if (hash === '#/important') return { name: 'important' };
+  if (hash === '#/connect') return { name: 'connect' };
   if (hash === '#/reminders') return { name: 'reminders', tab: 'due' };
   if (hash === '#/reminders/upcoming') return { name: 'reminders', tab: 'upcoming' };
   if (hash === '#/reminders/overdue') return { name: 'reminders', tab: 'overdue' };
@@ -60,6 +64,12 @@ class App {
   /** Wall-clock time, refreshed every 30 s, so "due now" updates while the app is open. */
   nowMs = $state(Date.now());
 
+  /** A newer version of the app has been downloaded and is waiting for a reload. */
+  updateReady = $state(false);
+
+  /** What the phone's share sheet handed us (ToDone opened at /share), until it is saved or dismissed. */
+  share: SharePayload | null = $state(null);
+
   readonly api = new Api();
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
   private toastSeq = 0;
@@ -67,6 +77,7 @@ class App {
 
   async init(): Promise<void> {
     window.addEventListener('hashchange', () => {
+      if (this.share && !location.hash) return; // still on the share screen
       this.route = parseRoute(location.hash);
       this.rememberPlace();
     });
@@ -112,7 +123,13 @@ class App {
       });
       this.engine = engine;
       this.phase = 'ready';
-      this.restorePlace();
+      if (location.pathname === '/share') {
+        // Opened from the share sheet: show "save to which list" rather than the last place.
+        this.share = parseShare(location.search);
+        this.route = { name: 'share' };
+      } else {
+        this.restorePlace();
+      }
       engine.start();
       this.watchZone();
     } catch (e) {
@@ -143,6 +160,14 @@ class App {
       if (!document.hidden) report();
     });
     window.addEventListener('online', report);
+  }
+
+  /** Leave the share screen: back to the normal address (so a reload does not re-save) and on to `hash`. */
+  finishShare(hash = '#/'): void {
+    this.share = null;
+    history.replaceState(null, '', '/' + hash);
+    this.route = parseRoute(location.hash);
+    this.rememberPlace();
   }
 
   /** Save where the person is, so a relaunch can put them back (see lib/place.ts). */

@@ -30,7 +30,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-const NETWORK_ONLY = ['/api/', '/auth/', '/healthz', '/signin'];
+const NETWORK_ONLY = ['/api/', '/auth/', '/healthz', '/signin', '/extension'];
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;

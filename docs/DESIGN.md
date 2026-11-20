@@ -128,6 +128,15 @@ Principle: the main screens are quiet, and everything else is one tap away.
 - **Reminders on a read-only list** are allowed: a reminder is personal (only its
   owner sees it) and changes nothing shared. Their notification offers Snooze but
   not Done, since completing the task is an edit they may not make.
+- **Saved links** (Review/Watch later): a task has an optional `url` field. A task
+  with one shows the site name and a ↗ button that opens it in a new tab, and the
+  sheet shows the link above the due date. The page's description goes in the notes.
+  New links go to the **top** of the list; saving a page that is already in the list
+  does nothing (the `#fragment` is ignored). Links come in two ways: **Android's share
+  sheet** (the installed app registers as a share target and opens a "save to which
+  list" screen, offline-capable because it just adds a task locally) and **a Chrome
+  extension** that posts to the capture API with a personal connection code (see API.md).
+  iPhone is not supported yet (Safari has no web share target).
 - Light and dark themes, 44-pixel touch targets, 16-pixel inputs (no iOS zoom).
 
 ## Everyday shortcuts

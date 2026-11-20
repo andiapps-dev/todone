@@ -2,6 +2,7 @@
   import { app } from '../app.svelte';
   import type { Task } from '../lib/engine';
   import { describeDay, describeWhen } from '../lib/when';
+  import { hostOf } from '../lib/share';
 
   let { task, subs, canEdit, draggable }: { task: Task; subs: Task[]; canEdit: boolean; draggable: boolean } = $props();
 
@@ -17,7 +18,8 @@
     return Math.max(0, app.engine!.reminderCount(task.id) - 1);
   });
   const reminderDue = $derived(remindAt !== null && !task.completed && Date.parse(remindAt) <= app.nowMs);
-  const hasMeta = $derived(subs.length > 0 || task.due !== null || remindAt !== null);
+  const hasMeta = $derived(subs.length > 0 || task.due !== null || remindAt !== null || task.url !== null);
+  const site = $derived(task.url ? hostOf(task.url) : '');
 
   function toggle(done: boolean): void {
     app.run(() => app.engine!.setCompleted(task.id, done));
@@ -40,12 +42,16 @@
     <span class="title">{task.title}</span>
     {#if hasMeta}
       <span class="chips">
+        {#if task.url}<span class="chip-s">🔗 {site}</span>{/if}
         {#if subs.length > 0}<span class="chip-s">☑ {doneSubs}/{subs.length}</span>{/if}
         {#if task.due}<span class="chip-s" class:bad={overdue}>{describeDay(task.due, today)}</span>{/if}
         {#if remindAt}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}{remindExtra > 0 ? ` +${remindExtra}` : ''}</span>{/if}
       </span>
     {/if}
   </button>
+  {#if task.url}
+    <a class="open-link" href={task.url} target="_blank" rel="noopener noreferrer" aria-label={`Open the link for “${task.title}”`} title={task.url}>↗</a>
+  {/if}
   {#if task.important}
     <button class="star-btn on small" disabled={!canEdit} aria-label="Important. Tap to remove" title="Important" onclick={() => app.run(() => app.engine!.setImportant(task.id, false))}>★</button>
   {/if}

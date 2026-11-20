@@ -25,7 +25,8 @@ function serviceWorker(): Plugin {
         }
       };
       walk(out);
-      const precache = files.filter((f) => f !== '/sw.js' && f !== '/index.html').sort();
+      // The browser extension is a download, not part of the offline app.
+      const precache = files.filter((f) => f !== '/sw.js' && f !== '/index.html' && !f.startsWith('/extension/')).sort();
       const hash = createHash('sha256');
       for (const f of ['/index.html', ...precache]) {
         hash.update(f);

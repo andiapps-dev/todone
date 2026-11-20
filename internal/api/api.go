@@ -115,6 +115,16 @@ func (s *Server) Handler() http.Handler {
 	api("PUT /api/settings/zone", s.settingsZone)
 	api("POST /api/reminders/{id}/snooze", s.reminderSnooze)
 	api("POST /api/reminders/{id}/done", s.reminderDone)
+	// Capture: save a link to a list. The one place a personal token works.
+	capture := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.RequireOrToken(h)) }
+	capture("GET /api/capture/targets", s.captureTargets)
+	capture("POST /api/capture", s.capture)
+	api("GET /api/tokens", s.tokensList)
+	api("POST /api/tokens", s.tokensCreate)
+	api("DELETE /api/tokens/{id}", s.tokensDelete)
+	if s.hasApp() {
+		mux.HandleFunc("GET /extension.zip", s.extensionZip)
+	}
 	admin := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(s.adminOnly(h))) }
 	admin("GET /api/admin/users", s.adminUsers)
 	admin("POST /api/admin/users/{id}/revoke", s.adminRevoke)
@@ -156,6 +166,15 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			// sending it on cross-site POSTs. This is the second lock: a
 			// browser always sends Origin on cross-site unsafe requests, and
 			// Fetch Metadata says outright when a request is cross-site.
+			// A capture request carrying a bearer token has no ambient credentials a
+			// web page could ride on (a page cannot add that header without a CORS
+			// preflight, which this server never grants), so the browser extension,
+			// whose origin is chrome-extension://..., is let through. Only capture
+			// routes: everything else still needs the same-origin cookie checks.
+			if strings.HasPrefix(r.URL.Path, "/api/capture") && auth.BearerToken(r) != "" {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if o := r.Header.Get("Origin"); o != "" && o != s.origin {
 				writeErr(w, http.StatusForbidden, "cross-origin request refused")
 				return
@@ -194,7 +213,7 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-	if name == "" {
+	if name == "" || name == "share" { // /share is the app opened by the phone's share sheet
 		name = "index.html"
 	}
 	st, err := fs.Stat(s.app, name)

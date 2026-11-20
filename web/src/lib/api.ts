@@ -83,6 +83,14 @@ export interface ConflictItem {
   keptStamp: string;
 }
 
+/** A personal connection code (capture token) for the browser extension. The secret is only ever shown at creation. */
+export interface ApiToken {
+  id: number;
+  label: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 export interface Me {
   id: string;
   username: string;
@@ -169,6 +177,13 @@ export class Api {
   }
   dismissConflict = (id: number) => this.call<void>('POST', `/api/conflicts/${id}/dismiss`);
   logout = () => this.call<void>('POST', '/auth/logout');
+
+  // ---- connection codes for the browser extension ----
+  async tokens(): Promise<ApiToken[]> {
+    return (await this.call<{ tokens: ApiToken[] }>('GET', '/api/tokens')).tokens;
+  }
+  createToken = (label: string) => this.call<{ token: string; item: ApiToken }>('POST', '/api/tokens', { label });
+  deleteToken = (id: number) => this.call<void>('DELETE', `/api/tokens/${id}`);
 
   // ---- web push ----
   pushConfig = () => this.call<{ enabled: boolean; publicKey?: string }>('GET', '/api/push/config');
