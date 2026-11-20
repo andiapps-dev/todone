@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	googleuuid "github.com/google/uuid"
 	"regexp"
 	"time"
 	"unicode/utf8"
 
 	"todone-web-api/internal/fracindex"
+	"todone-web-api/internal/recur"
 )
 
 // FieldSpec describes one synced field of an entity type.
@@ -24,7 +26,21 @@ const (
 	TypeList     = "list"
 	TypeTask     = "task" // also subtasks: a task with a parent_id
 	TypeReminder = "reminder"
+	// TypeListPref is one person's own settings for one list (pinned, archived,
+	// colour, icon, how finished tasks are shown). Personal like a reminder: it
+	// is never sent to the list's other members.
+	TypeListPref = "listpref"
 )
+
+// Personal reports whether entities of this type belong to the one person who
+// wrote them rather than to the whole list.
+func Personal(typ string) bool { return typ == TypeReminder || typ == TypeListPref }
+
+// Colours a list can be given (empty = none). Fixed so every device renders them.
+var ListColors = []string{"", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"}
+
+// DoneModes are the ways finished tasks can be shown in a list.
+var DoneModes = []string{"", "group", "bottom", "hide"}
 
 // Schemas lists every synced entity type and the fields clients may write.
 // Anything not listed here is rejected, so a client can never write columns
@@ -49,7 +65,25 @@ var Schemas = map[string]map[string]FieldSpec{
 	TypeReminder: {
 		"task_id":   {Immutable: true, Required: true, Validate: uuid},
 		"remind_at": {Validate: nullable(timestamp)},
+		// How it repeats ("" = once) and the person's time zone, which the
+		// server needs to keep a daily 9:00 at 9:00 across daylight saving.
+		"repeat": {Validate: oneOf(recur.Repeats)},
+		"tz":     {Validate: str(0, 64)},
+		// The occurrence the person has acknowledged (it matches remind_at, or
+		// last_due for a repeating reminder). last_due is written by the server
+		// when it moves a repeating reminder on: the occurrence that just fired.
+		"acked_for": {Validate: nullable(timestamp)},
+		"last_due":  {Validate: nullable(timestamp)},
 		"deleted":   {Validate: boolean},
+	},
+	TypeListPref: {
+		"list_id":            {Immutable: true, Required: true, Validate: uuid},
+		"pinned":             {Validate: boolean},
+		"archived":           {Validate: boolean},
+		"color":              {Validate: oneOf(ListColors)},
+		"icon":               {Validate: str(0, 8)},
+		"done_mode":          {Validate: oneOf(DoneModes)},
+		"hide_done_subtasks": {Validate: boolean},
 	},
 }
 
@@ -58,12 +92,15 @@ var uuidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 // ValidID reports whether s is a lower-case canonical UUID.
 func ValidID(s string) bool { return uuidRE.MatchString(s) }
 
+// asString decodes a JSON string. A pointer is used because encoding/json
+// quietly accepts null for a plain string (leaving ""), which would let
+// `description: null` through as if it were an empty string.
 func asString(v json.RawMessage) (string, error) {
-	var s string
-	if err := json.Unmarshal(v, &s); err != nil {
+	var s *string
+	if err := json.Unmarshal(v, &s); err != nil || s == nil {
 		return "", errors.New("must be a string")
 	}
-	return s, nil
+	return *s, nil
 }
 
 func str(min, max int) func(json.RawMessage) error {
@@ -79,9 +116,24 @@ func str(min, max int) func(json.RawMessage) error {
 	}
 }
 
+func oneOf(allowed []string) func(json.RawMessage) error {
+	return func(v json.RawMessage) error {
+		s, err := asString(v)
+		if err != nil {
+			return err
+		}
+		for _, a := range allowed {
+			if s == a {
+				return nil
+			}
+		}
+		return errors.New("not an allowed value")
+	}
+}
+
 func boolean(v json.RawMessage) error {
-	var b bool
-	if err := json.Unmarshal(v, &b); err != nil {
+	var b *bool // see asString: a plain bool would accept null
+	if err := json.Unmarshal(v, &b); err != nil || b == nil {
 		return errors.New("must be true or false")
 	}
 	return nil
@@ -138,4 +190,18 @@ func nullable(inner func(json.RawMessage) error) func(json.RawMessage) error {
 		}
 		return inner(v)
 	}
+}
+
+// ReminderID is the id of the reminder a person has on a task. It is derived
+// (UUIDv5 of "userID|taskID"), so there is exactly one per person per task and
+// two devices that both set one cannot create two. The TypeScript client
+// computes the same value; web/testdata/vectors.json holds the agreed cases.
+func ReminderID(userID, taskID string) string {
+	return googleuuid.NewSHA1(googleuuid.NameSpaceOID, []byte(userID+"|"+taskID)).String()
+}
+
+// ListPrefID is the id of a person's settings for a list: derived, so there is
+// exactly one per person per list. The TypeScript client computes the same value.
+func ListPrefID(userID, listID string) string {
+	return googleuuid.NewSHA1(googleuuid.NameSpaceOID, []byte("pref|"+userID+"|"+listID)).String()
 }

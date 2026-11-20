@@ -1,0 +1,157 @@
+// Thin client for the ToDone HTTP API (docs/API.md). Errors are classified so
+// the engine can tell "you are offline" from "you must sign in again" from
+// "the server refused this".
+
+import type { Change, FieldState } from './types';
+
+export class AuthError extends Error {
+  constructor() {
+    super('not signed in');
+  }
+}
+export class NetworkError extends Error {}
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ChangeResult {
+  type: string;
+  id: string;
+  ok: boolean;
+  error?: string;
+  conflicts?: number;
+}
+
+export interface Member {
+  userId: string;
+  username: string;
+  displayName: string;
+  role: string;
+}
+
+export interface ListInfo {
+  id: string;
+  owner: Member;
+  role: 'owner' | 'editor' | 'viewer';
+  version: number;
+  members: Member[];
+}
+
+export interface EntityOut {
+  type: string;
+  id: string;
+  listId: string;
+  fields: Record<string, FieldState>;
+  rev: number;
+}
+
+export interface PullResult {
+  lists: ListInfo[];
+  entities: EntityOut[];
+  removed: string[];
+}
+
+export interface ConflictItem {
+  id: number;
+  listId: string;
+  entityType: string;
+  entityId: string;
+  field: string;
+  yourValue: string;
+  keptValue: string;
+  yourStamp: string;
+  keptStamp: string;
+}
+
+export interface Me {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
+export interface ApiOptions {
+  base?: string;
+  headers?: Record<string, string>;
+  fetch?: typeof fetch;
+}
+
+export class Api {
+  readonly base: string;
+  private readonly headers: Record<string, string>;
+  private readonly fetchFn: typeof fetch;
+
+  constructor(opts: ApiOptions = {}) {
+    this.base = opts.base ?? '';
+    this.headers = opts.headers ?? {};
+    this.fetchFn = opts.fetch ?? ((...a) => fetch(...a));
+  }
+
+  /** Raw fetch with the same base URL and credentials (used by the live-update stream). */
+  raw(path: string, init: RequestInit = {}): Promise<Response> {
+    return this.fetchFn(this.base + path, {
+      credentials: 'same-origin',
+      ...init,
+      headers: { ...this.headers, ...(init.headers as Record<string, string> | undefined) },
+    });
+  }
+
+  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await this.raw(path, {
+        method,
+        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch (e) {
+      throw new NetworkError((e as Error).message || 'network error');
+    }
+    if (res.status === 401) throw new AuthError();
+    if (res.status === 204) return undefined as T;
+    const text = await res.text().catch(() => '');
+    if (!res.ok) {
+      let msg = text;
+      try {
+        msg = (JSON.parse(text) as { error?: string }).error ?? text;
+      } catch {
+        /* not JSON */
+      }
+      // A 5xx is the server being unwell, not a refusal: treat it like being offline.
+      if (res.status >= 500 || res.status === 502 || res.status === 503 || res.status === 504) throw new NetworkError(`server error ${res.status}`);
+      throw new HttpError(res.status, msg);
+    }
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new NetworkError('invalid response from server');
+    }
+  }
+
+  me = () => this.call<Me>('GET', '/api/me');
+  async push(changes: Change[]): Promise<ChangeResult[]> {
+    return (await this.call<{ results: ChangeResult[] }>('POST', '/api/sync/push', { changes })).results;
+  }
+  pull = (cursors: Record<string, number>) => this.call<PullResult>('POST', '/api/sync/pull', { cursors });
+  async members(listId: string): Promise<Member[]> {
+    return (await this.call<{ members: Member[] }>('GET', `/api/lists/${listId}/members`)).members;
+  }
+  share = (listId: string, username: string, role: 'editor' | 'viewer') =>
+    this.call<void>('PUT', `/api/lists/${listId}/members/${encodeURIComponent(username)}`, { role });
+  unshare = (listId: string, userId: string) => this.call<void>('DELETE', `/api/lists/${listId}/members/${userId}`);
+  async conflicts(): Promise<ConflictItem[]> {
+    return (await this.call<{ conflicts: ConflictItem[] }>('GET', '/api/conflicts')).conflicts;
+  }
+  dismissConflict = (id: number) => this.call<void>('POST', `/api/conflicts/${id}/dismiss`);
+  logout = () => this.call<void>('POST', '/auth/logout');
+
+  // ---- web push ----
+  pushConfig = () => this.call<{ enabled: boolean; publicKey?: string }>('GET', '/api/push/config');
+  pushSubscribe = (sub: { endpoint: string; keys: { p256dh: string; auth: string }; label: string }) => this.call<void>('POST', '/api/push/subscribe', sub);
+  pushUnsubscribe = (endpoint: string) => this.call<void>('POST', '/api/push/unsubscribe', { endpoint });
+  pushTest = () => this.call<{ devices: number; sent: number; failed: number }>('POST', '/api/push/test', {});
+}

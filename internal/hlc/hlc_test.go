@@ -87,3 +87,20 @@ func TestNodeValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestCounterOverflowStaysAValidStamp(t *testing.T) {
+	c, _ := New("a")
+	frozen := time.UnixMilli(1_800_000_000_000)
+	c.now = func() time.Time { return frozen }
+	var prev Stamp
+	for i := 0; i < 70000; i++ { // more than 0xffff in one millisecond
+		s := c.Now()
+		if _, _, _, err := Parse(s); err != nil {
+			t.Fatalf("call %d produced an invalid stamp %q: %v", i, s, err)
+		}
+		if prev != "" && Compare(s, prev) <= 0 {
+			t.Fatalf("call %d not increasing: %s then %s", i, prev, s)
+		}
+		prev = s
+	}
+}

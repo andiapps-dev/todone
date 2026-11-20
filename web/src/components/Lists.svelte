@@ -1,0 +1,120 @@
+<script lang="ts">
+  import { app } from '../app.svelte';
+  import AccountMenu from './AccountMenu.svelte';
+  import Bell from './Bell.svelte';
+  import Composer from './Composer.svelte';
+  import SearchButton from './SearchButton.svelte';
+  import SyncStatus from './SyncStatus.svelte';
+  import TopBar from './TopBar.svelte';
+
+  const all = $derived.by(() => {
+    app.version;
+    const e = app.engine!;
+    const today = app.today();
+    return e.listIds().map((id) => {
+      const stats = e.stats(id, today);
+      const info = e.listInfo(id);
+      const prefs = e.prefs(id);
+      return {
+        id,
+        prefs,
+        name: e.listName(id),
+        role: e.role(id),
+        owner: info?.owner,
+        shared: (info?.members.length ?? 0) > 0 || e.role(id) !== 'owner',
+        stats,
+        // Finished once it has tasks and none are left.
+        complete: stats.tasks > 0 && stats.tasksLeft === 0,
+      };
+    });
+  });
+  // Archived wins over everything; then finished lists; pinned ones float to the top.
+  const archived = $derived(all.filter((l) => l.prefs.archived));
+  const live = $derived(all.filter((l) => !l.prefs.archived));
+  const pinned = $derived(live.filter((l) => l.prefs.pinned && !l.complete));
+  const active = $derived(live.filter((l) => !l.prefs.pinned && !l.complete));
+  const completed = $derived(live.filter((l) => l.complete));
+
+  // Both groups are collapsed by default, every time the app opens.
+  let completedOpen = $state(false);
+  let archivedOpen = $state(false);
+
+  function create(name: string): boolean {
+    let ok = true;
+    app.run(() => {
+      try {
+        const id = app.engine!.createList(name);
+        location.hash = `#/l/${id}`; // straight into the new list, ready to add things
+      } catch (e) {
+        ok = false;
+        throw e;
+      }
+    });
+    return ok;
+  }
+</script>
+
+{#snippet card(l: (typeof all)[number])}
+  <li>
+    <a class="card list-card" class:done={l.complete} class:colored={l.prefs.color !== ''} data-color={l.prefs.color} href={`#/l/${l.id}`}>
+      <span class="list-name">{#if l.prefs.icon}<span class="list-icon" aria-hidden="true">{l.prefs.icon}</span>{/if}{l.name}{#if l.prefs.pinned}<span class="pin" title="Pinned" aria-label="Pinned">📌</span>{/if}</span>
+      {#if l.shared}
+        <span class="shared" title={l.role === 'owner' ? 'You share this list' : `Shared by ${l.owner?.displayName || l.owner?.username}`} aria-label="Shared list">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>
+        </span>
+      {/if}
+      <span class="meta">
+        {#if l.stats.tasks === 0}
+          No tasks yet
+        {:else if l.complete}
+          All {l.stats.tasks} done
+        {:else}
+          {l.stats.tasksLeft} left{#if l.stats.overdue > 0}<span class="overdue">&nbsp;·&nbsp;{l.stats.overdue} overdue</span>{/if}
+        {/if}
+        {#if l.role === 'viewer'}<span class="dim">&nbsp;·&nbsp;view only</span>{/if}
+      </span>
+      {#if l.stats.tasks > 0}<span class="bar" aria-hidden="true"><i style:width="{l.stats.percent}%"></i></span>{/if}
+    </a>
+  </li>
+{/snippet}
+
+<TopBar brand>
+  {#snippet actions()}<SearchButton /><Bell /><SyncStatus /><AccountMenu />{/snippet}
+</TopBar>
+
+{#if all.length === 0}
+  <div class="empty-state">
+    <p class="empty-title">No lists yet</p>
+    <p class="dim">Make one below, like “Groceries”.</p>
+  </div>
+{:else}
+  {#if pinned.length > 0}
+    <div class="group-label">Pinned</div>
+    <ul class="lists">{#each pinned as l (l.id)}{@render card(l)}{/each}</ul>
+    {#if active.length > 0}<div class="group-label">Lists</div>{/if}
+  {/if}
+  <ul class="lists">{#each active as l (l.id)}{@render card(l)}{/each}</ul>
+
+  {#if completed.length > 0}
+    <button class="group-head" aria-expanded={completedOpen} onclick={() => (completedOpen = !completedOpen)}>
+      <span class="chev" class:open={completedOpen} aria-hidden="true">›</span>
+      Completed
+      <span class="count">{completed.length}</span>
+    </button>
+    {#if completedOpen}
+      <ul class="lists completed">{#each completed as l (l.id)}{@render card(l)}{/each}</ul>
+    {/if}
+  {/if}
+  {#if archived.length > 0}
+    <button class="group-head" aria-expanded={archivedOpen} onclick={() => (archivedOpen = !archivedOpen)}>
+      <span class="chev" class:open={archivedOpen} aria-hidden="true">›</span>
+      Archived
+      <span class="count">{archived.length}</span>
+    </button>
+    {#if archivedOpen}
+      <ul class="lists completed">{#each archived as l (l.id)}{@render card(l)}{/each}</ul>
+    {/if}
+  {/if}
+{/if}
+
+<Composer label="New list name" placeholder="New list" onsubmit={create} />

@@ -41,11 +41,11 @@ const slideAfter = time.Hour
 // unknown, expired and tampered tokens alike.
 func (s *Store) SessionUser(ctx context.Context, token string, ttl time.Duration) (User, error) {
 	var u User
-	var expires, seen time.Time
+	var created, expires, seen time.Time
 	err := s.db.QueryRowContext(ctx, `
-SELECT u.id, u.username, u.display_name, se.expires_at, se.last_seen
+SELECT u.id, u.username, u.display_name, u.is_admin, u.disabled, se.created_at, se.expires_at, se.last_seen
 FROM sessions se JOIN users u ON u.id = se.user_id
-WHERE se.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.DisplayName, &expires, &seen)
+WHERE se.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.DisplayName, &u.IsAdmin, &u.Disabled, &created, &expires, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -53,6 +53,18 @@ WHERE se.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.Display
 		return User{}, err
 	}
 	now := s.now()
+	// A blocked person's sessions are dead on the spot, even unexpired ones.
+	if u.Disabled {
+		return User{}, ErrNotFound
+	}
+	// Sliding expiry keeps an active person signed in, but only up to a hard
+	// limit: after that they sign in through Authelia again, which re-checks
+	// their LDAP group. Without it, being removed from the group would never
+	// take effect for someone who uses the app daily.
+	if s.maxSessionAge > 0 && now.Sub(created) > s.maxSessionAge {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=$1`, hashToken(token))
+		return User{}, ErrNotFound
+	}
 	if !expires.After(now) {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=$1`, hashToken(token))
 		return User{}, ErrNotFound
@@ -79,3 +91,7 @@ func (s *Store) PurgeSessions(ctx context.Context) (int64, error) {
 
 // SetClock lets tests move time (session expiry) without sleeping.
 func (s *Store) SetClock(now func() time.Time) { s.now = now }
+
+// SetSessionMaxAge sets the hard limit on how long one sign-in can last,
+// however actively it is used (0 = no limit).
+func (s *Store) SetSessionMaxAge(d time.Duration) { s.maxSessionAge = d }

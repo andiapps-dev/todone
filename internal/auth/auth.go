@@ -43,11 +43,18 @@ type Config struct {
 	SessionTTL   time.Duration
 	// HTTPClient is used to reach the provider (tests point it at a fake one).
 	HTTPClient *http.Client
+
+	// UserGroup is the LDAP group whose members may use the app; AdminGroup's
+	// members are admins (and may use it too). With UserGroup empty there is no
+	// group check (development and tests).
+	UserGroup  string
+	AdminGroup string
 }
 
 // Users is the slice of the store that auth needs.
 type Users interface {
-	UpsertUser(ctx context.Context, sub, username, displayName string) (store.User, error)
+	UpsertUserAccess(ctx context.Context, sub, username, displayName string, groups []string, isAdmin bool) (store.User, error)
+	DenyAccess(ctx context.Context, sub string) error
 	CreateSession(ctx context.Context, userID, userAgent string, ttl time.Duration) (string, error)
 	SessionUser(ctx context.Context, token string, ttl time.Duration) (store.User, error)
 	DeleteSession(ctx context.Context, token string) error
@@ -74,7 +81,7 @@ func New(cfg Config, users Users) (*Auth, error) {
 		return nil, fmt.Errorf("BASE_URL must be an absolute http(s) URL, got %q", cfg.BaseURL)
 	}
 	if cfg.SessionTTL <= 0 {
-		cfg.SessionTTL = 180 * 24 * time.Hour
+		cfg.SessionTTL = 365 * 24 * time.Hour
 	}
 	return &Auth{cfg: cfg, users: users, secure: u.Scheme == "https", pending: map[string]pending{}}, nil
 }
@@ -106,7 +113,7 @@ func (a *Auth) oauth(ctx context.Context) (*oauth2.Config, *oidc.Provider, error
 		ClientSecret: a.cfg.ClientSecret,
 		Endpoint:     a.provider.Endpoint(),
 		RedirectURL:  strings.TrimRight(a.cfg.BaseURL, "/") + "/auth/callback",
-		Scopes:       []string{oidc.ScopeOpenID, "profile", "email"},
+		Scopes:       []string{oidc.ScopeOpenID, "profile", "email", "groups"},
 	}, a.provider, nil
 }
 
@@ -219,18 +226,20 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type profile struct {
-		Username string `json:"preferred_username"`
-		Name     string `json:"name"`
+		Username string          `json:"preferred_username"`
+		Name     string          `json:"name"`
+		Groups   json.RawMessage `json:"groups"`
 	}
+	hasGroups := func(p profile) bool { return len(p.Groups) > 0 && string(p.Groups) != "null" }
 	var claims profile
 	if err := idt.Claims(&claims); err != nil {
 		fail(w, http.StatusBadGateway, "Sign-in failed: identity could not be read.")
 		return
 	}
-	// Authelia (and OIDC in general) may keep profile claims out of the ID
-	// token and serve them from the userinfo endpoint instead. Ask there when
-	// the token has no username.
-	if strings.TrimSpace(claims.Username) == "" {
+	// Authelia (and OIDC in general) may keep profile and group claims out of
+	// the ID token and serve them from the userinfo endpoint instead. Ask there
+	// when the token lacks the username, or the groups we need to decide access.
+	if strings.TrimSpace(claims.Username) == "" || (a.gated() && !hasGroups(claims)) {
 		ui, err := provider.UserInfo(ctx, oauth2.StaticTokenSource(tok))
 		if err != nil {
 			slog.Warn("oidc userinfo failed", "err", err)
@@ -249,16 +258,46 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadGateway, "Sign-in failed: could not read your profile.")
 			return
 		}
-		claims = fromInfo
+		if strings.TrimSpace(claims.Username) == "" {
+			claims.Username, claims.Name = fromInfo.Username, fromInfo.Name
+		}
+		if !hasGroups(claims) {
+			claims.Groups = fromInfo.Groups
+		}
 	}
 	if strings.TrimSpace(claims.Username) == "" {
 		fail(w, http.StatusBadRequest, "Your account has no username, so ToDone cannot sign you in.")
 		return
 	}
-	user, err := a.users.UpsertUser(r.Context(), idt.Subject, claims.Username, claims.Name)
+
+	var groups []string
+	if hasGroups(claims) {
+		_ = json.Unmarshal(claims.Groups, &groups)
+	}
+	isAdmin := a.cfg.AdminGroup != "" && inGroup(groups, a.cfg.AdminGroup)
+	if a.gated() {
+		// Fail closed: if the provider told us nothing about groups we cannot
+		// tell a family member from a stranger, so nobody gets in.
+		if !hasGroups(claims) {
+			slog.Error("identity provider sent no groups claim; add the groups scope to the client")
+			fail(w, http.StatusForbidden, "ToDone could not check which groups you belong to, so it cannot let you in. Please tell an admin.")
+			return
+		}
+		if !isAdmin && !inGroup(groups, a.cfg.UserGroup) {
+			// They may hold sessions from when they were still in the group.
+			_ = a.users.DenyAccess(r.Context(), idt.Subject)
+			fail(w, http.StatusForbidden, fmt.Sprintf("You're signed in to Authelia, but your account isn't allowed to use ToDone. Ask an admin to add you to the %s group.", a.cfg.UserGroup))
+			return
+		}
+	}
+	user, err := a.users.UpsertUserAccess(r.Context(), idt.Subject, claims.Username, claims.Name, groups, isAdmin)
 	if err != nil {
 		slog.Error("upsert user", "err", err)
 		fail(w, http.StatusInternalServerError, "Could not create your account.")
+		return
+	}
+	if user.Disabled {
+		fail(w, http.StatusForbidden, "An admin has turned off your access to ToDone.")
 		return
 	}
 	token, err := a.users.CreateSession(r.Context(), user.ID, r.UserAgent(), a.ttl())
@@ -319,6 +358,18 @@ func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusUnauthorized)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": "not signed in"})
+}
+
+// gated reports whether sign-in is restricted to an LDAP group.
+func (a *Auth) gated() bool { return a.cfg.UserGroup != "" }
+
+func inGroup(groups []string, want string) bool {
+	for _, g := range groups {
+		if strings.EqualFold(strings.TrimSpace(g), want) {
+			return true
+		}
+	}
+	return false
 }
 
 // Issuer returns the configured identity provider URL.

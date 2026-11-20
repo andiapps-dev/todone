@@ -1,0 +1,547 @@
+// Engine tests. The first group needs nothing (the engine works offline); the
+// second runs the real engine against the real Go API and Postgres (see
+// ../test-web.sh, which starts them and sets TODONE_TEST_BASE / TODONE_TEST_USERS).
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Api, NetworkError } from '../src/lib/api';
+import { Engine, startLive } from '../src/lib/engine';
+
+let n = 0;
+const live: Engine[] = [];
+const dbName = () => `test-${process.pid}-${Date.now()}-${n++}`;
+
+const BASE = process.env.TODONE_TEST_BASE ?? '';
+const USERS: Record<string, { id: string; token: string }> = process.env.TODONE_TEST_USERS ? JSON.parse(process.env.TODONE_TEST_USERS) : {};
+
+interface Device {
+  e: Engine;
+  api: Api;
+  net: { offline: boolean };
+  db: string;
+}
+
+async function device(user?: string, db = dbName(), nowMs?: () => number): Promise<Device> {
+  const net = { offline: !user };
+  const headers: Record<string, string> = user ? { Cookie: `todone_session=${USERS[user].token}` } : {};
+  const api = new Api({
+    base: BASE || 'http://127.0.0.1:1',
+    headers,
+    fetch: (...a) => (net.offline ? Promise.reject(new TypeError('offline')) : fetch(...a)),
+  });
+  const e = await Engine.open({ api, dbName: db, nowMs, userId: user ? USERS[user].id : 'offline-test-user' });
+  live.push(e);
+  return { e, api, net, db };
+}
+
+afterEach(() => {
+  for (const e of live.splice(0)) {
+    e.stop();
+    try {
+      e.close();
+    } catch {
+      /* already closed */
+    }
+  }
+});
+
+const today = '2026-11-19';
+
+describe('list settings (no server needed)', () => {
+  it('default to nothing special, and can be changed one setting at a time', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, color: '', icon: '', doneMode: 'group', hideDoneSubtasks: false });
+    e.setPrefs(list, { pinned: true });
+    e.setPrefs(list, { color: 'blue', doneMode: 'bottom' });
+    expect(e.prefs(list)).toMatchObject({ pinned: true, color: 'blue', doneMode: 'bottom', archived: false });
+    e.setPrefs(list, { pinned: false });
+    expect(e.prefs(list).pinned).toBe(false);
+    expect(e.prefs(list).color).toBe('blue'); // untouched
+    expect(() => e.setPrefs('00000000-0000-4000-8000-000000000000', { pinned: true })).toThrow();
+  });
+});
+
+describe('reminders (no server needed)', () => {
+  it('sets, lists, orders and clears this person\'s reminders, offline', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const a = e.addTask(list, 'Pay bill')!;
+    const b = e.addTask(list, 'Call mom')!;
+    const c = e.addTask(list, 'Buy milk')!;
+    const now = Date.parse('2026-12-01T12:00:00Z');
+
+    expect(e.reminderAt(a)).toBeNull();
+    e.setReminder(a, '2026-12-01T15:00:00Z'); // later today
+    e.setReminder(b, '2026-12-01T09:00:00Z'); // already due
+    e.setReminder(c, '2026-12-03T09:00:00Z');
+    expect(e.reminders().map((r) => r.task.title)).toEqual(['Call mom', 'Pay bill', 'Buy milk']); // soonest first
+    expect(e.dueCount(now)).toBe(1);
+    expect(e.reminders()[0].listName).toBe('L');
+
+    e.setReminder(b, '2026-12-05T09:00:00Z'); // moving it
+    expect(e.dueCount(now)).toBe(0);
+    e.setReminder(c, null); // clearing it
+    expect(e.reminderAt(c)).toBeNull();
+    expect(e.reminders().map((r) => r.task.title)).toEqual(['Pay bill', 'Call mom']);
+
+    e.setCompleted(a, true); // a finished task no longer reminds
+    e.deleteTask(b); // nor does a deleted one
+    expect(e.reminders()).toEqual([]);
+  });
+
+  it('uses one reminder per task however many times it is changed', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'x')!;
+    e.setReminder(t, '2026-12-01T09:00:00Z');
+    e.setReminder(t, '2026-12-02T09:00:00Z');
+    e.setReminder(t, null);
+    e.setReminder(t, '2026-12-03T09:00:00Z');
+    expect(e.reminders()).toHaveLength(1);
+    expect(e.reminders()[0].at).toBe('2026-12-03T09:00:00Z');
+  });
+
+  it('refuses to clear a reminder that was never set, and unknown tasks', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'x')!;
+    const before = e.status.pending;
+    e.setReminder(t, null);
+    expect(e.status.pending).toBe(before); // nothing to clear: no change queued
+    expect(() => e.setReminder('no-such-task', '2026-12-01T09:00:00Z')).toThrow(/unknown task/);
+  });
+});
+
+describe('works with no server at all', () => {
+  it('lists, tasks and subtasks, ordering and statistics', async () => {
+    const { e } = await device();
+    const list = e.createList('Groceries');
+    const shop = e.addTask(list, 'Shoprite')!;
+    const costco = e.addTask(list, 'Costco')!;
+    const milk = e.addTask(list, 'Milk', { parent: shop })!;
+    e.addTask(list, 'Eggs', { parent: shop });
+    e.addTask(list, 'Paper towels', { parent: costco });
+
+    expect(e.listIds()).toEqual([list]);
+    expect(e.tasks(list, null).map((t) => t.title)).toEqual(['Shoprite', 'Costco']);
+    expect(e.tasks(list, shop).map((t) => t.title)).toEqual(['Milk', 'Eggs']);
+    expect(e.stats(list, today)).toMatchObject({ tasks: 2, tasksDone: 0, tasksLeft: 2, subtasks: 3, subtasksDone: 0, percent: 0 });
+
+    e.setCompleted(milk, true);
+    e.setCompleted(costco, true);
+    e.setDue(shop, '2026-11-01'); // overdue
+    expect(e.stats(list, today)).toMatchObject({ tasks: 2, tasksDone: 1, tasksLeft: 1, subtasksDone: 1, overdue: 1, percent: 50 });
+    e.setCompleted(shop, true); // completing a parent does not touch its subtasks
+    expect(e.task(milk)!.completed).toBe(true);
+    expect(e.tasks(list, shop).filter((t) => !t.completed)).toHaveLength(1);
+  });
+
+  it('only allows one level of subtasks', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'T')!;
+    const s = e.addTask(list, 'S', { parent: t })!;
+    expect(() => e.addTask(list, 'SS', { parent: s })).toThrow(/top-level/);
+  });
+
+  it('keeps manual order separate from the sort views', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const b = e.addTask(list, 'banana')!;
+    const a = e.addTask(list, 'Apple')!;
+    const c = e.addTask(list, 'cherry')!;
+    e.setDue(c, '2026-12-01');
+    e.setDue(a, '2026-12-05');
+    e.setCompleted(b, true);
+
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['banana', 'Apple', 'cherry']);
+    expect(e.tasks(list, null, 'alpha').map((t) => t.title)).toEqual(['Apple', 'banana', 'cherry']);
+    expect(e.tasks(list, null, 'due').map((t) => t.title)).toEqual(['cherry', 'Apple', 'banana']);
+    expect(e.tasks(list, null, 'status').map((t) => t.title)).toEqual(['Apple', 'cherry', 'banana']);
+
+    e.reorder(c, 0);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['cherry', 'banana', 'Apple']);
+    e.setSortMode(list, 'alpha'); // a view: the manual order underneath is untouched
+    expect(e.tasks(list, null).map((t) => t.title)).toEqual(['Apple', 'banana', 'cherry']);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['cherry', 'banana', 'Apple']);
+  });
+
+  it('bulk check/uncheck affects only that task\'s subtasks, and undo restores them', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const t1 = e.addTask(list, 'T1')!;
+    const t2 = e.addTask(list, 'T2')!;
+    const a = e.addTask(list, 'a', { parent: t1 })!;
+    const b = e.addTask(list, 'b', { parent: t1 })!;
+    const other = e.addTask(list, 'other', { parent: t2 })!;
+    e.setCompleted(a, true); // mixed state to restore
+
+    const undo = e.setAllSubtasks(t1, true);
+    expect([a, b].map((id) => e.task(id)!.completed)).toEqual([true, true]);
+    expect(e.task(other)!.completed).toBe(false);
+    expect(e.task(t1)!.completed).toBe(false); // the parent keeps its own status
+
+    undo();
+    expect([a, b].map((id) => e.task(id)!.completed)).toEqual([true, false]);
+    e.setAllSubtasks(t1, false)();
+    expect(e.task(a)!.completed).toBe(true);
+  });
+
+  it('survives a restart with every unsent edit intact', async () => {
+    const d1 = await device();
+    const list = d1.e.createList('Offline list');
+    const t = d1.e.addTask(list, 'Written offline')!;
+    d1.e.setTitle(t, 'Edited offline');
+    await d1.e.flush();
+    expect(d1.e.status.pending).toBe(3);
+    d1.e.close();
+
+    const d2 = await device(undefined, d1.db); // same IndexedDB, new process
+    expect(d2.e.listIds()).toEqual([list]);
+    expect(d2.e.task(t)!.title).toBe('Edited offline');
+    expect(d2.e.status.pending).toBe(3);
+    // The restored clock cannot reissue a stamp it already used.
+    const before = d2.e.clock.high;
+    d2.e.setTitle(t, 'After restart');
+    expect(d2.e.clock.high > before).toBe(true);
+  });
+
+  it('reports offline and keeps the outbox when it cannot reach the server', async () => {
+    const { e } = await device();
+    e.createList('L');
+    await e.sync();
+    expect(e.status.state).toBe('offline');
+    expect(e.status.pending).toBe(1);
+  });
+
+  it('refuses edits to a list it can only read', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    // Simulate being demoted: the role comes from the server's list info.
+    (e as unknown as { lists: Map<string, { role: string }> }).lists.get(list)!.role = 'viewer';
+    expect(() => e.addTask(list, 'nope')).toThrow(/read-only/);
+  });
+});
+
+const live_ = BASE ? describe : describe.skip;
+
+live_('against the real server', () => {
+  it('syncs offline-created work, including edits to a task created in the same session', async () => {
+    const a = await device('sam');
+    a.net.offline = true;
+    const list = a.e.createList('Groceries');
+    const t = a.e.addTask(list, 'Milk')!;
+    a.e.setTitle(t, 'Oat milk'); // create + edit in ONE push
+    a.e.setCompleted(t, true);
+    await a.e.sync();
+    expect(a.e.status.state).toBe('offline');
+    expect(a.e.status.pending).toBe(4);
+
+    a.net.offline = false;
+    await a.e.sync();
+    expect(a.e.status).toMatchObject({ state: 'idle', pending: 0 });
+    expect(a.e.rejections).toEqual([]);
+
+    // A second device of the same user receives it all.
+    const b = await device('sam');
+    await b.e.sync();
+    expect(b.e.listIds()).toEqual([list]);
+    expect(b.e.task(t)).toMatchObject({ title: 'Oat milk', completed: true });
+  });
+
+  it('a retried push (response lost) does not duplicate or change anything', async () => {
+    const a = await device('sam');
+    const list = a.e.createList('L');
+    a.e.addTask(list, 'one');
+    // Lose the response of the first push: the server applied it, the client doesn't know.
+    const real = a.api.raw.bind(a.api);
+    let lost = false;
+    a.api.raw = async (path, init) => {
+      const res = await real(path, init);
+      if (!lost && path === '/api/sync/push') {
+        lost = true;
+        throw new TypeError('connection reset');
+      }
+      return res;
+    };
+    await a.e.sync();
+    expect(a.e.status.state).toBe('offline');
+    expect(a.e.status.pending).toBe(2);
+    await a.e.sync();
+    expect(a.e.status).toMatchObject({ state: 'idle', pending: 0 });
+    const b = await device('sam');
+    await b.e.sync();
+    expect(b.e.tasks(list, null)).toHaveLength(1);
+  });
+
+  it('shares a list: viewers read, editors write, unsharing removes it', async () => {
+    const sam = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Family');
+    const t = sam.e.addTask(list, 'Milk')!;
+    await sam.e.sync();
+
+    await kim.e.sync();
+    expect(kim.e.listIds()).toEqual([]); // private by default
+
+    await sam.api.share(list, 'kim', 'viewer');
+    await kim.e.sync();
+    expect(kim.e.listIds()).toEqual([list]);
+    expect(kim.e.role(list)).toBe('viewer');
+    expect(() => kim.e.setCompleted(t, true)).toThrow(/read-only/);
+
+    await sam.api.share(list, 'kim', 'editor');
+    await kim.e.sync();
+    kim.e.setCompleted(t, true);
+    kim.e.addTask(list, 'Eggs');
+    await kim.e.sync();
+    await sam.e.sync();
+    expect(sam.e.task(t)!.completed).toBe(true);
+    expect(sam.e.tasks(list, null).map((x) => x.title)).toEqual(['Milk', 'Eggs']);
+
+    await sam.api.unshare(list, USERS.kim.id);
+    await kim.e.sync();
+    expect(kim.e.listIds()).toEqual([]);
+    expect(kim.e.tasks(list, null)).toEqual([]); // local copy is gone
+  });
+
+  it('two devices editing the same field offline converge and the loser is told', async () => {
+    const a = await device('sam');
+    const b = await device('sam');
+    const list = a.e.createList('L');
+    const t = a.e.addTask(list, 'Dinner')!;
+    await a.e.sync();
+    await b.e.sync();
+
+    a.net.offline = b.net.offline = true;
+    a.e.setTitle(t, 'Pizza');
+    b.e.setTitle(t, 'Tacos');
+    a.net.offline = b.net.offline = false;
+    await a.e.sync();
+    await b.e.sync();
+    await a.e.sync();
+    await b.e.sync();
+
+    expect(a.e.task(t)!.title).toBe(b.e.task(t)!.title); // converged
+    expect(['Pizza', 'Tacos']).toContain(a.e.task(t)!.title);
+    const inbox = await a.api.conflicts();
+    expect(inbox.filter((c) => c.field === 'title')).toHaveLength(1); // the losing edit is kept for its author
+  });
+
+  it('"use mine" puts the losing value back, and both devices end on it', async () => {
+    const a = await device('sam');
+    const b = await device('sam');
+    const list = a.e.createList('L');
+    const t = a.e.addTask(list, 'Dinner')!;
+    await a.e.sync();
+    await b.e.sync();
+
+    a.net.offline = b.net.offline = true;
+    a.e.setTitle(t, 'Pizza');
+    b.e.setTitle(t, 'Tacos');
+    a.net.offline = b.net.offline = false;
+    for (const d of [a, b, a, b]) await d.e.sync();
+
+    const winner = a.e.task(t)!.title;
+    expect(b.e.task(t)!.title).toBe(winner);
+    const loserDevice = winner === 'Pizza' ? b : a; // the device whose edit was replaced
+    const mine = winner === 'Pizza' ? 'Tacos' : 'Pizza';
+    const inbox = await loserDevice.api.conflicts();
+    const c = inbox.find((x) => x.entityId === t && x.field === 'title')!;
+    expect(c).toBeDefined();
+    expect(JSON.parse(c.yourValue)).toBe(mine);
+    expect(loserDevice.e.entityLabel('task', t)).toBe(winner); // shown by the value that stayed
+
+    loserDevice.e.overwrite('task', t, 'title', JSON.parse(c.yourValue)); // "Use mine"
+    await loserDevice.api.dismissConflict(c.id);
+    for (const d of [loserDevice, loserDevice === a ? b : a, loserDevice]) await d.e.sync();
+
+    expect(a.e.task(t)!.title).toBe(mine);
+    expect(b.e.task(t)!.title).toBe(mine);
+    // (scoped to this task: other tests leave their own conflicts in the same user's inbox)
+    expect((await loserDevice.api.conflicts()).filter((x) => x.entityId === t)).toEqual([]);
+  });
+
+  it('refuses to overwrite where the person can no longer edit', async () => {
+    const sam = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Shared');
+    const t = sam.e.addTask(list, 'Milk')!;
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'viewer');
+    await kim.e.sync();
+    expect(() => kim.e.overwrite('task', t, 'title', 'Mine')).toThrow(/no longer change/);
+    expect(() => kim.e.overwrite('task', 'does-not-exist', 'title', 'x')).toThrow(/no longer available/);
+  });
+
+  it('rebuilds a list after the server refuses an edit, keeping unsent edits', async () => {
+    const sam = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Shared');
+    const t = sam.e.addTask(list, 'Milk')!;
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'editor');
+    await kim.e.sync();
+
+    kim.net.offline = true;
+    kim.e.setCompleted(t, true); // allowed when made...
+    const extra = kim.e.addTask(list, 'Added offline')!;
+    await sam.api.share(list, 'kim', 'viewer'); // ...but kim is demoted meanwhile
+    kim.net.offline = false;
+    await kim.e.sync();
+    await kim.e.sync();
+
+    expect(kim.e.rejections.length).toBeGreaterThan(0);
+    expect(kim.e.role(list)).toBe('viewer');
+    expect(kim.e.task(t)!.completed).toBe(false); // the refused edit is gone, matching the server
+    expect(kim.e.task(extra)).toBeUndefined();
+    expect(kim.e.status.pending).toBe(0);
+    const server = await device('sam');
+    await server.e.sync();
+    expect(server.e.tasks(list, null).map((x) => x.title)).toEqual(['Milk']);
+  });
+
+  it('reminders are personal: they sync to my other device, never to the person I share with', async () => {
+    const sam = await device('sam');
+    const samPhone = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Shared');
+    const t = sam.e.addTask(list, 'Milk')!;
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'viewer'); // even a view-only member may remind themselves
+    await kim.e.sync();
+
+    sam.e.setReminder(t, '2026-12-01T15:00:00Z');
+    kim.e.setReminder(t, '2026-12-02T08:00:00Z');
+    await sam.e.sync();
+    await kim.e.sync();
+    await samPhone.e.sync();
+
+    expect(samPhone.e.reminderAt(t)).toBe('2026-12-01T15:00:00Z'); // my other device has it
+    expect(sam.e.reminderAt(t)).toBe('2026-12-01T15:00:00Z'); // and my own is not Kim's
+    expect(kim.e.reminderAt(t)).toBe('2026-12-02T08:00:00Z');
+    expect(kim.e.reminders()).toHaveLength(1);
+    expect(sam.e.reminders()).toHaveLength(1);
+  });
+
+  it('list settings are personal: they follow me across devices, never to the person I share with', async () => {
+    const sam = await device('sam');
+    const samPhone = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Shared');
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'viewer'); // even a view-only member keeps their own settings
+    await kim.e.sync();
+
+    sam.e.setPrefs(list, { pinned: true, color: 'red', icon: '🛒', doneMode: 'hide', hideDoneSubtasks: true });
+    kim.e.setPrefs(list, { archived: true });
+    await sam.e.sync();
+    await kim.e.sync();
+    await samPhone.e.sync();
+
+    expect(samPhone.e.prefs(list)).toMatchObject({ pinned: true, color: 'red', icon: '🛒', doneMode: 'hide', hideDoneSubtasks: true, archived: false });
+    expect(kim.e.prefs(list)).toMatchObject({ archived: true, pinned: false, color: '', doneMode: 'group' });
+    expect(sam.e.status.pending).toBe(0);
+    expect(kim.e.status.pending).toBe(0); // the server accepted a viewer's settings
+  });
+
+  it('shows who last changed and who completed a task, and a recent-activity list', async () => {
+    const sam = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Shared');
+    const t = sam.e.addTask(list, 'Milk')!;
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'editor');
+    await kim.e.sync();
+    expect(kim.e.taskWho(t)?.changedBy).toBeTruthy();
+    expect(kim.e.taskWho(t)?.changedBy).not.toBe('You'); // Sam made it
+
+    kim.e.setCompleted(t, true);
+    expect(kim.e.taskWho(t)?.completedBy).toBe('You'); // own unsent edit, before any sync
+    await kim.e.sync();
+    await sam.e.sync();
+    const w = sam.e.taskWho(t)!;
+    expect(w.completedBy).not.toBe('You'); // Sam sees that someone else did it, by name
+    expect(w.completedBy).toBe(sam.e.personName(USERS.kim.id));
+    expect(w.changedBy).toBe(w.completedBy);
+    expect(sam.e.activity(list).map((x) => x.kind)).toEqual(expect.arrayContaining(['added', 'completed']));
+    expect(sam.e.activity(list)[0].who).toBe(w.completedBy);
+  });
+
+  it('keeps the outbox and reports signed-out when the session has expired', async () => {
+    const a = await device('sam');
+    const bad = new Api({ base: BASE, headers: { Cookie: 'todone_session=expired' } });
+    const e = await Engine.open({ api: bad, dbName: dbName() });
+    live.push(e);
+    e.createList('L');
+    await e.sync();
+    expect(e.status.state).toBe('signedOut');
+    expect(e.status.pending).toBe(1); // nothing is lost
+    void a;
+  });
+
+  it('manual order made on one device appears on another', async () => {
+    const a = await device('sam');
+    const b = await device('sam');
+    const list = a.e.createList('L');
+    const x = a.e.addTask(list, 'x')!;
+    const y = a.e.addTask(list, 'y')!;
+    const z = a.e.addTask(list, 'z')!;
+    await a.e.sync();
+    await b.e.sync();
+    a.e.reorder(z, 0);
+    await a.e.sync();
+    await b.e.sync();
+    expect(b.e.tasks(list, null).map((t) => t.title)).toEqual(['z', 'x', 'y']);
+    void x;
+    void y;
+  });
+
+  it('is nudged by the live stream when another device changes something', async () => {
+    const a = await device('sam');
+    const b = await device('sam');
+    const list = a.e.createList('L');
+    await a.e.sync();
+    await b.e.sync();
+
+    let nudges = 0;
+    const stop = startLive(b.api, () => nudges++);
+    await new Promise((r) => setTimeout(r, 500));
+    const before = nudges;
+    a.e.addTask(list, 'new');
+    await a.e.sync();
+    const deadline = Date.now() + 4000;
+    while (nudges === before && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    stop();
+    expect(nudges).toBeGreaterThan(before);
+  });
+
+  it('syncs by itself shortly after a local change (once started), in one batch for a burst', async () => {
+    const a = await device('sam');
+    a.e.start({ live: false, intervalMs: 3_600_000 });
+    await new Promise((r) => setTimeout(r, 300)); // the start-up sync
+    const list = a.e.createList('Auto');
+    a.e.addTask(list, 'one');
+    a.e.addTask(list, 'two');
+    a.e.addTask(list, 'three');
+    expect(a.e.status.pending).toBe(4);
+    const deadline = Date.now() + 5000;
+    while (a.e.status.pending > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    expect(a.e.status).toMatchObject({ state: 'idle', pending: 0 });
+    const b = await device('sam');
+    await b.e.sync();
+    expect(b.e.tasks(list, null).map((t) => t.title)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('an offline-first edit never needs the network to appear in the UI', async () => {
+    const a = await device('sam');
+    a.net.offline = true;
+    const list = a.e.createList('L');
+    let notified = 0;
+    a.e.subscribe(() => notified++);
+    const t = a.e.addTask(list, 'instant')!;
+    expect(a.e.task(t)!.title).toBe('instant'); // visible synchronously, before any persistence or sync
+    expect(notified).toBeGreaterThan(0);
+    expect(NetworkError).toBeDefined();
+  });
+});

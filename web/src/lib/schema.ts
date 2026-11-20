@@ -1,0 +1,116 @@
+// Synced entity schemas and field validators. Port of internal/merge/schema.go.
+// Anything not listed here is rejected, so a client can never write fields the
+// server owns.
+
+import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK } from './types';
+import { valid as validPosition } from './fracindex';
+
+export interface FieldSpec {
+  immutable?: boolean;
+  required?: boolean;
+  validate?: (v: unknown) => string | null; // error message, or null if fine
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const validId = (s: unknown): s is string => typeof s === 'string' && UUID_RE.test(s);
+
+const runes = (s: string): number => [...s].length; // code points, as Go's RuneCountInString
+
+const str =
+  (min: number, max: number) =>
+  (v: unknown): string | null => {
+    if (typeof v !== 'string') return 'must be a string';
+    const n = runes(v);
+    return n < min || n > max ? `length must be ${min}-${max}` : null;
+  };
+
+/** Colours a list can be given (empty = none), and ways finished tasks can be shown. */
+export const LIST_COLORS = ['', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'] as const;
+export const REPEATS = ['', 'daily', 'weekly', 'monthly'] as const;
+export const DONE_MODES = ['', 'group', 'bottom', 'hide'] as const;
+
+const oneOf =
+  (allowed: readonly string[]) =>
+  (v: unknown): string | null => {
+    if (typeof v !== 'string') return 'must be a string';
+    return allowed.includes(v) ? null : 'not an allowed value';
+  };
+
+const boolean = (v: unknown): string | null => (typeof v === 'boolean' ? null : 'must be true or false');
+
+const uuid = (v: unknown): string | null => {
+  if (typeof v !== 'string') return 'must be a string';
+  return UUID_RE.test(v) ? null : 'must be a lower-case UUID';
+};
+
+const daysIn = (y: number, m: number): number => {
+  if (m === 2) return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28;
+  return [4, 6, 9, 11].includes(m) ? 30 : 31;
+};
+
+const date = (v: unknown): string | null => {
+  if (typeof v !== 'string') return 'must be a string';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return 'must be a date like 2026-11-19';
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= daysIn(y, mo) ? null : 'must be a date like 2026-11-19';
+};
+
+// RFC 3339 as Go's time.Parse(time.RFC3339) accepts it: 'T', optional
+// fractional seconds, and 'Z' or a +hh:mm offset.
+const timestamp = (v: unknown): string | null => {
+  if (typeof v !== 'string') return 'must be a string';
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))$/.exec(v);
+  const bad = 'must be an RFC 3339 timestamp';
+  if (!m) return bad;
+  const [y, mo, d, h, mi, s] = [m[1], m[2], m[3], m[4], m[5], m[6]].map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > daysIn(y, mo) || h > 23 || mi > 59 || s > 59) return bad;
+  if (m[9] !== undefined && (Number(m[9]) > 23 || Number(m[10]) > 59)) return bad;
+  return null;
+};
+
+const position = (v: unknown): string | null => {
+  if (typeof v !== 'string') return 'must be a string';
+  return validPosition(v) ? null : 'not a valid position key';
+};
+
+const nullable =
+  (inner: (v: unknown) => string | null) =>
+  (v: unknown): string | null =>
+    v === null ? null : inner(v);
+
+export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
+  [TYPE_LIST]: {
+    name: { required: true, validate: str(1, 200) },
+    deleted: { validate: boolean },
+  },
+  [TYPE_TASK]: {
+    list_id: { immutable: true, required: true, validate: uuid },
+    parent_id: { immutable: true, validate: nullable(uuid) }, // null = top-level task
+    title: { required: true, validate: str(1, 500) },
+    description: { validate: str(0, 10000) },
+    completed: { validate: boolean },
+    due_date: { validate: nullable(date) },
+    position: { required: true, validate: position },
+    deleted: { validate: boolean },
+  },
+  // A reminder belongs to the user who set it; the server fills in the owner.
+  [TYPE_REMINDER]: {
+    task_id: { immutable: true, required: true, validate: uuid },
+    remind_at: { validate: nullable(timestamp) },
+    repeat: { validate: oneOf(REPEATS) }, // how it repeats ('' = once)
+    tz: { validate: str(0, 64) }, // the person's time zone, so a daily 9:00 stays 9:00 across daylight saving
+    acked_for: { validate: nullable(timestamp) }, // the occurrence the person has acknowledged
+    last_due: { validate: nullable(timestamp) }, // written by the server: the occurrence that just fired
+    deleted: { validate: boolean },
+  },
+  [TYPE_LISTPREF]: {
+    list_id: { immutable: true, required: true, validate: uuid },
+    pinned: { validate: boolean },
+    archived: { validate: boolean },
+    color: { validate: oneOf(LIST_COLORS) },
+    icon: { validate: str(0, 8) },
+    done_mode: { validate: oneOf(DONE_MODES) },
+    hide_done_subtasks: { validate: boolean },
+  },
+};

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ type Server struct {
 	origin string // scheme://host of the public URL, for the CSRF check
 	ping   time.Duration
 	pages  fs.FS // optional embedded pages (the sign-in check)
+	app    fs.FS // optional built PWA, served at /
+	pcfg   *pushState
 }
 
 func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
@@ -50,6 +53,18 @@ func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
 }
 
 func (s *Server) Hub() *Hub { return s.hub }
+
+// SetApp supplies the built PWA (index.html, assets/, sw.js, manifest...). When
+// it contains an index.html it is served at the site root.
+func (s *Server) SetApp(fsys fs.FS) { s.app = fsys }
+
+func (s *Server) hasApp() bool {
+	if s.app == nil {
+		return false
+	}
+	st, err := fs.Stat(s.app, "index.html")
+	return err == nil && !st.IsDir()
+}
 
 // SetPages supplies embedded HTML pages; signin.html is served at /signin.
 func (s *Server) SetPages(fsys fs.FS) { s.pages = fsys }
@@ -67,6 +82,17 @@ func (s *Server) Handler() http.Handler {
 
 	if s.pages != nil {
 		mux.HandleFunc("GET /signin", s.signinPage)
+		// With no built app, the front door is the sign-in check page.
+		if !s.hasApp() {
+			mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, "/signin", http.StatusFound)
+			})
+		}
+	}
+	if s.hasApp() {
+		// Lowest-precedence route: every specific route above (api, auth,
+		// signin, healthz) wins, and unknown /api paths keep their JSON 404.
+		mux.HandleFunc("/{path...}", s.serveApp)
 	}
 
 	api := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(h)) }
@@ -77,6 +103,18 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/lists/{id}/members", s.members)
 	api("PUT /api/lists/{id}/members/{username}", s.shareWith)
 	api("DELETE /api/lists/{id}/members/{userID}", s.unshare)
+	api("GET /api/push/config", s.pushConfig)
+	api("POST /api/push/subscribe", s.pushSubscribe)
+	api("POST /api/push/unsubscribe", s.pushUnsubscribe)
+	api("POST /api/push/test", s.pushTest)
+	api("GET /api/settings", s.settingsGet)
+	api("PUT /api/settings", s.settingsPut)
+	api("POST /api/reminders/{id}/snooze", s.reminderSnooze)
+	api("POST /api/reminders/{id}/done", s.reminderDone)
+	admin := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(s.adminOnly(h))) }
+	admin("GET /api/admin/users", s.adminUsers)
+	admin("POST /api/admin/users/{id}/revoke", s.adminRevoke)
+	admin("POST /api/admin/users/{id}/restore", s.adminRestore)
 	api("GET /api/conflicts", s.conflicts)
 	api("POST /api/conflicts/{id}/dismiss", s.dismissConflict)
 
@@ -133,6 +171,47 @@ func (s *Server) signinPage(w http.ResponseWriter, r *http.Request) {
 	// Inline script/style only; nothing external, never framed.
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 	_, _ = w.Write(b)
+}
+
+// appCSP: the app is same-origin only; nothing external, never framed.
+const appCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; " +
+	"manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if name == "" {
+		name = "index.html"
+	}
+	st, err := fs.Stat(s.app, name)
+	if err != nil || st.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	switch {
+	case strings.HasPrefix(name, "assets/"):
+		// Content-hashed file names: safe to cache for a year.
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	case name == "index.html" || name == "sw.js" || name == "manifest.webmanifest":
+		// Always revalidate these, or a new release (and its service worker)
+		// would never reach installed apps.
+		h.Set("Cache-Control", "no-cache")
+	default:
+		h.Set("Cache-Control", "public, max-age=3600")
+	}
+	if name == "sw.js" {
+		h.Set("Service-Worker-Allowed", "/")
+	}
+	if name == "manifest.webmanifest" {
+		h.Set("Content-Type", "application/manifest+json")
+	}
+	h.Set("Content-Security-Policy", appCSP)
+	http.ServeFileFS(w, r, s.app, name)
 }
 
 // ---- helpers ----

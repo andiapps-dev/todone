@@ -1,0 +1,392 @@
+// Command e2e drives the real ToDone PWA in headless Chrome against the real
+// server and database. It checks the things that only a browser can prove:
+// the app shell loading with no network, offline edits surviving a reload and
+// syncing on reconnect, drag-to-reorder, and bulk check with undo.
+//
+//	./e2e.sh        (builds the app, starts Postgres + the server, runs this)
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/chromedp"
+)
+
+var (
+	base   = os.Getenv("E2E_BASE")
+	token  = os.Getenv("E2E_TOKEN")
+	failed int
+)
+
+func check(ok bool, format string, a ...any) {
+	if ok {
+		fmt.Printf("  ✓ %s\n", fmt.Sprintf(format, a...))
+		return
+	}
+	failed++
+	fmt.Printf("  ✗ %s\n", fmt.Sprintf(format, a...))
+}
+
+func must(err error, what string) {
+	if err != nil {
+		fmt.Printf("FATAL: %s: %v\n", what, err)
+		os.Exit(2)
+	}
+}
+
+// api calls the server directly (as the signed-in user) to see what really arrived.
+func api(path string, body any) map[string]any {
+	b, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", base+path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: "todone_session", Value: token})
+	res, err := http.DefaultClient.Do(req)
+	must(err, path)
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	var out map[string]any
+	_ = json.Unmarshal(data, &out)
+	return out
+}
+
+// serverTaskTitles returns the live top-level task titles the server holds, in position order.
+func serverTitles() []string {
+	pr := api("/api/sync/pull", map[string]any{"cursors": map[string]int{}})
+	type row struct{ title, pos string }
+	var rows []row
+	ents, _ := pr["entities"].([]any)
+	for _, e := range ents {
+		m := e.(map[string]any)
+		if m["type"] != "task" {
+			continue
+		}
+		f := m["fields"].(map[string]any)
+		get := func(n string) any {
+			if v, ok := f[n].(map[string]any); ok {
+				return v["value"]
+			}
+			return nil
+		}
+		if get("parent_id") != nil || get("deleted") == true {
+			continue
+		}
+		rows = append(rows, row{fmt.Sprint(get("title")), fmt.Sprint(get("position"))})
+	}
+	for i := range rows {
+		for j := i + 1; j < len(rows); j++ {
+			if rows[j].pos < rows[i].pos {
+				rows[i], rows[j] = rows[j], rows[i]
+			}
+		}
+	}
+	var out []string
+	for _, r := range rows {
+		out = append(out, r.title)
+	}
+	return out
+}
+
+func eval(ctx context.Context, js string, res any) {
+	must(chromedp.Run(ctx, chromedp.Evaluate(js, res)), "evaluate "+js[:min(len(js), 50)])
+}
+
+func waitJS(ctx context.Context, js string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		var ok bool
+		if err := chromedp.Run(ctx, chromedp.Evaluate(js, &ok)); err == nil && ok {
+			return true
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return false
+}
+
+func titles(ctx context.Context, sel string) []string {
+	var out []string
+	eval(ctx, fmt.Sprintf(`[...document.querySelectorAll(%q)].map(e => e.textContent.trim())`, sel), &out)
+	return out
+}
+
+func typeInto(ctx context.Context, input, text string) {
+	must(chromedp.Run(ctx, chromedp.WaitVisible(input, chromedp.ByQuery), chromedp.SendKeys(input, text+"\r", chromedp.ByQuery)), "type into "+input)
+}
+
+func offline(ctx context.Context, off bool) {
+	must(chromedp.Run(ctx, network.EmulateNetworkConditions(off, 0, -1, -1)), "network conditions")
+}
+
+func main() {
+	if base == "" || token == "" {
+		fmt.Println("set E2E_BASE and E2E_TOKEN (./e2e.sh does)")
+		os.Exit(2)
+	}
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.ExecPath("/usr/bin/google-chrome"), chromedp.Flag("no-sandbox", true), chromedp.Flag("headless", true),
+		chromedp.WindowSize(420, 900))
+	actx, cancel := chromedp.NewExecAllocator(context.Background(), opts...)
+	defer cancel()
+	ctx, cancel2 := chromedp.NewContext(actx)
+	defer cancel2()
+	ctx, cancel3 := context.WithTimeout(ctx, 150*time.Second)
+	defer cancel3()
+
+	// ---------------------------------------------------------------- signed out
+	fmt.Println("signed out")
+	must(chromedp.Run(ctx, network.Enable(), chromedp.Navigate(base+"/"), chromedp.WaitVisible(`a.btn.primary`, chromedp.ByQuery)), "load signed out")
+	var txt string
+	eval(ctx, `document.body.innerText`, &txt)
+	check(strings.Contains(txt, "Sign in") && strings.Contains(txt, "lists"), "a signed-out visitor is offered sign-in")
+	var href string
+	eval(ctx, `document.querySelector('a.btn.primary').getAttribute('href')`, &href)
+	check(strings.HasPrefix(href, "/auth/login"), "the sign-in button goes to the Authelia login (%s)", href)
+
+	// ------------------------------------------------------------------ signed in
+	fmt.Println("signed in: lists, tasks, subtasks")
+	must(chromedp.Run(ctx,
+		chromedp.ActionFunc(func(c context.Context) error {
+			return network.SetCookie("todone_session", token).WithURL(base).WithHTTPOnly(true).Do(c)
+		}),
+		chromedp.Navigate(base+"/"), chromedp.WaitVisible(`form.composer input`, chromedp.ByQuery)), "load signed in")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 8*time.Second), "the status settles to the calm \"up to date\" dot")
+	check(waitJS(ctx, `!!navigator.serviceWorker.controller`, 10*time.Second), "the service worker is installed and in control")
+
+	typeInto(ctx, `input[aria-label="New list name"]`, "Groceries")
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter the new list")
+	for _, t := range []string{"Shoprite", "Costco", "Aldi"} {
+		typeInto(ctx, `input[aria-label="New task"]`, t)
+	}
+	check(waitJS(ctx, `document.querySelectorAll('li.task').length === 3`, 4*time.Second), "three tasks were added without leaving the screen")
+
+	// subtasks under Shoprite
+	must(chromedp.Run(ctx, chromedp.Click(`li.task .task-main`, chromedp.ByQuery), chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open the task")
+	check(waitJS(ctx, `location.hash.includes('/t/')`, 2*time.Second), "tapping a task opens its details (and the address changes, so Back closes it)")
+	for _, s := range []string{"Banana", "Milk", "Eggs"} {
+		typeInto(ctx, `input[aria-label="New subtask"]`, s)
+	}
+	check(waitJS(ctx, `document.querySelectorAll('.sheet li.sub').length === 3`, 4*time.Second), "three subtasks were added")
+
+	// bulk check + undo
+	click(ctx, `[...document.querySelectorAll('.sheet .link-btn')].find(b => b.textContent.trim() === 'Check all')`)
+	check(waitJS(ctx, `[...document.querySelectorAll('.sheet li.sub .check')].every(c => c.checked)`, 3*time.Second), "Check all ticks every subtask")
+	check(waitJS(ctx, `document.querySelector('.toast')?.textContent.includes('Checked 3 subtasks')`, 3*time.Second), "a toast offers Undo")
+	must(chromedp.Run(ctx, chromedp.Click(`.toast .link`, chromedp.ByQuery)), "undo")
+	check(waitJS(ctx, `[...document.querySelectorAll('.sheet li.sub .check')].every(c => !c.checked)`, 3*time.Second), "Undo unticks them again")
+	var parentDone bool
+	eval(ctx, `document.querySelector('li.task .check').checked`, &parentDone)
+	check(!parentDone, "the parent task keeps its own status through all of that")
+	eval(ctx, `history.back()`, nil) // Back closes the sheet
+	check(waitJS(ctx, `!document.querySelector('.sheet') && !location.hash.includes('/t/')`, 3*time.Second), "Back closes the task details and returns to the list")
+
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 8*time.Second), "everything synced to the server")
+	check(len(serverTitles()) == 3, "the server holds the three tasks (%v)", serverTitles())
+
+	// ---------------------------------------------------------------- drag reorder
+	fmt.Println("drag to reorder")
+	var hx, hy, ty float64
+	eval(ctx, `(() => { const h = document.querySelectorAll('li.task')[2].querySelector('[data-handle]').getBoundingClientRect(); return h.x + h.width/2 })()`, &hx)
+	eval(ctx, `(() => { const h = document.querySelectorAll('li.task')[2].querySelector('[data-handle]').getBoundingClientRect(); return h.y + h.height/2 })()`, &hy)
+	eval(ctx, `document.querySelectorAll('li.task')[0].getBoundingClientRect().y + 4`, &ty) // above the first row's midpoint
+	must(chromedp.Run(ctx, chromedp.ActionFunc(func(c context.Context) error {
+		if err := input.DispatchMouseEvent(input.MouseMoved, hx, hy).Do(c); err != nil {
+			return err
+		}
+		if err := input.DispatchMouseEvent(input.MousePressed, hx, hy).WithButton(input.Left).WithClickCount(1).Do(c); err != nil {
+			return err
+		}
+		for i := 1; i <= 12; i++ {
+			y := hy + (ty-hy)*float64(i)/12
+			if err := input.DispatchMouseEvent(input.MouseMoved, hx, y).WithButton(input.Left).Do(c); err != nil {
+				return err
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		return input.DispatchMouseEvent(input.MouseReleased, hx, ty).WithButton(input.Left).WithClickCount(1).Do(c)
+	})), "drag")
+	check(waitJS(ctx, `document.querySelectorAll('li.task .title')[0].textContent.trim() === 'Aldi'`, 3*time.Second), "dragging Aldi to the top reorders the list on screen (%v)", titles(ctx, "li.task .title"))
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 8*time.Second), "the new order synced")
+	srv := serverTitles()
+	check(len(srv) == 3 && srv[0] == "Aldi", "the server has the new manual order (%v)", srv)
+
+	// ---------------------------------------------------------------- offline
+	fmt.Println("offline: reload, keep working, reconnect")
+	offline(ctx, true)
+	must(chromedp.Run(ctx, chromedp.Reload(), chromedp.WaitVisible(`li.task`, chromedp.ByQuery)), "reload offline")
+	check(true, "the app reloads with no network (served by the service worker)")
+	check(waitJS(ctx, `document.querySelectorAll('li.task').length === 3`, 4*time.Second), "yesterday's data is still there, from the device")
+	typeInto(ctx, `input[aria-label="New task"]`, "Added offline")
+	check(waitJS(ctx, `document.querySelectorAll('li.task').length === 4`, 3*time.Second), "a task can be added with no connection")
+	check(waitJS(ctx, `/Offline/.test(document.querySelector('.pill')?.textContent) && /1 waiting/.test(document.querySelector('.pill')?.textContent)`, 8*time.Second), "the status says Offline with 1 change waiting")
+	check(len(serverTitles()) == 3, "the server has not seen it yet")
+
+	offline(ctx, false)
+	must(chromedp.Run(ctx, chromedp.Evaluate(`window.dispatchEvent(new Event('online'))`, nil)), "online event")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 15*time.Second), "on reconnect it syncs by itself")
+	srv = serverTitles()
+	check(len(srv) == 4 && srv[len(srv)-1] == "Added offline", "the offline task reached the server (%v)", srv)
+
+	// ------------------------------------------------------------ survives a restart
+	fmt.Println("offline edit, then close and reopen")
+	offline(ctx, true)
+	var ticked string
+	eval(ctx, `document.querySelector('li.task .title').textContent.trim()`, &ticked)
+	must(chromedp.Run(ctx, chromedp.Click(`li.task .check`, chromedp.ByQuery)), "tick a task offline")
+	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].every(t => t.textContent.trim() !== `+fmt.Sprintf("%q", ticked)+`)`, 3*time.Second), "a ticked task leaves the open tasks (it moves into Completed)")
+	time.Sleep(400 * time.Millisecond) // a person cannot tap and reload within a millisecond; the IndexedDB write takes a few ms
+	must(chromedp.Run(ctx, chromedp.Reload(), chromedp.WaitVisible(`li.task`, chromedp.ByQuery)), "reload offline again")
+	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Completed'))`)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.tasks.completed li.task .title')].some(t => t.textContent.trim() === `+fmt.Sprintf("%q", ticked)+`)`, 4*time.Second), "an edit made offline is still there after a reload (in Completed)")
+	check(waitJS(ctx, `/1 waiting/.test(document.querySelector('.pill')?.textContent)`, 8*time.Second), "and it is still waiting to sync")
+	offline(ctx, false)
+	must(chromedp.Run(ctx, chromedp.Evaluate(`window.dispatchEvent(new Event('online'))`, nil)), "online event")
+	check(waitJS(ctx, `!!document.querySelector('.sync-dot')`, 15*time.Second), "it syncs once reconnected")
+
+	// ---------------------------------------------------------------- navigation
+	fmt.Println("navigation")
+	must(chromedp.Run(ctx, chromedp.Click(`a.back-btn`, chromedp.ByQuery), chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "back to lists")
+	eval(ctx, `document.querySelector('ul.lists').innerText`, &txt)
+	check(strings.Contains(txt, "Groceries") && strings.Contains(txt, "3 left"), "the lists screen shows the list with live counts (%q)", strings.ReplaceAll(txt, "\n", " | "))
+
+	// ------------------------------------------------------- completed lists
+	fmt.Println("completed lists")
+	typeInto(ctx, `input[aria-label="New list name"]`, "Finished")
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter Finished")
+	typeInto(ctx, `input[aria-label="New task"]`, "Only task")
+	check(waitJS(ctx, `document.querySelectorAll('li.task').length === 1`, 3*time.Second), "a new list with one task")
+	must(chromedp.Run(ctx, chromedp.Click(`li.task .check`, chromedp.ByQuery)), "finish the only task")
+	must(chromedp.Run(ctx, chromedp.Click(`a.back-btn`, chromedp.ByQuery), chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "back to lists")
+	check(waitJS(ctx, `![...document.querySelectorAll('ul.lists:not(.completed) .list-name')].some(n => n.textContent.trim() === 'Finished')`, 3*time.Second), "a list with every task done leaves the main lists")
+	check(waitJS(ctx, `[...document.querySelectorAll('.group-head')].some(b => b.innerText.includes('Completed') && b.innerText.includes('1'))`, 3*time.Second), "and is counted under Completed")
+	var open bool
+	eval(ctx, `!!document.querySelector('ul.lists.completed')`, &open)
+	check(!open, "Completed is collapsed by default")
+	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Completed'))`)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.lists.completed .list-name')].some(n => n.textContent.trim() === 'Finished')`, 3*time.Second), "tapping Completed shows the finished list")
+	check(waitJS(ctx, `document.querySelector('ul.lists.completed')?.innerText.includes('All 1 done')`, 2*time.Second), "marked as all done")
+	click(ctx, `[...document.querySelectorAll('ul.lists.completed a.list-card')].find(a => a.innerText.includes('Finished'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`.group-head`, chromedp.ByQuery)), "open the finished list")
+	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Completed'))`)
+	click(ctx, `document.querySelector('ul.tasks.completed li.task .check')`)
+	click(ctx, `document.querySelector('a.back-btn')`)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.lists:not(.completed) .list-name')].some(n => n.textContent.trim() === 'Finished')`, 4*time.Second), "un-ticking a task brings the list back to the main lists")
+	check(waitJS(ctx, `!document.querySelector('.group-head')`, 3*time.Second), "and the Completed group disappears when empty")
+
+	// ------------------------------------- pin, colour, hide finished, archive
+	fmt.Println("list organisation")
+	menu := func(label string) {
+		click(ctx, `document.querySelector('button[aria-label="List options"]')`)
+		click(ctx, `[...document.querySelectorAll('[role^=menuitem]')].find(b => b.innerText.includes('`+label+`'))`)
+	}
+	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Finished'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open Finished")
+	menu("Pin to top")
+	click(ctx, `document.querySelector('a.back-btn')`)
+	check(waitJS(ctx, `document.querySelector('.group-label')?.innerText.toLowerCase() === 'pinned' && document.querySelector('ul.lists .list-name')?.textContent.includes('Finished')`, 3*time.Second), "a pinned list goes to the top under Pinned")
+	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Finished'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "reopen Finished")
+	menu("Colour, icon")
+	click(ctx, `document.querySelector('.swatch[data-color="red"]')`)
+	click(ctx, `[...document.querySelectorAll('.icon-pick')].find(b => b.textContent.trim() === '🛒')`)
+	click(ctx, `[...document.querySelectorAll('.mode')].find(b => b.innerText.includes('Hidden'))`)
+	click(ctx, `document.querySelector('[aria-label="Close"]') || document.querySelector('.sheet-close')`)
+	click(ctx, `document.querySelector('a.back-btn')`)
+	check(waitJS(ctx, `(() => { const a = document.querySelector('a.list-card.colored[data-color="red"]'); return !!a && a.innerText.includes('🛒'); })()`, 3*time.Second), "colour and icon show on the list card")
+	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Groceries'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open Groceries")
+	typeInto(ctx, `input[aria-label="New task"]`, "Eggs")
+	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Eggs')`, 3*time.Second), "the new task is in Groceries")
+	click(ctx, `document.querySelectorAll('li.task .check')[0]`)
+	check(waitJS(ctx, `!!document.querySelector('.group-head') && !document.querySelector('ul.tasks.completed')`, 3*time.Second), "a finished task sits in the collapsed Completed group by default")
+	menu("Colour, icon")
+	click(ctx, `[...document.querySelectorAll('.mode')].find(b => b.innerText.includes('At the bottom'))`)
+	click(ctx, `document.querySelector('[aria-label="Close"]') || document.querySelector('.sheet-close')`)
+	check(waitJS(ctx, `!document.querySelector('.group-head') && !!document.querySelector('ul.tasks.completed.inline li.task.done')`, 3*time.Second), "'At the bottom' keeps finished tasks inline, last")
+	menu("Colour, icon")
+	click(ctx, `[...document.querySelectorAll('.mode')].find(b => b.innerText.includes('Hidden'))`)
+	click(ctx, `document.querySelector('[aria-label="Close"]') || document.querySelector('.sheet-close')`)
+	check(waitJS(ctx, `!document.querySelector('ul.tasks.completed') && !document.querySelector('.group-head') && /\d+ finished tasks? hidden/.test(document.querySelector('.hidden-note')?.innerText ?? '')`, 3*time.Second), "'Hidden' removes finished tasks and says how many")
+	menu("Archive list")
+	check(waitJS(ctx, `!![...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Archived'))`, 3*time.Second) && waitJS(ctx, `![...document.querySelectorAll('ul.lists:not(.completed) .list-name')].some(n => n.textContent.includes('Groceries'))`, 3*time.Second), "an archived list leaves the main lists and is counted under Archived")
+	click(ctx, `[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Archived'))`)
+	click(ctx, `[...document.querySelectorAll('ul.lists.completed a.list-card')].find(a => a.innerText.includes('Groceries'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open the archived list")
+	menu("Restore from archive")
+	click(ctx, `document.querySelector('a.back-btn')`)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.lists:not(.completed) .list-name')].some(n => n.textContent.includes('Groceries'))`, 3*time.Second), "restoring brings it back")
+
+	// ------------------------------------ due date and reminder on a subtask
+	fmt.Println("subtask details")
+	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Groceries'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open Groceries again")
+	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Eggs'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open a task's details")
+	typeInto(ctx, `input[aria-label="New subtask"]`, "Free range")
+	check(waitJS(ctx, `[...document.querySelectorAll('li.sub .sub-title')].some(t => t.textContent === 'Free range')`, 3*time.Second), "a subtask is added")
+	// A long subtask list must never squash the date and reminder rows (it once did).
+	for i := 0; i < 14; i++ {
+		typeInto(ctx, `input[aria-label="New subtask"]`, fmt.Sprintf("Item %d", i))
+	}
+	check(waitJS(ctx, `document.querySelectorAll('li.sub').length >= 15`, 5*time.Second), "a task with many subtasks")
+	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows'); const b = document.querySelector('.sheet-body'); return !!f && f.getBoundingClientRect().height > 90 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
+	click(ctx, `document.querySelector('li.sub button[aria-label^="Details for"]')`)
+	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('input[aria-label="Due date"]') && !!document.querySelector('input[aria-label="Reminder time"]')`, 3*time.Second), "a subtask has its own due date and reminder, and says what it belongs to")
+	setSelect(ctx, `input[aria-label="Due date"]`, "2031-05-06")
+	setSelect(ctx, `input[aria-label="Reminder time"]`, "2031-05-06T09:00")
+	click(ctx, `document.querySelector('.parent-link')`)
+	check(waitJS(ctx, `(() => { const r = document.querySelector('li.sub'); return !!r && /2031|May/.test(r.innerText) && r.innerText.includes('🔔'); })()`, 3*time.Second), "both show beside the subtask in its parent")
+
+	// ------------------------------------------------------ who did what
+	fmt.Println("activity")
+	// The sheets left open above (a subtask's, then its parent's) close one Back at a time.
+	for i := 0; i < 4 && waitJS(ctx, `!!document.querySelector('.sheet')`, 500*time.Millisecond); i++ {
+		click(ctx, `document.querySelector('[aria-label="Close"]')`)
+	}
+	check(waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second), "sheets closed")
+	menu("Recent activity")
+	check(waitJS(ctx, `document.querySelector('ul.activity')?.innerText.includes('You added “Eggs”')`, 3*time.Second), "recent activity says who added a task")
+	click(ctx, `document.querySelector('[aria-label="Close"]')`)
+	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Eggs'))`)
+	check(waitJS(ctx, `document.querySelector('.who')?.innerText.includes('Last changed by You')`, 3*time.Second), "a task says who last changed it")
+	click(ctx, `document.querySelector('[aria-label="Close"]')`)
+
+	// ------------------------------------------------------ search and filters
+	fmt.Println("search")
+	click(ctx, `document.querySelector('a.back-btn')`) // from the open task sheet's list to all lists
+	for i := 0; i < 2 && !waitJS(ctx, `!!document.querySelector('ul.lists')`, time.Second); i++ {
+		click(ctx, `document.querySelector('a.back-btn')`)
+	}
+	click(ctx, `document.querySelector('a[aria-label="Search all lists"]')`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="Search"]`, chromedp.ByQuery)), "open search")
+	typeInto(ctx, `input[aria-label="Search"]`, "eggs")
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.results .title')].some(t => t.textContent === 'Eggs')`, 3*time.Second), "search finds a task in another list by a word")
+	setSelect(ctx, `input[aria-label="Search"]`, "")
+	eval(ctx, `(() => { const i = document.querySelector('input[aria-label="Search"]'); i.value = 'zzzz-nothing'; i.dispatchEvent(new Event('input', {bubbles: true})) })()`, nil)
+	check(waitJS(ctx, `document.body.innerText.includes('Nothing found')`, 3*time.Second), "and says so when nothing matches")
+	eval(ctx, `(() => { const i = document.querySelector('input[aria-label="Search"]'); i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true})) })()`, nil)
+	click(ctx, `[...document.querySelectorAll('button')].find(b => b.innerText.startsWith('Filters'))`)
+	click(ctx, `[...document.querySelectorAll('.chip-btn')].find(b => b.innerText === 'Overdue')`)
+	check(waitJS(ctx, `/\d+ tasks? match/.test(document.querySelector('.result-count')?.innerText ?? '') && [...document.querySelectorAll('ul.results .task')].every(li => li.querySelector('.chip-s.bad'))`, 3*time.Second), "the Overdue filter shows only overdue tasks")
+	click(ctx, `document.querySelector('a.back-btn')`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "back to lists")
+
+	cancel3() // done with the single-user browser
+	sharingScenarios()
+	reminderScenarios()
+
+	fmt.Println()
+	if failed > 0 {
+		fmt.Printf("RESULT: %d check(s) FAILED\n", failed)
+		os.Exit(1)
+	}
+	fmt.Println("RESULT: all checks passed")
+}

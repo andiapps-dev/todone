@@ -56,6 +56,10 @@ func (s *Store) resolveList(ctx context.Context, c merge.Change, batch map[[2]st
 		if l, ok := fieldString(c, "list_id"); ok {
 			return l, nil
 		}
+	case merge.TypeListPref:
+		if l, ok := fieldString(c, "list_id"); ok {
+			return l, nil
+		}
 	case merge.TypeReminder:
 		if t, ok := fieldString(c, "task_id"); ok {
 			if l, ok := batch[[2]string{merge.TypeTask, t}]; ok {
@@ -194,13 +198,13 @@ func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int,
 			reject(res, "entity belongs to a different list")
 			continue
 		}
-		if existing != nil && c.Type == merge.TypeReminder && entOwner != userID {
+		if existing != nil && merge.Personal(c.Type) && entOwner != userID {
 			reject(res, "reminder belongs to someone else")
 			continue
 		}
 
 		if existing == nil {
-			if msg, err := s.checkCreate(ctx, tx, listID, c); err != nil {
+			if msg, err := s.checkCreate(ctx, tx, userID, listID, c); err != nil {
 				return err
 			} else if msg != "" {
 				reject(res, "%s", msg)
@@ -227,7 +231,7 @@ func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int,
 				return err
 			}
 			var ownerArg any
-			if c.Type == merge.TypeReminder {
+			if merge.Personal(c.Type) {
 				ownerArg = userID
 			}
 			if _, err := tx.ExecContext(ctx, `
@@ -272,7 +276,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (entity_type,entity_id,field,lose
 // checkCreate enforces the structural rules that need other rows: the
 // three-level limit and that a reminder points at a real task in this list.
 // It returns a user-facing rejection message, or "" if fine.
-func (s *Store) checkCreate(ctx context.Context, tx *sql.Tx, listID string, c merge.Change) (string, error) {
+func (s *Store) checkCreate(ctx context.Context, tx *sql.Tx, userID, listID string, c merge.Change) (string, error) {
 	switch c.Type {
 	case merge.TypeList:
 		if c.ID != listID {
@@ -293,6 +297,13 @@ func (s *Store) checkCreate(ctx context.Context, tx *sql.Tx, listID string, c me
 			case !isTopLevel(parent):
 				return "subtasks cannot have subtasks (one level only)", nil
 			}
+		}
+	case merge.TypeListPref:
+		if l, _ := fieldString(c, "list_id"); l != listID {
+			return "list mismatch", nil
+		}
+		if c.ID != merge.ListPrefID(userID, listID) {
+			return "a list's settings must use your own settings id", nil
 		}
 	case merge.TypeReminder:
 		t, _ := fieldString(c, "task_id")
@@ -428,10 +439,10 @@ WHERE m.list_id=$1 ORDER BY u.username`, li.ID)
 		}
 		mrows.Close()
 
-		// Reminders are personal: other members never receive them.
+		// Reminders and list settings are personal: other members never receive them.
 		erows, err := tx.QueryContext(ctx, `
 SELECT type, id, rev, fields FROM entities
-WHERE list_id=$1 AND rev > $2 AND (type <> 'reminder' OR owner_id = $3)
+WHERE list_id=$1 AND rev > $2 AND (type NOT IN ('reminder','listpref') OR owner_id = $3)
 ORDER BY rev, type, id`, li.ID, cursors[li.ID], userID)
 		if err != nil {
 			return out, err

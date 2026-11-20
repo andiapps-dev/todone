@@ -388,3 +388,29 @@ func TestCreatingAFieldOnceIsNotAConflict(t *testing.T) {
 		t.Fatalf("first write to an empty field flagged: %+v", r.Conflicts)
 	}
 }
+
+// encoding/json accepts null for a plain string or bool, so without care the
+// server would store `completed: null`, `deleted: null` or `description: null`
+// (found by the TypeScript conformance vectors). Only genuinely nullable
+// fields may be null.
+func TestNullIsRejectedWhereNotAllowed(t *testing.T) {
+	d := newDevice(t, "a", 0)
+	exist := mustApply(t, nil, newTask(d)).Row
+	for _, f := range []string{"completed", "deleted", "description", "title", "position"} {
+		if _, err := Apply(&exist, d.change(TypeTask, taskID, f, nil), now); err == nil {
+			t.Errorf("%s: null accepted", f)
+		}
+	}
+	if _, err := Apply(nil, d.change(TypeList, listID, "name", nil), now); err == nil {
+		t.Error("list name: null accepted")
+	}
+	// Nullable fields still accept it.
+	for _, f := range []string{"due_date"} {
+		if _, err := Apply(&exist, d.change(TypeTask, taskID, f, nil), now); err != nil {
+			t.Errorf("%s: null rejected: %v", f, err)
+		}
+	}
+	if _, err := Apply(nil, d.change(TypeReminder, subID, "task_id", taskID, "remind_at", nil), now); err != nil {
+		t.Errorf("remind_at: null rejected: %v", err)
+	}
+}

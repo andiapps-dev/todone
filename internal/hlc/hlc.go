@@ -93,6 +93,10 @@ func (c *Clock) Now() Stamp {
 	} else {
 		c.counter++
 	}
+	if c.counter > 0xffff { // keep the stamp's fixed width: borrow a millisecond
+		c.wall++
+		c.counter = 0
+	}
 	return c.format()
 }
 

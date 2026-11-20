@@ -1,0 +1,347 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"todone-web-api/internal/merge"
+	"todone-web-api/internal/recur"
+)
+
+// ---- subscriptions ----
+
+type Subscription struct {
+	ID       int64
+	UserID   string
+	Endpoint string
+	P256dh   string
+	Auth     string
+	Label    string
+}
+
+// SaveSubscription registers a device for a user. Re-registering the same
+// endpoint updates it, and moves it to the new user if a different person has
+// signed in on that device.
+func (s *Store) SaveSubscription(ctx context.Context, userID, endpoint, p256dh, auth, label, userAgent string) error {
+	if len(userAgent) > 300 {
+		userAgent = userAgent[:300]
+	}
+	if len(label) > 80 {
+		label = label[:80]
+	}
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO push_subscriptions(user_id,endpoint,p256dh,auth,label,user_agent) VALUES($1,$2,$3,$4,$5,$6)
+ON CONFLICT (endpoint) DO UPDATE SET user_id=EXCLUDED.user_id, p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth, label=EXCLUDED.label, user_agent=EXCLUDED.user_agent`,
+		userID, endpoint, p256dh, auth, label, userAgent)
+	return err
+}
+
+// DeleteSubscription removes one of the caller's own registrations.
+func (s *Store) DeleteSubscription(ctx context.Context, userID, endpoint string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE user_id=$1 AND endpoint=$2`, userID, endpoint)
+	return err
+}
+
+// DropSubscription removes a registration the push service says is gone.
+func (s *Store) DropSubscription(ctx context.Context, endpoint string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE endpoint=$1`, endpoint)
+	return err
+}
+
+func (s *Store) TouchSubscription(ctx context.Context, endpoint string) {
+	_, _ = s.db.ExecContext(ctx, `UPDATE push_subscriptions SET last_ok_at=now() WHERE endpoint=$1`, endpoint)
+}
+
+func (s *Store) Subscriptions(ctx context.Context, userID string) ([]Subscription, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,endpoint,p256dh,auth,label FROM push_subscriptions WHERE user_id=$1 ORDER BY id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Subscription
+	for rows.Next() {
+		var x Subscription
+		if err := rows.Scan(&x.ID, &x.UserID, &x.Endpoint, &x.P256dh, &x.Auth, &x.Label); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// ---- due reminders ----
+
+type DueReminder struct {
+	ID       string // the reminder entity id
+	OwnerID  string
+	TaskID   string
+	ListID   string
+	Title    string
+	ListName string
+	DueDate  string
+	At       string // the remind_at value exactly as stored (RFC 3339)
+	Repeat   string // "", daily, weekly or monthly
+	TZ       string // the person's zone when they set it
+	// The owner's notification preferences.
+	Prefs Settings
+}
+
+// DueReminders returns reminders whose time has come and that have not been
+// announced for that time, whose task is still open, and whose owner can still
+// see the list (a person removed from a list must not be notified about it).
+// A reminder set offline and synced after its time is due the moment it exists.
+func (s *Store) DueReminders(ctx context.Context, now time.Time) ([]DueReminder, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT e.id::text, e.owner_id::text, t.id::text, t.list_id::text,
+       COALESCE(t.fields->'title'->>'value',''), COALESCE(l.fields->'name'->>'value',''),
+       COALESCE(t.fields->'due_date'->>'value',''), e.fields->'remind_at'->>'value',
+       COALESCE(e.fields->'repeat'->>'value',''), COALESCE(e.fields->'tz'->>'value',''),
+       COALESCE(us.push_enabled, true), COALESCE(us.quiet_start,''), COALESCE(us.quiet_end,''), COALESCE(us.tz,''), COALESCE(us.snooze_minutes, 10)
+FROM entities e
+JOIN entities t ON t.type='task' AND t.id = (e.fields->'task_id'->>'value')::uuid
+LEFT JOIN entities l ON l.type='list' AND l.id = t.list_id
+LEFT JOIN reminder_state st ON st.reminder_id = e.id
+LEFT JOIN user_settings us ON us.user_id = e.owner_id
+WHERE e.type='reminder'
+  AND e.owner_id IS NOT NULL
+  AND e.fields->'remind_at'->>'value' IS NOT NULL
+  AND COALESCE((e.fields->'deleted'->>'value')::boolean, false) = false
+  AND COALESCE((t.fields->'deleted'->>'value')::boolean, false) = false
+  AND COALESCE((t.fields->'completed'->>'value')::boolean, false) = false
+  AND COALESCE((l.fields->'deleted'->>'value')::boolean, false) = false
+  AND (e.fields->'remind_at'->>'value')::timestamptz <= $1
+  AND st.fired_for IS DISTINCT FROM (e.fields->'remind_at'->>'value')
+  AND (e.fields->'acked_for'->>'value') IS DISTINCT FROM (e.fields->'remind_at'->>'value')
+  AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = e.owner_id)
+       OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = e.owner_id))
+ORDER BY (e.fields->'remind_at'->>'value')::timestamptz
+LIMIT 200`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DueReminder
+	for rows.Next() {
+		var d DueReminder
+		if err := rows.Scan(&d.ID, &d.OwnerID, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.DueDate, &d.At, &d.Repeat, &d.TZ, &d.Prefs.PushEnabled, &d.Prefs.QuietStart, &d.Prefs.QuietEnd, &d.Prefs.TZ, &d.Prefs.SnoozeMinutes); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+const maxReminderAttempts = 5
+
+// MarkReminder records the outcome of announcing a reminder time. On success
+// (or after too many failures) that time is never announced again; on a failure
+// it is retried on the next pass.
+func (s *Store) MarkReminder(ctx context.Context, reminderID, at string, delivered bool) error {
+	if delivered {
+		_, err := s.db.ExecContext(ctx, `
+INSERT INTO reminder_state(reminder_id,fired_for,fired_at,attempt_for,attempts) VALUES($1,$2,now(),$2,0)
+ON CONFLICT (reminder_id) DO UPDATE SET fired_for=$2, fired_at=now(), attempt_for=$2, attempts=0`, reminderID, at)
+		return err
+	}
+	var attempts int
+	err := s.db.QueryRowContext(ctx, `
+INSERT INTO reminder_state(reminder_id,attempt_for,attempts) VALUES($1,$2,1)
+ON CONFLICT (reminder_id) DO UPDATE SET
+  attempts = CASE WHEN reminder_state.attempt_for = $2 THEN reminder_state.attempts + 1 ELSE 1 END,
+  attempt_for = $2
+RETURNING attempts`, reminderID, at).Scan(&attempts)
+	if err != nil {
+		return err
+	}
+	if attempts >= maxReminderAttempts { // give up on this time; the in-app view still shows it
+		_, err = s.db.ExecContext(ctx, `UPDATE reminder_state SET fired_for=$2, fired_at=now() WHERE reminder_id=$1`, reminderID, at)
+	}
+	return err
+}
+
+// ---- server-side edits (notification buttons) ----
+
+var ErrBadRequest = errors.New("bad request")
+
+type fieldInfo struct {
+	stamp  string
+	listID string
+	taskID string
+}
+
+// ownReminder loads a reminder owned by the user: its list, task and the stamp
+// of the field about to be replaced.
+func (s *Store) ownReminder(ctx context.Context, userID, reminderID string, field string) (fieldInfo, error) {
+	var raw []byte
+	var listID string
+	err := s.db.QueryRowContext(ctx, `SELECT list_id::text, fields FROM entities WHERE type='reminder' AND id=$1 AND owner_id=$2`, reminderID, userID).Scan(&listID, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fieldInfo{}, ErrNotFound
+	}
+	if err != nil {
+		return fieldInfo{}, err
+	}
+	fields := map[string]merge.FieldState{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return fieldInfo{}, err
+	}
+	var task string
+	_ = json.Unmarshal(fields["task_id"].Value, &task)
+	return fieldInfo{stamp: string(fields[field].Stamp), listID: listID, taskID: task}, nil
+}
+
+// serverWrite applies changes as the user, stamped by the server's own clock
+// (always later than the value being replaced, so it wins), through the normal
+// push path so permissions, versioning and live updates all apply.
+func (s *Store) serverWrite(ctx context.Context, userID string, changes []merge.Change) error {
+	res, err := s.Push(ctx, userID, changes)
+	if err != nil {
+		return err
+	}
+	for _, r := range res {
+		if !r.OK {
+			if strings.Contains(r.Error, "read-only") || strings.Contains(r.Error, "only the list owner") {
+				return ErrForbidden
+			}
+			return fmt.Errorf("%w: %s", ErrBadRequest, r.Error)
+		}
+	}
+	return nil
+}
+
+func (s *Store) stampAfter(prev string) string {
+	if prev != "" {
+		s.srv.Observe(merge.Stamp(prev))
+	}
+	return string(s.srv.Now())
+}
+
+// serverEdit writes fields of an entity as the user, each stamped by the
+// server clock after the value it replaces (so it wins), with the replaced
+// stamp as its base so no false conflict is recorded.
+func (s *Store) serverEdit(ctx context.Context, userID, typ, id string, kv map[string]json.RawMessage) error {
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT fields FROM entities WHERE type=$1 AND id=$2`, typ, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	fields := map[string]merge.FieldState{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	out := map[string]merge.FieldState{}
+	for name, v := range kv {
+		prev := string(fields[name].Stamp)
+		out[name] = merge.FieldState{Value: v, Stamp: merge.Stamp(s.stampAfter(prev)), Base: merge.Stamp(prev)}
+	}
+	return s.serverWrite(ctx, userID, []merge.Change{{Type: typ, ID: id, Fields: out}})
+}
+
+func jsonString(v string) json.RawMessage { b, _ := json.Marshal(v); return b }
+
+// SnoozeReminder is the notification's Snooze button. A one-off reminder simply
+// moves to `until`. A repeating one has already moved on to its next occurrence
+// (so the series keeps its schedule), so the snooze becomes a new one-off
+// reminder on the same task instead. Either way it is an ordinary edit that
+// syncs to every device.
+func (s *Store) SnoozeReminder(ctx context.Context, userID, reminderID string, until time.Time) error {
+	info, err := s.ownReminder(ctx, userID, reminderID, "remind_at")
+	if err != nil {
+		return err
+	}
+	at := jsonString(until.UTC().Format(time.RFC3339))
+	var repeat string
+	var raw []byte
+	if err := s.db.QueryRowContext(ctx, `SELECT fields FROM entities WHERE type='reminder' AND id=$1`, reminderID).Scan(&raw); err != nil {
+		return err
+	}
+	fields := map[string]merge.FieldState{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	_ = json.Unmarshal(fields["repeat"].Value, &repeat)
+	if repeat == "" {
+		return s.serverEdit(ctx, userID, merge.TypeReminder, reminderID, map[string]json.RawMessage{"remind_at": at})
+	}
+	st := string(s.srv.Now())
+	return s.serverWrite(ctx, userID, []merge.Change{{
+		Type: merge.TypeReminder, ID: uuid.NewString(),
+		Fields: map[string]merge.FieldState{
+			"task_id":   {Value: jsonString(info.taskID), Stamp: merge.Stamp(st)},
+			"remind_at": {Value: at, Stamp: merge.Stamp(st)},
+		},
+	}})
+}
+
+// AdvanceReminder moves a repeating reminder that has just been announced (or
+// silenced) on to its next occurrence after `now`, remembering the one that
+// fired in last_due so the in-app view can still show it until acknowledged.
+func (s *Store) AdvanceReminder(ctx context.Context, d DueReminder, now time.Time) error {
+	at, err := time.Parse(time.RFC3339, d.At)
+	if err != nil {
+		return nil
+	}
+	var anchor int
+	var advanced sql.NullString
+	err = s.db.QueryRowContext(ctx, `SELECT anchor_day, advanced_to FROM reminder_state WHERE reminder_id=$1`, d.ID).Scan(&anchor, &advanced)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if !advanced.Valid || advanced.String != d.At {
+		anchor = 0 // the person set or edited this time: anchor on its day
+	}
+	next, anchor, ok := recur.Next(at, d.Repeat, d.TZ, now, anchor)
+	if !ok {
+		return nil
+	}
+	nextS := next.UTC().Format(time.RFC3339)
+	if err := s.serverEdit(ctx, d.OwnerID, merge.TypeReminder, d.ID, map[string]json.RawMessage{
+		"remind_at": jsonString(nextS),
+		"last_due":  jsonString(d.At),
+	}); err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `
+INSERT INTO reminder_state(reminder_id,anchor_day,advanced_to) VALUES($1,$2,$3)
+ON CONFLICT (reminder_id) DO UPDATE SET anchor_day=$2, advanced_to=$3`, d.ID, anchor, nextS)
+	return err
+}
+
+// CompleteReminderTask ticks off the task a reminder is for (the notification's
+// Done button).
+func (s *Store) CompleteReminderTask(ctx context.Context, userID, reminderID string) error {
+	info, err := s.ownReminder(ctx, userID, reminderID, "task_id")
+	if err != nil {
+		return err
+	}
+	if info.taskID == "" {
+		return ErrNotFound
+	}
+	var raw []byte
+	err = s.db.QueryRowContext(ctx, `SELECT fields FROM entities WHERE type='task' AND id=$1`, info.taskID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	fields := map[string]merge.FieldState{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	prev := string(fields["completed"].Stamp)
+	return s.serverWrite(ctx, userID, []merge.Change{{
+		Type: merge.TypeTask, ID: info.taskID,
+		Fields: map[string]merge.FieldState{"completed": {Value: json.RawMessage("true"), Stamp: merge.Stamp(s.stampAfter(prev)), Base: merge.Stamp(prev)}},
+	}})
+}

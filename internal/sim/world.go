@@ -265,7 +265,7 @@ func (w *World) mayWrite(userID, listID, typ string) bool {
 	switch r := w.role(userID, listID); {
 	case r == "owner":
 		return true
-	case typ == merge.TypeReminder:
+	case merge.Personal(typ):
 		return r != "" // personal: any member may set their own
 	case typ == merge.TypeTask:
 		return r == "editor"
@@ -397,7 +397,7 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 		}
 		c.Set("task", t.ID, l, "due_date", v)
 		w.logf("%s sets due date on %s", c.Name, short(t.ID))
-	case n < 94:
+	case n < 93:
 		t := anyTask(c, l, rng)
 		var v any
 		if rng.Intn(4) != 0 {
@@ -411,6 +411,15 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 			c.Set("reminder", rid, l, "remind_at", v)
 		}
 		w.logf("%s sets reminder on %s", c.Name, short(t.ID))
+	case n < 95:
+		// Personal list settings: one record per person per list, derived id.
+		pid := merge.ListPrefID(c.User.ID, l)
+		kv := []any{"pinned", rng.Intn(2) == 0, "color", merge.ListColors[rng.Intn(len(merge.ListColors))]}
+		if c.rows[key{merge.TypeListPref, pid}] == nil {
+			kv = append([]any{"list_id", l}, kv...)
+		}
+		c.Set(merge.TypeListPref, pid, l, kv...)
+		w.logf("%s changes their settings for list %s", c.Name, short(l))
 	case n < 98:
 		t := anyTask(c, l, rng)
 		c.Set("task", t.ID, l, "deleted", true)
@@ -434,9 +443,7 @@ func anyTask(c *Client, l string, rng *rand.Rand) *rowT {
 	return all[rng.Intn(len(all))]
 }
 
-func reminderID(userID, taskID string) string {
-	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(userID+"|"+taskID)).String()
-}
+func reminderID(userID, taskID string) string { return merge.ReminderID(userID, taskID) }
 
 func short(id string) string {
 	if len(id) > 8 {

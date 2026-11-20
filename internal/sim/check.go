@@ -97,14 +97,18 @@ func (w *World) Verify(ctx context.Context) []string {
 		}
 	}
 
-	// 2. Other people's reminders never reach a user.
+	// 2. Other people's reminders and list settings never reach a user.
 	for _, u := range w.Users {
 		for _, e := range views[u.ID].Entities {
-			if e.Type != merge.TypeReminder {
-				continue
-			}
-			if e.ID != reminderID(u.ID, mustStr(e.Fields["task_id"].Value)) {
-				add("PRIVACY: %s was sent reminder %s that is not theirs", u.Username, short(e.ID))
+			switch e.Type {
+			case merge.TypeReminder:
+				if e.ID != reminderID(u.ID, mustStr(e.Fields["task_id"].Value)) {
+					add("PRIVACY: %s was sent reminder %s that is not theirs", u.Username, short(e.ID))
+				}
+			case merge.TypeListPref:
+				if e.ID != merge.ListPrefID(u.ID, mustStr(e.Fields["list_id"].Value)) {
+					add("PRIVACY: %s was sent list settings %s that are not theirs", u.Username, short(e.ID))
+				}
 			}
 		}
 	}
@@ -150,7 +154,7 @@ func (w *World) Verify(ctx context.Context) []string {
 		// Reminders are personal: once their owner loses access to the list,
 		// nobody can see them, so "missing" only means something while the
 		// owner can still see the task they belong to.
-		if e.typ == merge.TypeReminder && !w.ownerCanStillSee(e, ledger, union, views) {
+		if merge.Personal(e.typ) && !w.ownerCanStillSee(e, ledger, union, views) {
 			continue
 		}
 		seenLost[k] = true
@@ -258,6 +262,20 @@ func tail(s string) string {
 // ownerCanStillSee reports whether the user who wrote a reminder still has
 // access to the list its task lives in.
 func (w *World) ownerCanStillSee(rem *entry, ledger []*entry, union map[key]serverRow, views map[string]store.PullResult) bool {
+	if rem.typ == merge.TypeListPref {
+		// List settings name their list directly.
+		for _, e := range ledger {
+			if e.typ == merge.TypeListPref && e.id == rem.id && e.field == "list_id" {
+				listID := mustStr(json.RawMessage(e.value))
+				for _, l := range views[rem.user].Lists {
+					if l.ID == listID {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
 	var taskID string
 	for _, e := range ledger {
 		if e.typ == merge.TypeReminder && e.id == rem.id && e.field == "task_id" {

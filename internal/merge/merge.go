@@ -20,6 +20,9 @@ import (
 // MaxClockSkew is how far in the future an incoming stamp may be.
 const MaxClockSkew = 24 * time.Hour
 
+// Stamp re-exports the clock stamp type for callers that only deal with merging.
+type Stamp = hlc.Stamp
+
 type FieldState struct {
 	Value json.RawMessage `json:"value"`
 	Stamp hlc.Stamp       `json:"stamp"`

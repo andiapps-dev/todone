@@ -1,0 +1,191 @@
+// Application state shared by every screen. The engine owns the data; this file
+// owns "which screen am I on, who am I, and what should the user be told".
+
+import { Api, AuthError, NetworkError, type ConflictItem, type Me } from './lib/api';
+import { Engine } from './lib/engine';
+import { disable as disablePush } from './lib/push';
+
+export type Phase = 'loading' | 'signedOut' | 'needsNetwork' | 'ready' | 'error';
+
+export interface Toast {
+  id: number;
+  text: string;
+  undo?: () => void;
+  label: string;
+}
+
+export type Route =
+  | { name: 'lists' }
+  | { name: 'list'; id: string; task?: string }
+  | { name: 'review' }
+  | { name: 'reminders' }
+  | { name: 'notifications' }
+  | { name: 'search'; list?: string };
+
+const SEARCH_ROUTE = /^#\/search(?:\/([0-9a-f-]{36}))?$/;
+const LIST_ROUTE = /^#\/l\/([0-9a-f-]{36})(?:\/t\/([0-9a-f-]{36}))?$/;
+
+export function parseRoute(hash: string): Route {
+  if (hash === '#/review') return { name: 'review' };
+  if (hash === '#/reminders') return { name: 'reminders' };
+  if (hash === '#/notifications') return { name: 'notifications' };
+  const sm = SEARCH_ROUTE.exec(hash);
+  if (sm) return { name: 'search', list: sm[1] };
+  const m = LIST_ROUTE.exec(hash);
+  return m ? { name: 'list', id: m[1], task: m[2] } : { name: 'lists' };
+}
+
+const USER_KEY = 'todone.user';
+
+class App {
+  /** The sync engine; raw so Svelte does not wrap the whole data model in proxies. */
+  engine: Engine | null = $state.raw(null);
+  /** Bumped whenever the engine's data or status changes; components read it to re-render. */
+  version = $state(0);
+  phase: Phase = $state('loading');
+  user: Me | null = $state(null);
+  error = $state('');
+  toast: Toast | null = $state(null);
+  /** Edits of mine that someone else's edit replaced, waiting for me to review. */
+  conflicts: ConflictItem[] = $state([]);
+  route: Route = $state(parseRoute(typeof location === 'undefined' ? '' : location.hash));
+
+  /** Wall-clock time, refreshed every 30 s, so "due now" updates while the app is open. */
+  nowMs = $state(Date.now());
+
+  readonly api = new Api();
+  private toastTimer: ReturnType<typeof setTimeout> | undefined;
+  private toastSeq = 0;
+  private lastConflictCheck: number | null = null;
+
+  async init(): Promise<void> {
+    window.addEventListener('hashchange', () => (this.route = parseRoute(location.hash)));
+    setInterval(() => (this.nowMs = Date.now()), 30_000);
+    // The notification's Done/Snooze buttons changed something on the server.
+    navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
+      if (e.data?.type === 'sync') void this.engine?.sync();
+    });
+
+    let me: Me | null = null;
+    try {
+      me = await this.api.me();
+      localStorage.setItem(USER_KEY, JSON.stringify(me));
+    } catch (e) {
+      if (e instanceof AuthError) {
+        this.phase = 'signedOut';
+        return;
+      }
+      // Offline (or the server is unwell): carry on as the last signed-in user.
+      try {
+        me = JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as Me | null;
+      } catch {
+        me = null;
+      }
+      if (!me) {
+        this.phase = e instanceof NetworkError ? 'needsNetwork' : 'error';
+        this.error = (e as Error).message;
+        return;
+      }
+    }
+    this.user = me;
+    try {
+      // One local database per person, so a shared device never mixes accounts.
+      const engine = await Engine.open({ api: this.api, dbName: `todone-${me.id}`, userId: me.id });
+      engine.subscribe(() => {
+        this.version++;
+        // After each successful sync, see whether anyone's edit replaced mine.
+        const { state, lastSync } = engine.status;
+        if (state === 'idle' && lastSync !== null && lastSync !== this.lastConflictCheck) {
+          this.lastConflictCheck = lastSync;
+          void this.loadConflicts();
+        }
+      });
+      this.engine = engine;
+      this.phase = 'ready';
+      engine.start();
+    } catch (e) {
+      this.phase = 'error';
+      this.error = `Could not open the local database: ${(e as Error).message}`;
+    }
+  }
+
+  /** Fetch the review inbox. Ordering changes are not worth anyone's attention, so they are cleared quietly. */
+  async loadConflicts(): Promise<void> {
+    try {
+      const all = await this.api.conflicts();
+      const order = all.filter((c) => c.field === 'position');
+      for (const c of order) void this.api.dismissConflict(c.id).catch(() => {});
+      this.conflicts = all.filter((c) => c.field !== 'position');
+    } catch {
+      /* offline or signed out: keep what we have */
+    }
+  }
+
+  private sheetPushed = false;
+
+  /** Open a task's details. It is a real history entry, so the Back button closes it. */
+  openTask(listId: string, taskId: string): void {
+    this.sheetPushed = true;
+    location.hash = `#/l/${listId}/t/${taskId}`;
+  }
+
+  closeTask(listId: string): void {
+    if (this.sheetPushed) {
+      this.sheetPushed = false;
+      history.back();
+    } else {
+      // Opened from a link: there is no entry to go back to, so replace this one.
+      history.replaceState(null, '', `#/l/${listId}`);
+      this.route = parseRoute(location.hash);
+    }
+  }
+
+  today(): string {
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  say(text: string, undo?: () => void, label = 'Undo'): void {
+    clearTimeout(this.toastTimer);
+    this.toast = { id: ++this.toastSeq, text, undo, label };
+    this.toastTimer = setTimeout(() => (this.toast = null), undo ? 8000 : 4000);
+  }
+
+  dismissToast(): void {
+    clearTimeout(this.toastTimer);
+    this.toast = null;
+  }
+
+  /** Run a user action, turning a refusal (e.g. read-only list) into a message instead of a crash. */
+  run(fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      this.say((e as Error).message);
+    }
+  }
+
+  async signOut(): Promise<void> {
+    const pending = this.engine?.status.pending ?? 0;
+    if (pending > 0 && !confirm(`${pending} change${pending === 1 ? '' : 's'} on this device have not synced yet and will be lost. Sign out anyway?`)) return;
+    try {
+      // Stop reminders reaching this device for the person signing out.
+      await disablePush(this.api).catch(() => {});
+      await this.api.logout();
+    } catch {
+      this.say('Connect to the internet to sign out.');
+      return;
+    }
+    const id = this.user?.id;
+    this.engine?.stop();
+    this.engine?.close();
+    this.engine = null;
+    if (id) indexedDB.deleteDatabase(`todone-${id}`); // nothing of theirs stays on a shared device
+    localStorage.removeItem(USER_KEY);
+    this.user = null;
+    this.phase = 'signedOut';
+  }
+}
+
+export const app = new App();

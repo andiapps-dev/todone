@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -42,7 +44,16 @@ type fakeIDP struct {
 	profileInUserinfoOnly bool
 	userinfo              func(c map[string]any) // mutate the userinfo response
 	userinfoFail          bool                   // userinfo answers 500
-	userinfoCalls         int
+
+	// LDAP groups the provider reports. groupsInUserinfoOnly mimics Authelia
+	// (not in the ID token); noGroups sends no groups claim at all.
+	groups               []string
+	groupsInUserinfoOnly bool
+	noGroups             bool
+	// Like Authelia, groups are only released if the client asked for the
+	// "groups" scope; set by authorize from the request.
+	groupsScope   bool
+	userinfoCalls int
 }
 
 type idpCode struct {
@@ -86,6 +97,7 @@ func (f *fakeIDP) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad authorize request", 400)
 		return
 	}
+	f.groupsScope = strings.Contains(" "+q.Get("scope")+" ", " groups ")
 	code := base64.RawURLEncoding.EncodeToString([]byte(time.Now().String()))
 	f.mu.Lock()
 	f.codes[code] = idpCode{challenge: q.Get("code_challenge"), nonce: q.Get("nonce"), redirect: q.Get("redirect_uri"), user: "sam"}
@@ -124,6 +136,9 @@ func (f *fakeIDP) token(w http.ResponseWriter, r *http.Request) {
 		"iss": f.srv.URL, "sub": "authelia-sub-" + c.user, "aud": f.clientID, "nonce": c.nonce,
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
 		"preferred_username": c.user, "name": "Sam Example", "email": c.user + "@example.org",
+	}
+	if f.groupsScope && !f.noGroups && !f.groupsInUserinfoOnly {
+		claims["groups"] = f.groups
 	}
 	if f.profileInUserinfoOnly {
 		delete(claims, "preferred_username")
@@ -167,6 +182,9 @@ func (f *fakeIDP) userinfoHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info := map[string]any{"sub": "authelia-sub-" + user, "preferred_username": user, "name": "Sam Example", "email": user + "@example.org"}
+	if f.groupsScope && !f.noGroups {
+		info["groups"] = f.groups
+	}
 	if f.userinfo != nil {
 		f.userinfo(info)
 	}
@@ -494,5 +512,250 @@ func TestOIDCUserinfoFailureIsAFriendlyError(t *testing.T) {
 		if c.Name == auth.SessionCookie && c.Value != "" {
 			t.Fatal("a session was issued although the profile could not be read")
 		}
+	}
+}
+
+// ---- LDAP group access ----
+
+func gatedEnv(t *testing.T, groups ...string) (*env, *fakeIDP) {
+	t.Helper()
+	idp := newFakeIDP(t)
+	idp.groups = groups
+	e := newEnv(t, envOpts{auth: func(c *auth.Config) {
+		c.Issuer = idp.srv.URL
+		c.UserGroup, c.AdminGroup = "App-ToDone", "App-ToDone-Admin"
+	}})
+	return e, idp
+}
+
+func me(t *testing.T, b *browser, base string) (code int, who struct {
+	Username string `json:"username"`
+	IsAdmin  bool   `json:"isAdmin"`
+}) {
+	t.Helper()
+	res, err := b.c.Get(base + "/api/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	_ = json.NewDecoder(res.Body).Decode(&who)
+	return res.StatusCode, who
+}
+
+func userCount(t *testing.T) int {
+	var n int
+	rawDB.QueryRow(`SELECT count(*) FROM users`).Scan(&n)
+	return n
+}
+
+func TestOnlyGroupMembersMaySignIn(t *testing.T) {
+	cases := []struct {
+		name   string
+		groups []string
+		admin  bool
+	}{
+		{"a member", []string{"App-ToDone"}, false},
+		{"a member among other groups", []string{"Domain Users", "App-Komga", "App-ToDone"}, false},
+		{"an admin", []string{"App-ToDone-Admin"}, true},
+		{"an admin who is also a member", []string{"App-ToDone", "App-ToDone-Admin"}, true},
+		{"group names match regardless of case", []string{"app-todone"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _ := gatedEnv(t, tc.groups...)
+			b := newBrowser()
+			cb, _ := b.signIn(t, e.base, "")
+			if cb.StatusCode != 302 {
+				t.Fatalf("login refused: %d", cb.StatusCode)
+			}
+			code, who := me(t, b, e.base)
+			if code != 200 || who.Username != "sam" || who.IsAdmin != tc.admin {
+				t.Fatalf("me = %d %+v, want admin=%v", code, who, tc.admin)
+			}
+		})
+	}
+}
+
+func TestPeopleOutsideTheGroupsAreRefused(t *testing.T) {
+	cases := map[string][]string{
+		"in other groups only":            {"Domain Users", "App-Komga", "App-Komga-Admin"},
+		"in no groups at all":             {},
+		"a similar but different name":    {"App-ToDone-Viewer", "ToDone", "App-ToDon"},
+		"a group that merely contains it": {"Not-App-ToDone"},
+	}
+	for name, groups := range cases {
+		t.Run(name, func(t *testing.T) {
+			e, _ := gatedEnv(t, groups...)
+			b := newBrowser()
+			cb, _ := b.signIn(t, e.base, "")
+			if cb.StatusCode != 403 {
+				t.Fatalf("status %d, want 403", cb.StatusCode)
+			}
+			for _, c := range cb.Cookies() {
+				if c.Name == auth.SessionCookie && c.Value != "" {
+					t.Fatal("a session was issued to someone outside the groups")
+				}
+			}
+			if userCount(t) != 0 {
+				t.Fatal("an account was created for someone outside the groups")
+			}
+			if code, _ := me(t, b, e.base); code != 401 {
+				t.Fatalf("/api/me = %d", code)
+			}
+		})
+	}
+}
+
+func TestRefusalNamesTheGroupToAskFor(t *testing.T) {
+	e, _ := gatedEnv(t, "Domain Users")
+	b := newBrowser()
+	r1 := b.get(t, e.base+"/auth/login")
+	r2 := b.get(t, r1.Header.Get("Location"))
+	res, err := b.c.Get(r2.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 403 || !strings.Contains(string(body), "App-ToDone") {
+		t.Fatalf("%d %q: the message should say which group to ask for", res.StatusCode, body)
+	}
+}
+
+func TestGroupsFromUserinfoLikeAuthelia(t *testing.T) {
+	// Authelia keeps groups out of the ID token as it does the profile.
+	e, idp := gatedEnv(t, "App-ToDone-Admin")
+	idp.groupsInUserinfoOnly = true
+	b := newBrowser()
+	if cb, _ := b.signIn(t, e.base, ""); cb.StatusCode != 302 {
+		t.Fatalf("login: %d", cb.StatusCode)
+	}
+	if code, who := me(t, b, e.base); code != 200 || !who.IsAdmin {
+		t.Fatalf("groups from userinfo were not honoured: %d %+v", code, who)
+	}
+	if idp.userinfoCalls != 1 {
+		t.Fatalf("userinfo calls = %d", idp.userinfoCalls)
+	}
+}
+
+func TestNoGroupInformationMeansNoAccess(t *testing.T) {
+	// If the provider is not configured to send groups, the app cannot tell a
+	// family member from a stranger: it must refuse everyone, not admit everyone.
+	e, idp := gatedEnv(t)
+	idp.noGroups = true
+	b := newBrowser()
+	r1 := b.get(t, e.base+"/auth/login")
+	r2 := b.get(t, r1.Header.Get("Location"))
+	res, err := b.c.Get(r2.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 403 {
+		t.Fatalf("status %d, want 403", res.StatusCode)
+	}
+	// A misconfigured provider is a different problem from an unauthorised
+	// person, and the message must say so (it tells an admin what to fix).
+	if !strings.Contains(string(body), "could not check which groups") {
+		t.Fatalf("message %q does not explain the groups could not be checked", body)
+	}
+	if userCount(t) != 0 {
+		t.Fatal("an account was created without any group information")
+	}
+}
+
+func TestRemovingSomeoneFromTheGroupEndsTheirSessions(t *testing.T) {
+	e, idp := gatedEnv(t, "App-ToDone")
+	b := newBrowser()
+	b.signIn(t, e.base, "")
+	if code, _ := me(t, b, e.base); code != 200 {
+		t.Fatalf("first sign-in: %d", code)
+	}
+
+	idp.groups = []string{"Domain Users"} // removed from App-ToDone in LDAP
+	other := newBrowser()
+	if cb, _ := other.signIn(t, e.base, ""); cb.StatusCode != 403 {
+		t.Fatalf("a removed member signed in again: %d", cb.StatusCode)
+	}
+	if code, _ := me(t, b, e.base); code != 401 {
+		t.Fatalf("the session they already held survived their removal: %d", code)
+	}
+}
+
+func TestSignInRefreshesGroupsAndAdminStatus(t *testing.T) {
+	e, idp := gatedEnv(t, "App-ToDone", "App-ToDone-Admin")
+	b := newBrowser()
+	b.signIn(t, e.base, "")
+	if _, who := me(t, b, e.base); !who.IsAdmin {
+		t.Fatal("not an admin at first")
+	}
+	idp.groups = []string{"App-ToDone"} // demoted in LDAP
+	b2 := newBrowser()
+	b2.signIn(t, e.base, "")
+	if _, who := me(t, b2, e.base); who.IsAdmin {
+		t.Fatal("still an admin after being removed from the admin group")
+	}
+}
+
+func TestSessionsHaveAHardLifetime(t *testing.T) {
+	e, _ := gatedEnv(t, "App-ToDone")
+	testStore.SetSessionMaxAge(30 * 24 * time.Hour)
+	t.Cleanup(func() { testStore.SetSessionMaxAge(0); testStore.SetClock(time.Now) })
+
+	b := newBrowser()
+	b.signIn(t, e.base, "")
+	now := time.Now()
+	testStore.SetClock(func() time.Time { return now })
+	// Used every few weeks, the sliding expiry would keep this alive forever.
+	for i := 0; i < 3; i++ {
+		now = now.Add(9 * 24 * time.Hour)
+		if code, _ := me(t, b, e.base); code != 200 {
+			t.Fatalf("an active session ended early (day %d): %d", (i+1)*9, code)
+		}
+	}
+	now = now.Add(5 * 24 * time.Hour) // day 32: past the hard limit
+	if code, _ := me(t, b, e.base); code != 401 {
+		t.Fatalf("a 32-day-old session is still valid: %d", code)
+	}
+}
+
+func TestABlockedPersonCannotSignIn(t *testing.T) {
+	e, _ := gatedEnv(t, "App-ToDone")
+	first := newBrowser()
+	first.signIn(t, e.base, "")
+	var id string
+	rawDB.QueryRow(`SELECT id FROM users WHERE username='sam'`).Scan(&id)
+	if err := testStore.RevokeUser(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	cb, _ := newBrowser().signIn(t, e.base, "")
+	if cb.StatusCode != 403 {
+		t.Fatalf("a blocked person signed in: %d", cb.StatusCode)
+	}
+	if code, _ := me(t, first, e.base); code != 401 {
+		t.Fatalf("a blocked person's existing session still works: %d", code)
+	}
+	if err := testStore.RestoreUser(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if cb, _ := newBrowser().signIn(t, e.base, ""); cb.StatusCode != 302 {
+		t.Fatalf("a restored person cannot sign in: %d", cb.StatusCode)
+	}
+}
+
+// The block must hold even where the sessions were not deleted (defence in
+// depth: the flag itself kills a session, not just the clean-up that revoke does).
+func TestTheBlockFlagAloneKillsASession(t *testing.T) {
+	e := newEnv(t)
+	kim := e.signIn("kim")
+	if r := kim.do("GET", "/api/me", nil); r.code != 200 {
+		t.Fatalf("before: %d", r.code)
+	}
+	if _, err := rawDB.Exec(`UPDATE users SET disabled=true WHERE id=$1`, kim.user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := kim.do("GET", "/api/me", nil); r.code != 401 {
+		t.Fatalf("a blocked person's still-stored session works: %d", r.code)
 	}
 }

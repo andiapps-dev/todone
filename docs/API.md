@@ -8,7 +8,7 @@ never a redirect** (a service worker's `fetch` cannot follow a login page).
 
 Authelia (OpenID Connect, authorization-code flow with PKCE) is used **once**
 to establish who you are; ToDone then issues its own long-lived session
-(`todone_session`, 180 days, sliding, HttpOnly, SameSite=Lax, Secure over
+(`todone_session`, one year from sign-in, HttpOnly, SameSite=Lax, Secure over
 HTTPS). Authelia's own tokens last 1h/90m, which would sign the family out of
 a PWA constantly.
 
@@ -40,6 +40,12 @@ they have signed in once.
 | `DELETE /api/lists/{id}/members/{userId}` | 204. Owner removes anyone; a member may remove themselves. |
 | `GET /api/conflicts` | `{conflicts:[{id,listId,entityType,entityId,field,yourValue,keptValue,…}]}` |
 | `POST /api/conflicts/{id}/dismiss` | 204 |
+| `GET /api/push/config` | `{enabled, publicKey}`: whether web push is set up, and the key browsers subscribe with |
+| `POST /api/push/subscribe` | `{endpoint, keys:{p256dh,auth}, label}` → 204. The endpoint must be a real push service over HTTPS (Google, Mozilla, Apple, Windows); anything else is 400, because the server POSTs to it. Registering a device someone else used moves it to you. |
+| `POST /api/push/unsubscribe` | `{endpoint}` → 204 (your own devices only) |
+| `POST /api/push/test` | Sends a test notification to your devices → `{devices, sent, failed}`; dead devices are dropped |
+| `POST /api/reminders/{id}/snooze` | `{minutes?}` (1-1440, default 10; body optional) → 204. Used by the notification's Snooze button |
+| `POST /api/reminders/{id}/done` | → 204. Completes the reminder's task; 403 for a view-only member. Used by the Done button |
 | `GET /healthz` | `ok` |
 | `GET /signin` | A small page to sign in and run an end-to-end sync check (public; no session needed to load it) |
 
@@ -72,8 +78,19 @@ A `Change` is `{type:"list"|"task"|"reminder", id, fields:{name:{value,stamp,bas
 | No access to a list | 404 (indistinguishable from "does not exist") |
 | Forbidden action on a list you can see | 403 |
 
+## Reminders
+
+A reminder is an entity (`type:"reminder"`, fields `task_id`, `remind_at` as an
+RFC 3339 instant, `deleted`) owned by the person who set it: other members of the
+list never receive it. Its id is derived (UUIDv5 of `userId|taskId`), so there is
+one per person per task. A scheduler on the server announces each reminder time
+once, by Web Push, when it falls due; a reminder set offline and synced after its
+time fires at once; ones more than seven days overdue are not announced (the
+in-app list still shows them). Snooze and Done from a notification are ordinary
+later edits made by the server's own clock, so they sync to every device.
+
 ## Not built yet
 
-Web Push subscriptions and the reminder scheduler (the spike has them on
-SQLite), rate limiting (relies on the proxy), and Postgres LISTEN/NOTIFY for
-events (needed only with more than one replica).
+Rate limiting (relies on the proxy), and Postgres LISTEN/NOTIFY for events and
+the reminder scheduler (needed only with more than one replica: both are
+in-process, so a second replica would announce reminders twice).

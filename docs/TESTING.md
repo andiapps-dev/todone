@@ -19,8 +19,36 @@ each package works in its own schema, so `go test ./...` is safe in parallel.
 | `internal/store` | Authorization (private by default, viewer/editor/owner), the three-level rule, cross-list write attempts, per-list version numbers with 25 truly concurrent writers, incremental pulls that never skip a change, migrations | yes |
 | `internal/api` | The HTTP layer: every route requires a session (clean 401 JSON, never a redirect), session expiry/sliding/logout, tokens stored hashed, cross-origin writes refused, body and batch limits, sharing rules, the conflict inbox, and the live-update stream (who is nudged, who is not, keepalives, cleanup, the per-user cap) | yes |
 | `internal/api` (OIDC) | The Authelia login against a **fake provider that really signs RS256 tokens and enforces PKCE**: login CSRF, replayed/forged callbacks, wrong audience/issuer/nonce/expiry/signing key, missing username, open redirects, Secure cookies over HTTPS. Each protection was removed in turn to confirm a test fails. | yes |
+| `internal/reminders` | The scheduler and sender: each due reminder is announced once to every device of its owner; late and edited reminders; closed tasks, deleted reminders/lists, removed members and ten-day-old reminders are skipped; dead devices are dropped; failures retry and then give up; Snooze and Done as the server performs them; the real sender produces a VAPID-signed, encrypted request and never follows a redirect; only genuine push services are accepted as endpoints (SSRF). Five planted bugs in the due-reminder query each fail a test. | yes |
 | `internal/sim` | **The whole system with several users and devices at once** (below), against the store | yes |
 | `internal/api` (sim) | The same simulation with every device talking to the **real HTTP API** as a signed-in user, sequential and concurrent | yes |
+
+## The web client (`web/`)
+
+```
+./shots.sh /some/dir [light|dark]   # photograph the screens (phone size) with realistic data
+./test-web.sh        # unit + conformance tests, and the engine against the real Go API and Postgres
+./e2e.sh             # builds the app and drives it in headless Chrome against the real server
+./web.sh npm run check   # type-check the Svelte components
+```
+
+Node and npm run in a throwaway container (`web.sh`), so nothing is installed on
+the host.
+
+| Test | What it proves |
+|---|---|
+| `tests/conformance.test.ts` | The TypeScript clock, ordering keys, field validation and merge produce **exactly** what Go does, replaying 6,000+ Go-generated vectors (`web/testdata/vectors.json`; a Go test fails if they drift). Planting a bug in each module fails the suite. |
+| `tests/engine.test.ts` | The sync engine: offline work, restarts, retried pushes, sharing, concurrent edits, "use mine" conflict resolution, rejections and rebuilds, expired sessions, live nudges, and auto-sync after an edit. 12+ tests run against the real server. |
+| `e2e/` (`./e2e.sh`) | The whole app in Chrome (reminders included: set one, see it due, Snooze and Done from the Reminders list, offline, and a real push message turned into a notification with Done/Snooze by the service worker): signed-out state, creating lists/tasks/subtasks, bulk check with undo, drag-to-reorder, and the core promise: **go offline, reload, keep working, reconnect and watch it sync**, plus an offline edit surviving a reload; and, in **two separate browsers**, sharing (the list appearing live on the other person's phone, their edit arriving without a reload, view-only locking their screen, removal) and a real edit conflict resolved with "Use mine". |
+
+Design work starts from `./shots.sh`, which seeds a realistic account (shared list,
+subtasks, overdue and finished items, a reminder) and writes PNGs of each screen
+in light or dark, so changes are judged by looking, not by reading markup.
+
+The e2e runs found real bugs the unit tests could not: nothing triggered a sync
+after a local edit (it waited for the next timer), and sharing a list seconds
+after creating it failed (the list had not reached the server yet; the People
+panel now syncs first and no longer mislabels that error).
 
 ## The multi-user simulation (`internal/sim`)
 

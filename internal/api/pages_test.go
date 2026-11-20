@@ -28,3 +28,17 @@ func TestSigninPageIsPublicAndLockedDown(t *testing.T) {
 		t.Error("missing nosniff")
 	}
 }
+
+func TestRootLeadsToTheSigninPage(t *testing.T) {
+	e := newEnv(t)
+	e.srv.SetPages(fstest.MapFS{"signin.html": {Data: []byte("x")}})
+	e.ts.Config.Handler = e.srv.Handler()
+	r := e.raw("", "GET", "/", nil)
+	if r.code != 302 || r.h.Get("Location") != "/signin" {
+		t.Fatalf("/ -> %d %q", r.code, r.h.Get("Location"))
+	}
+	// Only the exact root: unknown paths are still 404, not swallowed by the redirect.
+	if r := e.raw("", "GET", "/nope", nil); r.code != 404 {
+		t.Fatalf("/nope -> %d", r.code)
+	}
+}

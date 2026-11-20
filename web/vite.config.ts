@@ -1,0 +1,62 @@
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import { defineConfig, type Plugin, type ResolvedConfig } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+
+// After the build, list every emitted file and generate sw.js from the template
+// with a version that is a hash of their contents.
+function serviceWorker(): Plugin {
+  let config: ResolvedConfig;
+  return {
+    name: 'todone-service-worker',
+    apply: 'build',
+    configResolved(c) {
+      config = c;
+    },
+    closeBundle() {
+      const out = resolve(config.root, config.build.outDir);
+      const files: string[] = [];
+      const walk = (dir: string) => {
+        for (const name of readdirSync(dir)) {
+          const p = join(dir, name);
+          if (statSync(p).isDirectory()) walk(p);
+          else files.push('/' + relative(out, p).split(sep).join('/'));
+        }
+      };
+      walk(out);
+      const precache = files.filter((f) => f !== '/sw.js' && f !== '/index.html').sort();
+      const hash = createHash('sha256');
+      for (const f of ['/index.html', ...precache]) {
+        hash.update(f);
+        hash.update(readFileSync(join(out, f)));
+      }
+      const version = hash.digest('hex').slice(0, 12);
+      const tpl = readFileSync(resolve(config.root, 'sw.template.js'), 'utf8');
+      writeFileSync(
+        join(out, 'sw.js'),
+        tpl.replace('__VERSION__', version).replace('__PRECACHE__', JSON.stringify(['/', ...precache], null, 2)),
+      );
+    },
+  };
+}
+
+// The built app is embedded into the Go server (static/app) and served at the
+// site root. In the dev container web.sh mounts that folder at /out.
+export default defineConfig({
+  base: '/',
+  plugins: [svelte(), serviceWorker()],
+  build: {
+    outDir: process.env.OUT_DIR ?? '../static/app',
+    emptyOutDir: true,
+    sourcemap: false,
+    target: 'es2022',
+  },
+  server: {
+    proxy: process.env.TODONE_API ? { '/api': process.env.TODONE_API, '/auth': process.env.TODONE_API } : undefined,
+  },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    environment: 'node',
+  },
+});

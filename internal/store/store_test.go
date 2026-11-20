@@ -412,6 +412,45 @@ func TestRemindersArePersonal(t *testing.T) {
 	}
 }
 
+func TestListSettingsArePersonal(t *testing.T) {
+	s := requireDB(t)
+	sam, kim := mkUser(t, s, "sam"), mkUser(t, s, "kim")
+	ds, dk := newDev(t, "samphone"), newDev(t, "kimphone")
+	list, other := newID(), newID()
+	mustOK(t, push(t, s, sam, ds.list(list, "L"), ds.list(other, "Other")))
+	_ = s.SetMember(ctx, sam.ID, list, kim.ID, "viewer") // even read-only members have their own settings
+
+	prefSam, prefKim := merge.ListPrefID(sam.ID, list), merge.ListPrefID(kim.ID, list)
+	mustOK(t, push(t, s, sam, ds.change(merge.TypeListPref, prefSam, "list_id", list, "pinned", true, "color", "red")))
+	mustOK(t, push(t, s, kim, dk.change(merge.TypeListPref, prefKim, "list_id", list, "archived", true)))
+
+	seen := func(u User) (ids []string) {
+		for _, e := range pull(t, s, u, nil).Entities {
+			if e.Type == merge.TypeListPref {
+				ids = append(ids, e.ID)
+			}
+		}
+		return
+	}
+	if ids := seen(sam); len(ids) != 1 || ids[0] != prefSam {
+		t.Fatalf("sam sees %v, want only his own", ids)
+	}
+	if ids := seen(kim); len(ids) != 1 || ids[0] != prefKim {
+		t.Fatalf("kim sees %v, want only her own", ids)
+	}
+
+	for name, c := range map[string]merge.Change{
+		"editing someone else's settings": dk.change(merge.TypeListPref, prefSam, "pinned", false),
+		"a settings id that is not mine":  dk.change(merge.TypeListPref, newID(), "list_id", list, "pinned", true),
+		"an unknown colour":               dk.change(merge.TypeListPref, prefKim, "color", "magenta"),
+		"a list I cannot see":             dk.change(merge.TypeListPref, merge.ListPrefID(kim.ID, other), "list_id", other, "pinned", true),
+	} {
+		if res := push(t, s, kim, c); res[0].OK {
+			t.Fatalf("accepted %s", name)
+		}
+	}
+}
+
 func TestConflictIsStoredAndShownToTheLoser(t *testing.T) {
 	s := requireDB(t)
 	sam, kim := mkUser(t, s, "sam"), mkUser(t, s, "kim")

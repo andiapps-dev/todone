@@ -90,6 +90,26 @@ generates a key strictly between theirs without touching any other row, so two
 people reordering offline do not clash. Equal keys (two devices inserting into
 the same gap) are ordered by id, which is deterministic on every device.
 
+## Interface
+
+Principle: the main screens are quiet, and everything else is one tap away.
+
+- **A task is one line**: checkbox, title, and small chips only when something is
+  set (subtask progress, due date, reminder). Tapping it opens a **detail sheet**
+  with notes, due date, reminder, subtasks (with Check all / Uncheck all and undo)
+  and Delete. The sheet is part of the address (`#/l/<list>/t/<task>`), so the
+  Back button closes it.
+- **Adding is at the bottom**, where a thumb reaches, and stays focused for rapid entry.
+- **List options** (people, sort, rename, delete) live in a ⋯ menu. Sort is a view
+  (My order, A to Z, Due date); finished tasks always sink into a collapsible
+  **Completed** group, which is the "sort by completion status".
+- **Completed lists**: a list whose tasks are all done (and which has at least
+  one) moves into a **Completed** group at the bottom of the Lists screen,
+  collapsed by default; un-ticking a task brings it back.
+- **Sync status** is a small dot that only becomes words when there is something
+  to say (offline, syncing, N waiting, a problem), and appears on every screen.
+- Light and dark themes, 44-pixel touch targets, 16-pixel inputs (no iOS zoom).
+
 ## Reminders and platform limits
 
 - **Online:** the server schedules the push (already proven on iPhone and
@@ -116,7 +136,7 @@ the same gap) are ordered by id, which is deterministic on every device.
 4. Auth (Authelia OIDC) and the HTTP/SSE API ([API.md](API.md)). **Done**;
    the simulation also runs over HTTP. Not deployed: needs the database,
    a secrets manager items and the Authelia client ([DEPLOY.md](DEPLOY.md)).
-5. Local-first PWA: local database, queue, UI for lists/tasks/subtasks. *Next.* The
+5. Local-first PWA (Svelte + Vite + TypeScript). **Slices 1-2 done**: engine, offline shell, lists, tasks, subtasks, sorting, drag order, bulk check with undo, statistics. **Sharing UI and the conflict review are done too** (People panel, plain-words Review screen). **Reminders are done** (slice 5): per-person reminders, web push with Done/Snooze buttons, the in-app Reminders list as the offline fallback, and a Notifications screen with per-platform instructions. Remaining: recurring reminders and a people picker for sharing (both beyond the must-have list). The
    simulated `Client` (`internal/sim/client.go`) is the reference for what it
    must do (base stamps, cursor rules, rebuilding after a rejection).
 6. Reminders, in-app view, sharing UI, statistics, polish.

@@ -17,6 +17,7 @@ import (
 
 	"todone-web-api/internal/api"
 	"todone-web-api/internal/auth"
+	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
 )
 
@@ -51,7 +52,12 @@ func main() {
 	}
 	defer st.Close()
 
-	days, _ := strconv.Atoi(env("SESSION_DAYS", "180"))
+	days, _ := strconv.Atoi(env("SESSION_DAYS", "365"))
+	// A sign-in lasts at most this long however active the person is; then they
+	// pass through Authelia again (and their group is re-checked). One year:
+	// people sign in once a year, not every month.
+	maxDays, _ := strconv.Atoi(env("SESSION_MAX_DAYS", "365"))
+	st.SetSessionMaxAge(time.Duration(maxDays) * 24 * time.Hour)
 	baseURL := need("BASE_URL")
 	a, err := auth.New(auth.Config{
 		Issuer:       need("OIDC_ISSUER"),
@@ -59,6 +65,9 @@ func main() {
 		ClientSecret: need("OIDC_CLIENT_SECRET"),
 		BaseURL:      baseURL,
 		SessionTTL:   time.Duration(days) * 24 * time.Hour,
+		// Only members of these LDAP groups (through Authelia) may sign in.
+		UserGroup:  env("ACCESS_GROUP", "App-ToDone"),
+		AdminGroup: env("ADMIN_GROUP", "App-ToDone-Admin"),
 	}, st)
 	if err != nil {
 		slog.Error("auth", "err", err)
@@ -72,9 +81,26 @@ func main() {
 
 	pages, _ := fs.Sub(staticFS, "static")
 	srv.SetPages(pages)
+	// The built PWA (npm run build writes static/app). Absent on a fresh clone;
+	// then / redirects to the sign-in check page.
+	if appFS, err := fs.Sub(staticFS, "static/app"); err == nil {
+		srv.SetApp(appFS)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	// Web push for reminders. Optional: without VAPID keys everything else works
+	// and the in-app reminders view is the only notification.
+	if pub, priv := os.Getenv("VAPID_PUBLIC_KEY"), os.Getenv("VAPID_PRIVATE_KEY"); pub != "" && priv != "" {
+		snoozeMin, _ := strconv.Atoi(env("REMINDER_SNOOZE_MINUTES", "10"))
+		sender := reminders.NewWebPush(pub, priv, env("VAPID_SUBJECT", baseURL))
+		srv.SetPush(sender, pub, time.Duration(snoozeMin)*time.Minute)
+		go (&reminders.Scheduler{Store: st, Sender: sender, SnoozeMinutes: snoozeMin}).Run(ctx)
+		slog.Info("web push reminders enabled")
+	} else {
+		slog.Warn("VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY not set: push reminders are disabled")
+	}
 	go func() { // tidy expired sessions once a day
 		t := time.NewTicker(24 * time.Hour)
 		defer t.Stop()

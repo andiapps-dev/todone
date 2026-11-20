@@ -501,9 +501,26 @@ func TestConflictInboxOverHTTP(t *testing.T) {
 	task := sam.addTask(list, "Dinner")
 	sam.share(list, kim, "editor")
 
-	// Both retitle without having seen each other's edit.
-	fromSam := sam.change("task", task, "title", "Pizza")
-	fromKim := kim.change("task", task, "title", "Tacos")
+	// Both start from the same synced version of the title...
+	var seen hlc.Stamp
+	for _, e := range sam.pull(nil).Entities {
+		if e.ID == task {
+			seen = e.Fields["title"].Stamp
+		}
+	}
+	kim.pull(nil)
+	sam.dev.Observe(seen)
+	kim.dev.Observe(seen)
+	based := func(p *person, v string) merge.Change {
+		c := p.change("task", task, "title", v)
+		f := c.Fields["title"]
+		f.Base = seen // what they were looking at when they edited
+		c.Fields["title"] = f
+		return c
+	}
+	// ...and each retitles it without having seen the other's edit.
+	fromSam := based(sam, "Pizza")
+	fromKim := based(kim, "Tacos")
 	first, second, loser := sam, kim, kim
 	if hlc.Compare(fromKim.Fields["title"].Stamp, fromSam.Fields["title"].Stamp) > 0 {
 		first, second, loser = kim, sam, sam
@@ -604,8 +621,10 @@ func TestEventsStreamNudgesTheRightPeople(t *testing.T) {
 	ls.waitFor("event: hello", 2*time.Second)
 
 	sam.addTask(list, "Milk")
-	line := ks.waitFor(list, 3*time.Second)
-	if line == "" || !strings.Contains(line, `"type":"list"`) {
+	// Wait for the "list changed" event specifically: the earlier share also sent
+	// Kim an "access" event, delivered asynchronously, which may arrive first.
+	line := ks.waitFor(`"type":"list"`, 3*time.Second)
+	if line == "" || !strings.Contains(line, list) {
 		t.Fatalf("kim was not told about the change (%q)", line)
 	}
 	if l := ls.waitFor(list, 700*time.Millisecond); l != "" {

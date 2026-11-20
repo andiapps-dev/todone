@@ -13,7 +13,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
+
 	_ "github.com/lib/pq"
+	"todone-web-api/internal/hlc"
 )
 
 //go:embed migrations/*.sql
@@ -37,6 +40,11 @@ type Store struct {
 	db     *sql.DB
 	now    func() time.Time
 	notify func(Event)
+	// srv stamps edits the server makes on a person's behalf (the notification
+	// buttons). Its node id never collides with a device's.
+	srv *hlc.Clock
+	// maxSessionAge caps a sign-in's lifetime even when sliding expiry would extend it.
+	maxSessionAge time.Duration
 }
 
 // SetNotifier registers a callback invoked (after commit) when a list changes
@@ -101,7 +109,12 @@ func Open(dsn string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &Store{db: db, now: time.Now}
+	srvClock, err := hlc.New("srv")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	s := &Store{db: db, now: time.Now, srv: srvClock}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -178,6 +191,10 @@ type User struct {
 	ID          string `json:"id"`
 	Username    string `json:"username"`
 	DisplayName string `json:"displayName"`
+	// IsAdmin comes from the App-ToDone-Admin LDAP group, refreshed at sign-in.
+	IsAdmin bool `json:"isAdmin"`
+	// Disabled is an admin's block; it is never sent to clients.
+	Disabled bool `json:"-"`
 }
 
 // UpsertUser creates or refreshes the local user for an OIDC login.
@@ -191,6 +208,39 @@ INSERT INTO users(id, sub, username, display_name) VALUES($1,$2,$3,$4)
 ON CONFLICT (sub) DO UPDATE SET username=EXCLUDED.username, display_name=EXCLUDED.display_name
 RETURNING id, username, display_name`, uuid.NewString(), sub, strings.ToLower(username), displayName).Scan(&u.ID, &u.Username, &u.DisplayName)
 	return u, err
+}
+
+// UpsertUserAccess is UpsertUser for a real sign-in: it also records the
+// person's LDAP groups and admin status as Authelia just reported them.
+func (s *Store) UpsertUserAccess(ctx context.Context, sub, username, displayName string, groups []string, isAdmin bool) (User, error) {
+	if sub == "" || username == "" {
+		return User{}, errors.New("sub and username are required")
+	}
+	if groups == nil {
+		groups = []string{}
+	}
+	var u User
+	err := s.db.QueryRowContext(ctx, `
+INSERT INTO users(id, sub, username, display_name, groups, is_admin, last_login_at) VALUES($1,$2,$3,$4,$5,$6,now())
+ON CONFLICT (sub) DO UPDATE SET username=EXCLUDED.username, display_name=EXCLUDED.display_name,
+  groups=EXCLUDED.groups, is_admin=EXCLUDED.is_admin, last_login_at=now()
+RETURNING id, username, display_name, is_admin, disabled`,
+		uuid.NewString(), sub, strings.ToLower(username), displayName, pq.Array(groups), isAdmin).
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.IsAdmin, &u.Disabled)
+	return u, err
+}
+
+// DenyAccess ends every session of the person with this identity. It is called
+// when a sign-in is refused for lack of group membership, so someone removed
+// from the group loses the sessions they already hold.
+func (s *Store) DenyAccess(ctx context.Context, sub string) error {
+	_, err := s.db.ExecContext(ctx, `
+DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE sub=$1)`, sub)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE users SET groups='{}', is_admin=false WHERE sub=$1`, sub)
+	return err
 }
 
 func (s *Store) UserByUsername(ctx context.Context, username string) (User, error) {
