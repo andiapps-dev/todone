@@ -103,6 +103,17 @@ class VoiceAdderTest {
         assertEquals(listOf("fixed-id", "fixed-id"), ids) // sent twice, same id
     }
 
+    @Test fun aSentenceFromTheWatchKeepsTheIdTheWatchMadeAcrossEveryRetry() {
+        // The watch makes the id, the phone sends it to the server and, if offline, resends it: one id all the way.
+        val ids = mutableListOf<String>()
+        val o = Outbox(MemoryStore())
+        val a = VoiceAdder(o, send = { ids += it.id; AddResult(Outcome.RETRY, "x") })
+        a.add("add milk to groceries", "Inbox", id = "from-the-watch")
+        a.flush()
+        assertEquals(listOf("from-the-watch", "from-the-watch"), ids)
+        assertEquals(listOf("from-the-watch"), o.all().map { it.id })
+    }
+
     @Test fun nothingSaidSendsNothing() {
         val r = adder().add("   ", "Inbox")
         assertEquals("There was nothing to add.", r.message)

@@ -108,6 +108,12 @@ var (
 // longest reading that does). Without a leading "add"/"put", an unmatched "to ..." is just part of the words ("go to the
 // store"); with one, it is taken as a destination that could not be found.
 func Route(sentence string, lists []List, tasks []Task) Plan {
+	return RouteWith(sentence, lists, tasks, nil)
+}
+
+// RouteWith is Route that also knows the names the person already uses (for splitting items said without
+// commas, which is how speech arrives).
+func RouteWith(sentence string, lists []List, tasks []Task, known []string) Plan {
 	text := spaces.ReplaceAllString(strings.TrimSpace(sentence), " ")
 	text = strings.TrimRight(text, ".!?")
 	explicit := false
@@ -129,7 +135,7 @@ func Route(sentence string, lists []List, tasks []Task) Plan {
 			continue
 		}
 		if m := ResolveMatch(after, lists, tasks); m.OK {
-			items, unsure := ItemsChecked(before)
+			items, unsure := ItemsSpoken(before, true, known) // "add X to Y": "and" separates items
 			return Plan{Items: items, Target: &m.Target, Dest: after, Fuzzy: m.Fuzzy, Unsure: unsure}
 		}
 	}
@@ -137,12 +143,12 @@ func Route(sentence string, lists []List, tasks []Task) Plan {
 		last := ms[len(ms)-1]
 		before, after := strings.TrimSpace(text[:last[0]]), strings.TrimSpace(text[last[1]:])
 		if before != "" && after != "" {
-			items, unsure := ItemsChecked(before)
+			items, unsure := ItemsSpoken(before, true, known)
 			m := ResolveMatch(after, lists, tasks)
 			return Plan{Items: items, Unfound: after, Dest: after, Ambiguous: m.Ambiguous, Unsure: unsure}
 		}
 	}
-	items, unsure := ItemsChecked(text)
+	items, unsure := ItemsSpoken(text, explicit, known)
 	return Plan{Items: items, Unsure: unsure}
 }
 
@@ -252,128 +258,7 @@ func ResolveMatch(phrase string, lists []List, tasks []Task) Match {
 		return m
 	}
 
-	// 4. Nothing matched word for word. A speech recognizer often gets a name only roughly right
-	//    ("shope" for "ShopRite"), so compare the whole phrase letter by letter against every list,
-	//    task, and "task list"/"list task" together. Only a single clear best candidate within a few
-	//    letters counts, and it is always reported as a guess for the person to check.
-	return looseMatch(words, lists, listTokens, tasks)
-}
-
-func looseMatch(words []string, lists []List, listTokens [][]string, tasks []Task) Match {
-	phrase := joined(words)
-	if len([]rune(phrase)) < 5 {
-		return Match{}
-	}
-	type cand struct {
-		key string
-		t   Target
-	}
-	var cands []cand
-	for i, l := range lists {
-		cands = append(cands, cand{joined(listTokens[i]), Target{ListID: l.ID}})
-	}
-	byList := map[string]int{}
-	for i, l := range lists {
-		byList[l.ID] = i
-	}
-	for _, t := range tasks {
-		tt := tokens(t.Title)
-		tg := Target{ListID: t.ListID, TaskID: t.ID}
-		cands = append(cands, cand{joined(tt), tg})
-		if i, ok := byList[t.ListID]; ok {
-			cands = append(cands, cand{joined(tt) + joined(listTokens[i]), tg}, cand{joined(listTokens[i]) + joined(tt), tg})
-		}
-	}
-	best, second := 1<<30, 1<<30
-	var bestT Target
-	var bestLimit int
-	for _, c := range cands {
-		if c.key == "" {
-			continue
-		}
-		d := lev(phrase, c.key)
-		if d < best {
-			if bestT != c.t { // a second-best is a different target, not the same one reached another way
-				second = best
-			}
-			best, bestT = d, c.t
-			bestLimit = max(1, min(3, len([]rune(c.key))/4))
-		} else if d < second && c.t != bestT {
-			second = d
-		}
-	}
-	if best <= bestLimit && best < second {
-		return Match{Target: bestT, OK: true, Fuzzy: true}
-	}
 	return Match{}
-}
-
-// SplitKnown splits one item into several when it is made entirely of names the person has used before:
-// "paper towel toilet paper" is two items if "paper towel" and "toilet paper" are already tasks. This is for
-// when a speech recognizer leaves out the commas. Anything not entirely made of known names is left alone.
-func SplitKnown(items []string, known []string) []string {
-	if len(items) != 1 {
-		return items
-	}
-	words := strings.Fields(items[0])
-	if len(words) < 2 {
-		return items
-	}
-	norm := func(w string) string {
-		return stem(strings.ToLower(strings.TrimFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })))
-	}
-	nw := make([]string, len(words))
-	for i, w := range words {
-		nw[i] = norm(w)
-	}
-	var names [][]string
-	seen := map[string]bool{}
-	for _, k := range known {
-		var ws []string
-		for _, w := range strings.Fields(k) {
-			if n := norm(w); n != "" {
-				ws = append(ws, n)
-			}
-		}
-		if len(ws) == 0 || len(ws) >= len(words) { // a name as long as the whole thing cannot be one of several
-			continue
-		}
-		if key := strings.Join(ws, " "); !seen[key] {
-			seen[key] = true
-			names = append(names, ws)
-		}
-	}
-	// best[i] = fewest known names covering the first i words (-1 = cannot be covered)
-	best := make([]int, len(words)+1)
-	from := make([]int, len(words)+1)
-	for i := 1; i <= len(words); i++ {
-		best[i] = -1
-		for _, n := range names {
-			j := i - len(n)
-			if j < 0 || best[j] < 0 && j != 0 {
-				continue
-			}
-			ok := true
-			for k := range n {
-				if nw[j+k] != n[k] {
-					ok = false
-					break
-				}
-			}
-			if ok && (best[i] < 0 || best[j]+1 < best[i]) {
-				best[i], from[i] = best[j]+1, j
-			}
-		}
-	}
-	best[0] = 0
-	if best[len(words)] < 2 {
-		return items
-	}
-	var out []string
-	for i := len(words); i > 0; i = from[i] {
-		out = append([]string{strings.Join(words[from[i]:i], " ")}, out...)
-	}
-	return out
 }
 
 // Words that carry no meaning when naming a place: "the shoprite task under groceries".
@@ -435,28 +320,6 @@ func same(a, b []string) (ok, fuzzy bool) {
 }
 
 func joined(w []string) string { return strings.Join(w, "") }
-
-// lev is the number of single-letter edits between two strings.
-func lev(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	prev := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(ra); i++ {
-		cur := make([]int, len(rb)+1)
-		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-	return prev[len(rb)]
-}
 
 func withinOne(a, b string) bool {
 	ra, rb := []rune(a), []rune(b)

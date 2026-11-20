@@ -9,6 +9,15 @@
   "orientation": "portrait",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
+  "shortcuts": [
+    {
+      "name": "Add by voice",
+      "short_name": "Voice",
+      "description": "Say what to add: a task, a list, a date, a reminder",
+      "url": "/?voice=1",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "share_target": {
     "action": "/share",
     "method": "GET",

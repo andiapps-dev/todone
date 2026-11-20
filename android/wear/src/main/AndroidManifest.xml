@@ -2,7 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.hardware.type.watch" />
-    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- install-wear.sh grants this App Op so ActionButtonService can open the app from the background. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"
@@ -10,7 +12,7 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault">
 
-        <!-- The settings come from the phone app through the Data Layer. -->
+        <!-- Needs the paired phone: the watch has no network and talks only to the phone app, over Bluetooth. -->
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="false" />
@@ -26,16 +28,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Target of the watch's Action button single press (set by install-wear.sh). -->
         <service
-            android:name=".DataLayerListenerService"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
-                <data
-                    android:scheme="wear"
-                    android:host="*"
-                    android:pathPrefix="/todone" />
-            </intent-filter>
-        </service>
+            android:name=".ActionButtonService"
+            android:enabled="true"
+            android:exported="true" />
+
     </application>
 </manifest>

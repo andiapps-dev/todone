@@ -153,15 +153,29 @@ items and where they go from the person's own lists and tasks:
 - `Add milk, eggs and bread to groceries` → three tasks at the top of the list *Groceries*.
 - `Add milk, eggs and bread to shoprite groceries` → three **subtasks** of the task *Shoprite* in *Groceries*
   (either word order, filler like "the / my / list / task / under / in" is ignored, plural endings fold).
-- Speech recognizers often leave commas out, so a lone phrase made entirely of names you already use as
-  tasks ("paper towel toilet paper", when both exist) is split into those items. A phrase containing anything
-  new is left as one task. Names that run together or apart ("shop rite" / "shoprite") count as the same.
-- A name that was heard roughly ("shope" for "ShopRite") is matched by the closest whole phrase, but only if one
-  candidate is clearly closest, and it is **placed and flagged for review** (never silent). Two equally close
-  candidates are never guessed between.
+- **Speech has no commas**, so in an "add … to …" command the word **"and"** separates items ("milk eggs and
+  bread" is three), except in pairs that are one thing ("salt and pepper", "mac and cheese", and any pair you
+  already use as a task). Words with no separator at all ("paper towel toilet paper") are split into names the
+  person already uses plus a built-in list of ordinary groceries and household items, if the whole run is made of
+  such names; a run of four or more unfamiliar words is kept as one item and flagged for review. A spoken "comma"
+  also separates. A plain sentence with no "add" ("call mom and dad") is never split on a single "and".
+- Names run together or apart ("shop rite" / "shoprite") are the same name. One letter off in a longer word is
+  matched but flagged. Anything further off is not guessed at (it goes to review).
 - No destination (`buy milk`) → `defaultList` (default `Inbox`, made if missing). Items are split only when
   the words look like a list (a comma, or two "and"s): "salt and pepper" stays one.
 - Only lists you may edit are destinations; a viewer's list is never written to.
+
+**Dates and reminders.** Spoken dates and times are read first, so they are not mistaken for part of a list
+name, and are taken in the zone sent as `tz` (the device's; else the person's saved zone; else the server's):
+`Add call mom on friday at 9AM` is a task *call mom* due Friday with the person's own reminder at 9:00 AM;
+`Add check grocery list tonight at 6PM` is due today with a reminder at 6 PM. Understood: `today`, `tonight`,
+`tomorrow`, `day after tomorrow`, weekdays (`friday`, `on/by/this/next friday`), `March 3rd`, `the 3rd of March`,
+`on 12/3`, `in 2 hours / half an hour / 3 days`; times `9am`, `9:30 p.m.`, `at 18:30`, `at noon`, `at 6`. A date alone
+(`by friday`) sets a due date and no reminder; a time alone is the next time it comes round. Every item of a
+multi-item sentence gets the due date and its own reminder. The response (and its `message`) spells out what was
+understood: `due`, `remindAt`, "Due Fri Nov 20, reminder at 9:00 AM." Names that look like dates ("Monday plans")
+are not read as dates. Whatever had to be interpreted (no AM/PM: the next time it comes round; `next friday`;
+a time that has already passed: due date but no reminder) is filed for review like any other doubt.
 
 **It does not guess.** An exact match is placed with no fuss. Anything else is flagged for review in the
 list `reviewList` (default `Needs review`, made if missing): a **"Review: <what you said>"** task whose notes say

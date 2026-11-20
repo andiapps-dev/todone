@@ -16,6 +16,7 @@ import (
 	"todone-web-api/internal/fracindex"
 	"todone-web-api/internal/merge"
 	"todone-web-api/internal/voice"
+	"todone-web-api/internal/when"
 )
 
 // SayReq is one sentence: "Add milk, eggs and bread to shoprite groceries".
@@ -28,6 +29,9 @@ type SayReq struct {
 	DefaultList string `json:"defaultList"`
 	// ReviewList is where anything uncertain is sent for a second look (made if missing). Default "Needs review".
 	ReviewList string `json:"reviewList"`
+	// TZ is the device's time zone (IANA name, e.g. "America/New_York"): "tomorrow at 9am" means 9am there.
+	// If missing, the person's saved zone is used, then the server's.
+	TZ string `json:"tz"`
 }
 
 // ReviewDelay is how long after saying something the reminder to check a doubtful add comes.
@@ -50,6 +54,8 @@ type SayRes struct {
 	// Review: this add was not certain, so a "Review: ..." task with a note and a reminder was made.
 	Review       bool   `json:"review"`
 	ReviewTaskID string `json:"reviewTaskId,omitempty"`
+	Due          string `json:"due,omitempty"`      // "YYYY-MM-DD", set on every item when a date was said
+	RemindAt     string `json:"remindAt,omitempty"` // RFC 3339, when a time was said
 }
 
 var sayNamespace = uuid.MustParse("6f6f6d0e-70d0-4c0a-9a6e-5a1a2b3c4d5e") // for ids derived from a sentence's id
@@ -174,14 +180,27 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 		titles[t.ID] = t.Title
 	}
 
-	plan := voice.Route(text, lists, tasks)
-	if len(plan.Items) == 1 && plan.Unsure == "" {
-		known, err := s.knownTitles(ctx, ids)
-		if err != nil {
-			return SayRes{}, err
-		}
-		plan.Items = voice.SplitKnown(plan.Items, known) // when the recognizer left the commas out
+	// A spoken date and time ("on friday at 9am", "tonight at 6pm") come out first, so they are not taken for
+	// part of a list name or an item. Names that look like dates ("Monday plans") are left alone.
+	loc := s.zoneFor(ctx, userID, r.TZ)
+	var protect []string
+	for _, l := range lists {
+		protect = append(protect, l.Name)
 	}
+	for _, t := range tasks {
+		protect = append(protect, t.Title)
+	}
+	spoken := when.Extract(text, s.spokenNow(), loc, protect)
+	if strings.TrimSpace(spoken.Text) == "" {
+		return SayRes{}, bad("there was nothing to add")
+	}
+	text = spoken.Text
+
+	known, err := s.knownTitles(ctx, ids) // names already in use, for splitting what was said without commas
+	if err != nil {
+		return SayRes{}, err
+	}
+	plan := voice.RouteWith(text, lists, tasks, known)
 	if len(plan.Items) == 0 {
 		return SayRes{}, bad("there was nothing to add")
 	}
@@ -190,8 +209,8 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 	// Where it goes, and whether anything about it is a guess. The rule: an exact match is placed quietly;
 	// anything else is flagged for review, and what cannot be placed goes to the review list, not to a
 	// real list it might not belong in.
-	var doubts []string
-	toReview := false // the items themselves go under the review task
+	doubts := append([]string{}, spoken.Doubts...) // things about the date or time that were interpreted
+	toReview := false                              // the items themselves go under the review task
 	var res SayRes
 	newList := ""
 	where := func() string { // where the items went, for notes and messages
@@ -377,20 +396,43 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 	for i, it := range plan.Items {
 		it = truncate(it, 500)
 		res.Tasks = append(res.Tasks, SayTask{taskIDs[i], it})
-		changes = append(changes, merge.Change{Type: merge.TypeTask, ID: taskIDs[i], Fields: map[string]merge.FieldState{
+		fields := map[string]merge.FieldState{
 			"list_id":   s.serverField(jsonString(res.ListID)),
 			"parent_id": s.serverField(parent),
 			"title":     s.serverField(jsonString(it)),
 			"position":  s.serverField(jsonString(keys[i])),
-		}})
+		}
+		if spoken.Due != "" {
+			fields["due_date"] = s.serverField(jsonString(spoken.Due))
+		}
+		changes = append(changes, merge.Change{Type: merge.TypeTask, ID: taskIDs[i], Fields: fields})
+		if spoken.Remind != nil { // the person's own reminder on each item (personal; nobody else sees it)
+			changes = append(changes, merge.Change{Type: merge.TypeReminder, ID: merge.ReminderID(userID, taskIDs[i]), Fields: map[string]merge.FieldState{
+				"task_id":   s.serverField(jsonString(taskIDs[i])),
+				"remind_at": s.serverField(jsonString(spoken.Remind.UTC().Format(time.RFC3339))),
+				"tz":        s.serverField(jsonString(loc.String())),
+				"tz_mode":   s.serverField(jsonString("fixed")),
+			}})
+		}
+	}
+	res.Due = spoken.Due
+	if spoken.Remind != nil {
+		res.RemindAt = spoken.Remind.UTC().Format(time.RFC3339)
 	}
 	if err := s.serverWrite(ctx, userID, changes); err != nil {
 		return SayRes{}, err
 	}
 
 	what := fmt.Sprintf("%d items", n)
-	if n == 1 {
+	switch {
+	case n == 1:
 		what = "“" + res.Tasks[0].Title + "”"
+	case n <= 6: // show them, so a wrong split is plain to see
+		var ts []string
+		for _, t := range res.Tasks {
+			ts = append(ts, t.Title)
+		}
+		what = fmt.Sprintf("%d items (%s)", n, strings.Join(ts, "; "))
 	}
 	res.Review, res.ReviewTaskID = review, reviewTaskID
 	switch {
@@ -406,5 +448,50 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 	default:
 		res.Message = fmt.Sprintf("Added %s to %s.", what, where())
 	}
+	res.Message += whenSummary(spoken, loc)
 	return res, nil
 }
+
+// whenSummary spells out what date and time were understood, so a misheard one is easy to see.
+func whenSummary(w when.Result, loc *time.Location) string {
+	if w.Due == "" {
+		return ""
+	}
+	due, _ := time.ParseInLocation("2006-01-02", w.Due, loc)
+	out := " Due " + due.Format("Mon Jan 2")
+	if w.Remind != nil {
+		r := w.Remind.In(loc)
+		if r.Format("2006-01-02") == w.Due {
+			out += ", reminder at " + r.Format("3:04 PM")
+		} else {
+			out += ", reminder " + r.Format("Mon Jan 2 at 3:04 PM")
+		}
+	}
+	return out + "."
+}
+
+// zoneFor is the time zone to read "tomorrow at 9am" in: the device's, else the person's saved one, else the server's.
+func (s *Store) zoneFor(ctx context.Context, userID, requested string) *time.Location {
+	if requested != "" && len(requested) <= 64 {
+		if l, err := time.LoadLocation(requested); err == nil {
+			return l
+		}
+	}
+	if st, err := s.Settings(ctx, userID); err == nil && st.TZ != "" {
+		if l, err := time.LoadLocation(st.TZ); err == nil {
+			return l
+		}
+	}
+	return time.Local
+}
+
+// spokenNow is "now" for reading spoken dates ("tomorrow", "friday"). It is the clock unless a test pins it.
+func (s *Store) spokenNow() time.Time {
+	if s.speechClock != nil {
+		return s.speechClock()
+	}
+	return s.now()
+}
+
+// SetSpokenClock pins the time that "tomorrow" and "friday" are read against (tests); nil restores the clock.
+func (s *Store) SetSpokenClock(f func() time.Time) { s.speechClock = f }

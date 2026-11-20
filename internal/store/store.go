@@ -47,6 +47,8 @@ type Store struct {
 	maxSessionAge time.Duration
 	// adminFresh limits how long a session is believed to belong to an admin.
 	adminFresh time.Duration
+	// speechClock, if set, is what spoken dates are read against (tests).
+	speechClock func() time.Time
 }
 
 // SetNotifier registers a callback invoked (after commit) when a list changes

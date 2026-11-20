@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Light/dark without AppCompat or Material: this resolves to the light DeviceDefault theme here and to the
+     dark one in values-night/styles.xml. -->
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/screen_bg</item>
+    </style>
+</resources>

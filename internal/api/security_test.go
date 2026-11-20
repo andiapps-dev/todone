@@ -34,6 +34,17 @@ func TestHTTPSSitesTellBrowsersNeverToDowngrade(t *testing.T) {
 			t.Errorf("missing %s", name)
 		}
 	}
+	// The microphone must be usable by the app itself (add by voice); an empty `microphone=()` blocks it even
+	// when the person has allowed it in the browser. Everything the app does not use stays off.
+	pp := h.Get("Permissions-Policy")
+	if !strings.Contains(pp, "microphone=(self)") {
+		t.Errorf("the page must be allowed to use the microphone: %q", pp)
+	}
+	for _, off := range []string{"camera=()", "geolocation=()", "payment=()", "usb=()"} {
+		if !strings.Contains(pp, off) {
+			t.Errorf("%s should stay off: %q", off, pp)
+		}
+	}
 
 	// A plain-http development server must not send HSTS (it would pin localhost).
 	plain := newEnv(t)

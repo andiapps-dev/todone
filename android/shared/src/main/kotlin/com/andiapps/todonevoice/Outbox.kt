@@ -14,8 +14,8 @@ interface Store {
 }
 
 /** On the device, in the app's private storage, so items survive the app being closed or the phone restarting. */
-class PrefsStore(ctx: Context) : Store {
-    private val prefs = ctx.applicationContext.getSharedPreferences("todone_outbox", Context.MODE_PRIVATE)
+class PrefsStore(ctx: Context, file: String = "todone_outbox") : Store {
+    private val prefs = ctx.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE)
     override fun read(): String = prefs.getString("items", "[]") ?: "[]"
     override fun write(value: String) { prefs.edit().putString("items", value).apply() }
 }

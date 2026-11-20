@@ -20,7 +20,11 @@ class VoiceAdder(
     private val send: (PendingItem) -> AddResult,
     private val scheduleFlush: () -> Unit = {},
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Told about everything that happens to a sentence (for the app's recent-activity list): kind, text, message. */
+    private val record: (Kind, String, String) -> Unit = { _, _, _ -> },
 ) {
+    enum class Kind { ADDED, QUEUED, SENT_LATER, REFUSED }
+
     /** Send what is waiting, oldest first, stopping at the first thing that cannot be sent right now. */
     fun flush(): FlushResult {
         var sent = 0
@@ -29,25 +33,26 @@ class VoiceAdder(
         for (item in outbox.all()) {
             val r = send(item)
             when (r.outcome) {
-                Outcome.ADDED -> { outbox.remove(item.id); sent++ }
-                Outcome.REJECTED -> { outbox.remove(item.id); dropped++ }
+                Outcome.ADDED -> { outbox.remove(item.id); sent++; record(Kind.SENT_LATER, item.text, r.message) }
+                Outcome.REJECTED -> { outbox.remove(item.id); dropped++; record(Kind.REFUSED, item.text, r.message) }
                 Outcome.RETRY, Outcome.AUTH -> { stuck = r.outcome; break }
             }
         }
         return FlushResult(sent, dropped, outbox.size, stuck)
     }
 
-    fun add(spoken: String, defaultList: String): VoiceResult {
+    /** `id`: use this id for the sentence (the watch makes one, so a resend from either side is recognized). */
+    fun add(spoken: String, defaultList: String, id: String? = null): VoiceResult {
         val text = spoken.trim()
         if (text.isEmpty()) return VoiceResult("There was nothing to add.", 0, 0, 0)
 
         val stuck = flush().stuck // older sentences first; if they are stuck, so are we
-        val item = PendingItem(newId(), text, defaultList)
+        val item = PendingItem(id ?: newId(), text, defaultList)
         if (stuck != null) return queue(item, stuck)
         val r = send(item)
         return when (r.outcome) {
-            Outcome.ADDED -> VoiceResult(r.message, 1, 0, 0)
-            Outcome.REJECTED -> VoiceResult("ToDone refused that: ${r.message}", 0, 0, 1)
+            Outcome.ADDED -> VoiceResult(r.message, 1, 0, 0).also { record(Kind.ADDED, text, r.message) }
+            Outcome.REJECTED -> VoiceResult("ToDone refused that: ${r.message}", 0, 0, 1).also { record(Kind.REFUSED, text, r.message) }
             Outcome.RETRY, Outcome.AUTH -> queue(item, r.outcome)
         }
     }
@@ -59,6 +64,7 @@ class VoiceAdder(
             Outcome.AUTH -> "The connection code no longer works: saved here until you set a new one."
             else -> "No connection: saved here, to be added when you're online."
         }
+        record(Kind.QUEUED, item.text, message)
         return VoiceResult(message, 0, 1, 0)
     }
 
@@ -73,6 +79,7 @@ class VoiceAdder(
                     TodoneClient.say(saved, item.text, item.list, id = item.id)
                 },
                 scheduleFlush = { FlushWorker.schedule(app) },
+                record = { kind, text, message -> History(PrefsStore(app, "todone_history")).add(kind, text, message) },
             )
         }
 

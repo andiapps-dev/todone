@@ -19,6 +19,8 @@ type sayRes struct {
 	Unfound      string
 	Review       bool
 	ReviewTaskID string
+	Due          string
+	RemindAt     string
 }
 
 func (e *env) say(tok string, body map[string]any) (int, sayRes) {
@@ -91,7 +93,7 @@ func TestYourExampleAddToTheGroceriesList(t *testing.T) {
 	sam.addTask(groc, "Shoprite")
 
 	code, r := e.say(tok, map[string]any{"text": "Add milk, eggs and bread to groceries"})
-	if code != 201 || r.ListID != groc || r.ParentID != "" || len(r.Tasks) != 3 || r.Message != "Added 3 items to Groceries." {
+	if code != 201 || r.ListID != groc || r.ParentID != "" || len(r.Tasks) != 3 || r.Message != "Added 3 items (milk; eggs; bread) to Groceries." {
 		t.Fatalf("%d %+v", code, r)
 	}
 	rows := sam.tasksOf(groc)
@@ -109,7 +111,7 @@ func TestYourExampleAddToATaskWithinAList(t *testing.T) {
 	sam.addTask(groc, "Costco")
 
 	code, r := e.say(tok, map[string]any{"text": "Add milk, eggs and bread to shoprite groceries"})
-	if code != 201 || r.ListID != groc || r.ParentID != shop || r.ParentTitle != "Shoprite" || r.Message != "Added 3 items to Groceries › Shoprite." {
+	if code != 201 || r.ListID != groc || r.ParentID != shop || r.ParentTitle != "Shoprite" || r.Message != "Added 3 items (milk; eggs; bread) to Groceries › Shoprite." {
 		t.Fatalf("%d %+v", code, r)
 	}
 	rows := sam.tasksOf(groc)
@@ -436,32 +438,6 @@ func TestSayRefusesNothingAndNonsense(t *testing.T) {
 	}
 }
 
-func TestYourSentenceWhenTheRecognizerMishearsTheName(t *testing.T) {
-	e := newEnv(t)
-	sam := e.signIn("sam")
-	tok := sam.mintToken("Watch")
-	groc := sam.newList("Groceries")
-	shop := sam.addTask(groc, "ShopRite")
-	sam.addTask(groc, "Costco")
-
-	code, r := e.say(tok, map[string]any{"text": "Add paper towel, toilet paper to shope groceries"})
-	if code != 201 || r.ListID != groc || r.ParentID != shop || len(r.Tasks) != 2 || !r.Review {
-		t.Fatalf("%d %+v", code, r)
-	}
-	if got := ordered(sam.tasksOf(groc), shop); !eq(got, []string{"paper towel", "toilet paper"}) {
-		t.Fatalf("under ShopRite: %v", got)
-	}
-	// It was a guess, so it is flagged for the person to check, with the details.
-	review, ok := sam.listNamed(tok, "Needs review")
-	if !ok {
-		t.Fatal("a loose match must be flagged for review")
-	}
-	rows := sam.tasksOf(review)
-	if len(rows) != 1 || !strings.Contains(sam.description(rows[0].ID), "“shope groceries” was not an exact match") || !strings.Contains(sam.description(rows[0].ID), "Groceries › ShopRite") {
-		t.Fatalf("review: %v", rows)
-	}
-}
-
 func TestCommasTheRecognizerLeftOutAreFoundFromWhatYouAlreadyUse(t *testing.T) {
 	e := newEnv(t)
 	sam := e.signIn("sam")
@@ -483,5 +459,204 @@ func TestCommasTheRecognizerLeftOutAreFoundFromWhatYouAlreadyUse(t *testing.T) {
 	_, r = e.say(tok, map[string]any{"text": "add paper plates to shoprite groceries"})
 	if len(r.Tasks) != 1 || r.Tasks[0].Title != "paper plates" {
 		t.Fatalf("%+v", r.Tasks)
+	}
+}
+
+func TestYourSentencesAsTheyAreActuallySpoken(t *testing.T) {
+	// No commas, as a recognizer delivers them.
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	shop := sam.addTask(groc, "ShopRite")
+
+	code, r := e.say(tok, map[string]any{"text": "Add milk eggs and bread to groceries"})
+	if code != 201 || r.ListID != groc || len(r.Tasks) != 3 || r.Review || r.Message != "Added 3 items (milk; eggs; bread) to Groceries." {
+		t.Fatalf("%d %+v", code, r)
+	}
+	code, r = e.say(tok, map[string]any{"text": "Add paper towel toilet paper to shoprite groceries"})
+	if code != 201 || r.ParentID != shop || len(r.Tasks) != 2 || r.Review || r.Message != "Added 2 items (paper towel; toilet paper) to Groceries › ShopRite." {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if got := ordered(sam.tasksOf(groc), shop); !eq(got, []string{"paper towel", "toilet paper"}) {
+		t.Fatalf("under ShopRite: %v", got)
+	}
+	// "salt and pepper" is one thing; a made-up run of words it cannot tell is kept whole and flagged.
+	_, r = e.say(tok, map[string]any{"text": "add salt and pepper to groceries"})
+	if len(r.Tasks) != 1 || r.Tasks[0].Title != "salt and pepper" || r.Review {
+		t.Fatalf("%+v", r)
+	}
+	_, r = e.say(tok, map[string]any{"text": "add widget gizmo doohickey thingamajig to groceries"})
+	if len(r.Tasks) != 1 || !r.Review || !strings.Contains(sam.description(r.ReviewTaskID), "one item or several") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// ---- dates and reminders ----
+
+// fixedNow pins the server's clock to Wednesday 18 November 2026, 3:00 PM in New York.
+func fixedNow(t *testing.T) time.Time {
+	ny, _ := time.LoadLocation("America/New_York")
+	now := time.Date(2026, 11, 18, 15, 0, 0, 0, ny)
+	testStore.SetSpokenClock(func() time.Time { return now }) // only what "tomorrow" means; real timestamps stay real
+	t.Cleanup(func() { testStore.SetSpokenClock(nil) })
+	return now
+}
+
+func (p *person) dueOf(id string) string {
+	p.e.t.Helper()
+	for _, en := range p.pull(nil).Entities {
+		if en.ID == id {
+			var d string
+			_ = jsonUnmarshal(en.Fields["due_date"].Value, &d)
+			return d
+		}
+	}
+	return ""
+}
+
+func TestYourDateExamplesAsSpoken(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+
+	code, r := e.say(tok, map[string]any{"text": "Add call mom on friday at 9AM", "tz": "America/New_York"})
+	if code != 201 || r.Review || len(r.Tasks) != 1 || r.Tasks[0].Title != "call mom" || r.ListName != "Inbox" {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if r.Message != "Added “call mom” to Inbox. Due Fri Nov 20, reminder at 9:00 AM." {
+		t.Fatalf("message %q", r.Message)
+	}
+	id := r.Tasks[0].ID
+	if sam.dueOf(id) != "2026-11-20" {
+		t.Fatalf("due = %q", sam.dueOf(id))
+	}
+	rem := sam.remindersFor(id)
+	if len(rem) != 1 || rem[0].RemindAt.UTC().Format(time.RFC3339) != "2026-11-20T14:00:00Z" {
+		t.Fatalf("reminders %+v (9am New York on a November Friday is 14:00 UTC)", rem)
+	}
+
+	code, r = e.say(tok, map[string]any{"text": "Add check grocery list tonight at 6PM", "tz": "America/New_York"})
+	if code != 201 || r.Review || r.Tasks[0].Title != "check grocery list" || r.Due != "2026-11-18" || r.RemindAt != "2026-11-18T23:00:00Z" {
+		t.Fatalf("%d %+v", code, r)
+	}
+	if got := sam.remindersFor(r.Tasks[0].ID); len(got) != 1 {
+		t.Fatalf("%d reminders", len(got))
+	}
+}
+
+func TestADateAndAListTogether(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	groc := sam.newList("Groceries")
+	code, r := e.say(tok, map[string]any{"text": "Add milk eggs and bread to groceries tomorrow at 5pm", "tz": "America/New_York"})
+	if code != 201 || r.ListID != groc || len(r.Tasks) != 3 || r.Review || r.Due != "2026-11-19" || r.RemindAt != "2026-11-19T22:00:00Z" {
+		t.Fatalf("%d %+v", code, r)
+	}
+	for _, tk := range r.Tasks {
+		if sam.dueOf(tk.ID) != "2026-11-19" || len(sam.remindersFor(tk.ID)) != 1 {
+			t.Fatalf("%s lacks its due date or reminder", tk.Title)
+		}
+	}
+	if !strings.HasSuffix(r.Message, "Due Thu Nov 19, reminder at 5:00 PM.") {
+		t.Fatalf("message %q", r.Message)
+	}
+	// A date alone is a due date and no reminder.
+	_, r = e.say(tok, map[string]any{"text": "add paper towel to groceries by friday", "tz": "America/New_York"})
+	if r.Due != "2026-11-20" || r.RemindAt != "" || len(sam.remindersFor(r.Tasks[0].ID)) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	if !strings.HasSuffix(r.Message, "Due Fri Nov 20.") {
+		t.Fatalf("message %q", r.Message)
+	}
+}
+
+func TestTheTimeIsReadInTheDevicesZone(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	_, ny := e.say(tok, map[string]any{"text": "call mom tomorrow at 9am", "tz": "America/New_York"})
+	_, la := e.say(tok, map[string]any{"text": "call dad tomorrow at 9am", "tz": "America/Los_Angeles"})
+	if ny.RemindAt != "2026-11-19T14:00:00Z" || la.RemindAt != "2026-11-19T17:00:00Z" {
+		t.Fatalf("ny %s la %s", ny.RemindAt, la.RemindAt)
+	}
+	// A zone that does not exist is ignored (the server's is used), not an error.
+	if code, _ := e.say(tok, map[string]any{"text": "call kim tomorrow at 9am", "tz": "Not/AZone"}); code != 201 {
+		t.Fatalf("bad zone: %d", code)
+	}
+}
+
+func TestADateOrTimeItWasUnsureOfIsFlaggedForReview(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+
+	// No AM/PM: placed with the next time it comes round, and flagged.
+	code, r := e.say(tok, map[string]any{"text": "add call mom at 6", "tz": "America/New_York"})
+	if code != 201 || !r.Review || r.RemindAt != "2026-11-18T23:00:00Z" {
+		t.Fatalf("%d %+v", code, r)
+	}
+	review, _ := sam.listNamed(tok, "Needs review")
+	rows := sam.tasksOf(review)
+	if len(rows) != 1 || !strings.Contains(sam.description(rows[0].ID), "No AM or PM was given for “at 6”; I used 6:00 PM.") {
+		t.Fatalf("review note: %q", sam.description(rows[0].ID))
+	}
+	// A time that has already passed today: a due date but no reminder, flagged.
+	_, r = e.say(tok, map[string]any{"text": "add pay rent today at 9am", "tz": "America/New_York"})
+	if !r.Review || r.Due != "2026-11-18" || r.RemindAt != "" {
+		t.Fatalf("%+v", r)
+	}
+	// "next friday" is read one way, said, and flagged.
+	_, r = e.say(tok, map[string]any{"text": "add pay bill next friday", "tz": "America/New_York"})
+	if !r.Review || r.Due != "2026-11-27" || !strings.Contains(r.Message, "Due Fri Nov 27") {
+		t.Fatalf("%+v", r)
+	}
+	// Exact times are not flagged.
+	_, r = e.say(tok, map[string]any{"text": "add pay rent tomorrow at 9:30 AM", "tz": "America/New_York"})
+	if r.Review {
+		t.Fatalf("an exact time must not be flagged: %+v", r)
+	}
+}
+
+func TestAListNamedLikeADateIsNotReadAsOne(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	plans := sam.newList("Monday plans")
+	code, r := e.say(tok, map[string]any{"text": "add eggs to Monday plans on tuesday at 5pm", "tz": "America/New_York"})
+	if code != 201 || r.ListID != plans || r.Due != "2026-11-24" || r.RemindAt != "2026-11-24T22:00:00Z" || r.Review {
+		t.Fatalf("%d %+v", code, r)
+	}
+}
+
+func TestARetryOfADatedSentenceMakesOneReminder(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	body := map[string]any{"text": "add call mom on friday at 9am", "tz": "America/New_York", "id": "3333aaaa-4444-4555-8666-7777bbbbcccc"}
+	_, r1 := e.say(tok, body)
+	code, r2 := e.say(tok, body)
+	if code != 200 || !r2.Duplicate {
+		t.Fatalf("%d %+v", code, r2)
+	}
+	if n := len(sam.remindersFor(r1.Tasks[0].ID)); n != 1 {
+		t.Fatalf("%d reminders after a retry", n)
+	}
+}
+
+func TestSayNeedsSomethingBesidesADate(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	if code, _ := e.say(tok, map[string]any{"text": "tomorrow at 5pm", "tz": "America/New_York"}); code != 400 {
+		t.Fatalf("a date with nothing to do: %d", code)
 	}
 }

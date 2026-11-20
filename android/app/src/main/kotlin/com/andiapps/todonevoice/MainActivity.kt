@@ -1,103 +1,149 @@
 package com.andiapps.todonevoice
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlin.concurrent.thread
 
-/** Settings (address, connection code, default list), a "say a task" button, and a status line. */
+/** Home: say a task, open ToDone itself, see what just happened. Setup and the waiting list are in Admin. */
 class MainActivity : ComponentActivity() {
-    private lateinit var server: EditText
-    private lateinit var token: EditText
-    private lateinit var list: EditText
-    private lateinit var status: TextView
+    private lateinit var content: LinearLayout
 
     private val speak = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val words = Speech.heard(r.data)
-        if (words == null) say("Didn't catch that. Try again.") else add(words)
+        if (words == null) { last = "Didn't catch that. Try again."; render() } else add(words)
     }
 
-    private fun field(hint: String, value: String): EditText =
-        EditText(this).apply { this.hint = hint; setText(value); setSingleLine(); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+    private var last = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val saved = Prefs.load(this)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+        setContentView(Ui.screen(this) { content = this })
+    }
 
-        fun label(t: String) = TextView(this).apply { text = t; textSize = 12f; setPadding(0, pad / 2, 0, 0) }
-        server = field("https://todone.example.org", saved.server)
-        token = field("tdn_…", saved.token)
-        list = field("Inbox", saved.list)
-        status = TextView(this).apply { textSize = 15f; setPadding(0, pad, 0, 0) }
-
-        val save = Button(this).apply {
-            text = "Save and send to watch"
-            setOnClickListener {
-                val c = current()
-                Prefs.save(this@MainActivity, c)
-                try { WearSync.push(this@MainActivity, c) } catch (e: Exception) { /* no watch paired */ }
-                say("Saved. Settings sent to the watch.")
-            }
-        }
-        val say = Button(this).apply {
-            text = "🎤  Say a task"
-            textSize = 20f
-            setOnClickListener {
-                Prefs.save(this@MainActivity, current())
-                try { speak.launch(Speech.intent()) } catch (e: Exception) { say("This phone has no speech recognizer.") }
-            }
-        }
-
-        val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
-        col.addView(TextView(this).apply { text = "ToDone Voice"; textSize = 22f })
-        col.addView(TextView(this).apply { text = "Version $version: understands where things go, flags guesses for review, saves them while offline"; textSize = 12f })
-        col.addView(TextView(this).apply { text = "In ToDone: account menu → Save links from Chrome → make a connection code."; textSize = 13f })
-        col.addView(label("ToDone address")); col.addView(server)
-        col.addView(label("Connection code")); col.addView(token)
-        col.addView(label("Where things go when you do not say (made if it does not exist)")); col.addView(list)
-        col.addView(save)
-        col.addView(say, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (96 * resources.displayMetrics.density).toInt()).apply { topMargin = pad })
-        col.addView(TextView(this).apply {
-            text = "Say what you want, for example:\n" +
-                "• “Add milk, eggs and bread to groceries”\n" +
-                "• “Add milk, eggs and bread to shoprite groceries” (goes under the Shoprite task)\n" +
-                "Several items become several tasks. If it cannot tell where something belongs, it puts it in a “Needs review” " +
-                "list with a note and a reminder 5 minutes later, rather than guess. With no connection, it waits on this phone and is sent later."
-            textSize = 12f
-            setPadding(0, pad / 2, 0, 0)
-        })
-        col.addView(status)
-        setContentView(ScrollView(this).apply { addView(col) })
-        // Anything saved while offline is sent now if we can, and the status line says what is still waiting.
+    override fun onResume() {
+        super.onResume()
+        render()
+        // Anything saved while offline is sent now if we can.
         thread {
             val adder = VoiceAdder.forContext(applicationContext)
-            if (VoiceAdder.waiting(this) > 0) adder.flush()
-            val n = VoiceAdder.waiting(this)
-            if (n > 0) say("$n item${if (n == 1) "" else "s"} waiting to send.")
+            if (VoiceAdder.waiting(this) > 0) { adder.flush(); runOnUiThread { render() } }
         }
     }
 
-    private fun current() = Config(server.text.toString().trim(), token.text.toString().trim(), list.text.toString().trim().ifBlank { "Inbox" })
+    private fun render() {
+        val cfg = Prefs.load(this)
+        val waiting = VoiceAdder.waiting(this)
+        content.removeAllViews()
 
-    private fun say(t: String) = runOnUiThread { status.text = t }
+        // Header
+        content.addView(Ui.row(this, 8).apply {
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.title(this@MainActivity, "ToDone", 28f))
+                addView(Ui.muted(this@MainActivity, "Add tasks by voice"))
+            })
+            addView(Ui.spacer(this@MainActivity))
+            addView(
+                when {
+                    !cfg.ready -> Ui.chip(this@MainActivity, "Set up needed", themedColor(this@MainActivity, R.color.warn))
+                    waiting > 0 -> Ui.chip(this@MainActivity, "$waiting waiting", themedColor(this@MainActivity, R.color.warn))
+                    else -> Ui.chip(this@MainActivity, "Ready", themedColor(this@MainActivity, R.color.accent))
+                },
+            )
+        })
+
+        // Say a task
+        content.addView(Ui.card(this, accent = true).apply {
+            addView(Ui.sectionLabel(this@MainActivity, "Say a task"))
+            addView(Ui.pill(this@MainActivity, "🎤  Tap and speak", heightDp = 72).apply {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20f)
+                setOnClickListener {
+                    if (!cfg.ready) { toast("Set up the connection in Admin first."); return@setOnClickListener }
+                    try { speak.launch(Speech.intent()) } catch (e: Exception) { toast("This phone has no speech recognizer.") }
+                }
+            })
+            if (last.isNotBlank()) addView(Ui.body(this@MainActivity, last).apply { setPadding(0, dp(this@MainActivity, 12), 0, 0) })
+        })
+
+        // Open the web app
+        content.addView(Ui.pill(this, "Open ToDone", filled = false).apply {
+            layoutParams = Ui.matchWrap(this@MainActivity, 14)
+            setOnClickListener { openWebApp(cfg) }
+        })
+
+        // Recent
+        val recent = History(PrefsStore(this, "todone_history")).all().take(4)
+        if (recent.isNotEmpty()) content.addView(Ui.card(this).apply {
+            addView(Ui.sectionLabel(this@MainActivity, "Recent"))
+            recent.forEach { addView(entryView(it)) }
+            addView(Ui.pill(this@MainActivity, "All activity", filled = false, heightDp = 40).apply { setOnClickListener { openAdmin() } })
+        })
+
+        // Examples
+        content.addView(Ui.card(this).apply {
+            addView(Ui.sectionLabel(this@MainActivity, "What you can say"))
+            listOf(
+                "“Add milk, eggs and bread to groceries”",
+                "“Add milk and eggs to shoprite groceries” — goes under the Shoprite task",
+                "“Add call mom on friday at 9 AM” — due Friday, reminder at 9",
+                "“Add check the oven tonight at 6 PM”",
+            ).forEach { addView(Ui.body(this@MainActivity, "• $it", 13f).apply { setPadding(0, dp(this@MainActivity, 8), 0, 0) }) }
+            addView(Ui.muted(this@MainActivity, "If it can't tell where something belongs, it goes in “Needs review” with a reminder 5 minutes later. Nothing is guessed.").apply { setPadding(0, dp(this@MainActivity, 12), 0, 0) })
+        })
+
+        content.addView(Ui.pill(this, "Admin", filled = false).apply {
+            layoutParams = Ui.matchWrap(this@MainActivity, 14)
+            setOnClickListener { openAdmin() }
+        })
+    }
+
+    private fun entryView(e: HistoryEntry) = entryRow(this, e)
+
+    private fun openAdmin() = startActivity(Intent(this, AdminActivity::class.java))
+
+    /** Opens ToDone in the browser, or in the installed web app (Chrome hands the link to it). */
+    private fun openWebApp(cfg: Config) {
+        val url = normalizeServer(cfg.server)
+        if (url == null) { toast("Set the ToDone address in Admin first."); return }
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+        catch (e: ActivityNotFoundException) { toast("No browser to open it in.") }
+    }
 
     private fun add(words: String) {
-        say("Adding “$words”…")
-        val cfg = current()
+        last = "Adding “$words”…"
+        render()
+        val cfg = Prefs.load(this)
         thread {
             val r = VoiceAdder.forContext(applicationContext).add(words, cfg.list)
-            say(r.message + waitingNote())
+            runOnUiThread { last = r.message; render() }
         }
     }
 
-    private fun waitingNote(): String = VoiceAdder.waiting(this).let { if (it > 0) "\n$it waiting to send." else "" }
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+}
+
+/** One line of recent activity: a coloured label, what was said, and what happened. Shared by Home and Admin. */
+fun entryRow(c: android.content.Context, e: HistoryEntry): LinearLayout = LinearLayout(c).apply {
+    orientation = LinearLayout.VERTICAL
+    layoutParams = Ui.matchWrap(c, 12)
+    val (label, color) = when (e.kind) {
+        VoiceAdder.Kind.ADDED -> "Added" to R.color.accent
+        VoiceAdder.Kind.SENT_LATER -> "Sent later" to R.color.accent
+        VoiceAdder.Kind.QUEUED -> "Waiting" to R.color.warn
+        VoiceAdder.Kind.REFUSED -> "Refused" to R.color.error_text
+    }
+    addView(Ui.row(c, 0).apply {
+        addView(Ui.chip(c, label, themedColor(c, color)))
+        addView(Ui.muted(c, "  " + android.text.format.DateUtils.getRelativeTimeSpanString(e.at, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS), 12f))
+    })
+    addView(Ui.title(c, e.text, 15f).apply { setPadding(0, dp(c, 6), 0, 0); setTypeface(null, android.graphics.Typeface.NORMAL) })
+    if (e.message.isNotBlank() && e.message != e.text) addView(Ui.muted(c, e.message, 12f))
 }

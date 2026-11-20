@@ -152,7 +152,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		// Switched off for everyone except what the app itself needs: the microphone is for this site only (add by
+		// voice). An empty `microphone=()` would block it even for the page itself, whatever the person allowed.
+		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()")
 		if s.httpsSite {
 			// Not includeSubDomains: other *.example.org hosts are plain http on the LAN.
 			h.Set("Strict-Transport-Security", "max-age=31536000")

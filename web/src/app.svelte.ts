@@ -6,6 +6,7 @@ import { Engine, localZone } from './lib/engine';
 import { disable as disablePush } from './lib/push';
 import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
 import { parseShare, type SharePayload } from './lib/share';
+import { flushSays, SayQueue } from './lib/say';
 
 export type Phase = 'loading' | 'signedOut' | 'needsNetwork' | 'ready' | 'error';
 
@@ -67,6 +68,9 @@ class App {
   /** A newer version of the app has been downloaded and is waiting for a reload. */
   updateReady = $state(false);
 
+  /** Opened from the "Add by voice" launcher (/?voice=1): show the voice panel, already listening. */
+  voiceLaunch = $state(false);
+
   /** What the phone's share sheet handed us (ToDone opened at /share), until it is saved or dismissed. */
   share: SharePayload | null = $state(null);
 
@@ -123,7 +127,11 @@ class App {
       });
       this.engine = engine;
       this.phase = 'ready';
-      if (location.pathname === '/share') {
+      if (new URLSearchParams(location.search).get('voice') === '1') {
+        // A launcher (home-screen shortcut or the app icon's menu) that goes straight to talking.
+        this.voiceLaunch = true;
+        history.replaceState(null, '', location.pathname + location.hash); // a reload must not start listening again
+      } else if (location.pathname === '/share') {
         // Opened from the share sheet: show "save to which list" rather than the last place.
         this.share = parseShare(location.search);
         this.route = { name: 'share' };
@@ -132,6 +140,11 @@ class App {
       }
       engine.start();
       this.watchZone();
+      void this.sendWaitingSentences();
+      window.addEventListener('online', () => void this.sendWaitingSentences());
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) void this.sendWaitingSentences();
+      });
     } catch (e) {
       this.phase = 'error';
       this.error = `Could not open the local database: ${(e as Error).message}`;
@@ -168,6 +181,20 @@ class App {
     history.replaceState(null, '', '/' + hash);
     this.route = parseRoute(location.hash);
     this.rememberPlace();
+  }
+
+  /** Send sentences that were said while offline (see lib/say.ts), then show what they added. */
+  async sendWaitingSentences(): Promise<void> {
+    const id = this.user?.id;
+    if (!id) return;
+    try {
+      const q = new SayQueue(localStorage, `todone.say.${id}`);
+      if (q.size === 0) return;
+      const r = await flushSays(this.api, q);
+      if (r.sent > 0) void this.engine?.sync();
+    } catch {
+      /* storage blocked or offline: try again next time */
+    }
   }
 
   /** Save where the person is, so a relaunch can put them back (see lib/place.ts). */

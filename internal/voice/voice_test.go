@@ -209,69 +209,85 @@ func TestFuzzyMatchingIsCarefulWithShortWords(t *testing.T) {
 	}
 }
 
-func TestYourSentenceWithAMishearing(t *testing.T) {
-	// "ShopRite" heard as "shope": too far for a word-by-word match, but the whole phrase is closest to one thing.
+func TestSpeechHasNoCommas(t *testing.T) {
+	// What a recognizer actually produces: words only. In an "add ... to ..." command, "and" separates items.
+	cases := []struct {
+		in    string
+		items []string
+		sure  bool
+	}{
+		{"add milk eggs and bread to groceries", []string{"milk", "eggs", "bread"}, true}, // the first example, as spoken
+		{"add milk and eggs and bread to groceries", []string{"milk", "eggs", "bread"}, true},
+		{"add paper towel and toilet paper to groceries", []string{"paper towel", "toilet paper"}, true}, // one "and" is enough in a command
+		{"add paper towel toilet paper to groceries", []string{"paper towel", "toilet paper"}, true},     // no separator at all: split into known names
+		{"add milk comma eggs comma bread to groceries", []string{"milk", "eggs", "bread"}, true},        // a spoken "comma"
+		{"add milk eggs to groceries", []string{"milk", "eggs"}, true},
+		{"add salt and pepper to groceries", []string{"salt and pepper"}, true}, // a pair that is one thing
+		{"add mac and cheese and milk to groceries", []string{"mac and cheese", "milk"}, true},
+		{"add organic whole milk to groceries", []string{"organic whole milk"}, true}, // three unfamiliar-ish words: one item, no fuss
+		{"add milk and eggs", []string{"milk", "eggs"}, true},                         // a command with no destination
+	}
+	for _, c := range cases {
+		p := route(c.in)
+		if !reflect.DeepEqual(p.Items, c.items) || (p.Unsure == "") != c.sure {
+			t.Errorf("%q -> %q (unsure %q), want %q", c.in, p.Items, p.Unsure, c.items)
+		}
+	}
+}
+
+func TestWhatItCannotTellItKeepsWholeAndSays(t *testing.T) {
+	// Four unfamiliar words in a row, no separator: maybe one thing, maybe two. Kept as one and flagged.
+	p := route("add widget gizmo doohickey thingamajig to groceries")
+	if len(p.Items) != 1 || p.Items[0] != "widget gizmo doohickey thingamajig" || p.Unsure == "" || !strings.Contains(p.Unsure, "one item or several") {
+		t.Fatalf("%+v", p)
+	}
+	// With "and" it is not in doubt.
+	p = route("add widget and gizmo to groceries")
+	if !reflect.DeepEqual(p.Items, []string{"widget", "gizmo"}) || p.Unsure != "" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestPlainSentencesAreNotShredded(t *testing.T) {
+	// Without an "add" command, one "and" is part of the sentence.
+	for _, s := range []string{"call mom and dad", "walk the dog and feed the cat", "buy milk and eggs"} {
+		p := route(s)
+		if len(p.Items) != 1 || p.Items[0] != s {
+			t.Errorf("%q -> %q", s, p.Items)
+		}
+	}
+}
+
+func TestNamesYouUseAreRespected(t *testing.T) {
+	known := []string{"widget gizmo", "salt and pepper grinder"}
+	// learned names split a run of otherwise unfamiliar words
+	p := RouteWith("add widget gizmo milk to groceries", lists, tasks, known)
+	if !reflect.DeepEqual(p.Items, []string{"widget gizmo", "milk"}) || p.Unsure != "" {
+		t.Fatalf("%+v", p)
+	}
+	// and a name of yours that contains "and" is one thing
+	p = RouteWith("add salt and pepper grinder and milk to groceries", lists, tasks, known)
+	if !reflect.DeepEqual(p.Items, []string{"salt and pepper grinder", "milk"}) {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestNamesRunTogetherOrApartAreTheSameName(t *testing.T) {
 	ls := []List{{"L-groc", "Groceries"}, {"L-home", "Home"}}
 	ts := []Task{{"T-shop", "L-groc", "ShopRite"}, {"T-cost", "L-groc", "Costco"}}
-	p := Route("Add paper towel, toilet paper to shope groceries", ls, ts)
-	if !reflect.DeepEqual(p.Items, []string{"paper towel", "toilet paper"}) || p.Target == nil || *p.Target != (Target{ListID: "L-groc", TaskID: "T-shop"}) || !p.Fuzzy {
-		t.Fatalf("a close-sounding name should find the one right place, flagged: %+v target=%v", p, p.Target)
-	}
-	// Run together or apart is not a mistake at all.
 	for _, s := range []string{"add eggs to shop rite groceries", "add eggs to shoprite groceries", "add eggs to groceries shop rite"} {
 		p := Route(s, ls, ts)
 		if p.Target == nil || p.Target.TaskID != "T-shop" || p.Fuzzy {
 			t.Errorf("%q: should be an exact match: %+v", s, p)
 		}
 	}
-	// Roughly right but two things are equally close: not guessed.
+	// A name that is not close to anything is not guessed at.
+	if p := Route("add eggs to the garage list", ls, ts); p.Target != nil || p.Unfound == "" {
+		t.Fatalf("far-off names must not match: %+v", p)
+	}
+	// Two equally close tasks are never guessed between.
 	ts2 := []Task{{"T-a", "L-groc", "Shopa"}, {"T-b", "L-groc", "Shopb"}}
 	if p := Route("add eggs to shopc groceries", ls, ts2); p.Target != nil || p.Unfound == "" || !p.Ambiguous {
 		t.Fatalf("two equally close tasks must not be guessed between: %+v", p)
 	}
-	// Nowhere near: not guessed either.
-	if p := Route("add eggs to the garage list", ls, ts); p.Target != nil || p.Unfound == "" {
-		t.Fatalf("far-off names must not match: %+v", p)
-	}
-	// Short names are never matched loosely.
-	if p := Route("add eggs to hope", ls, ts); p.Target != nil {
-		t.Fatalf("a short word must not loosely match Home: %+v", p)
-	}
-}
-
-func TestCommasThatTheRecognizerLeftOut(t *testing.T) {
-	known := []string{"paper towel", "toilet paper", "milk", "Eggs", "dish soap"}
-	cases := map[string][]string{
-		"paper towel toilet paper":      {"paper towel", "toilet paper"},
-		"Toilet paper paper towel milk": {"Toilet paper", "paper towel", "milk"},
-		"milk eggs":                     {"milk", "eggs"},
-		"dish soap milk":                {"dish soap", "milk"},
-	}
-	for in, want := range cases {
-		got := SplitKnown([]string{in}, known)
-		if !reflect.DeepEqual(lower(got), lower(want)) {
-			t.Errorf("%q -> %q, want %q", in, got, want)
-		}
-	}
-	// Not made entirely of names you have used: left alone (it might be one new thing).
-	for _, in := range []string{"paper towel toilet roll", "milk chocolate", "paper", "paper towel", "organic whole milk"} {
-		if got := SplitKnown([]string{in}, known); len(got) != 1 || got[0] != in {
-			t.Errorf("%q must stay one item, got %q", in, got)
-		}
-	}
-	// Already several, or nothing known.
-	if got := SplitKnown([]string{"a", "b"}, known); len(got) != 2 {
-		t.Error("already split")
-	}
-	if got := SplitKnown([]string{"paper towel toilet paper"}, nil); len(got) != 1 {
-		t.Error("nothing known")
-	}
-}
-
-func lower(xs []string) []string {
-	out := make([]string, len(xs))
-	for i, x := range xs {
-		out[i] = strings.ToLower(x)
-	}
-	return out
 }

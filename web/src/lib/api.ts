@@ -91,6 +91,18 @@ export interface ApiToken {
   lastUsedAt: string | null;
 }
 
+/** The server's answer to a spoken (or typed) sentence: see POST /api/capture/say in docs/API.md. */
+export interface SayResult {
+  message: string; // ready to show a person
+  listId: string;
+  listName: string;
+  tasks: { id: string; title: string }[];
+  review: boolean; // the server was unsure and filed a note and a reminder for review
+  duplicate: boolean;
+  due?: string;
+  remindAt?: string;
+}
+
 export interface Me {
   id: string;
   username: string;
@@ -177,6 +189,9 @@ export class Api {
   }
   dismissConflict = (id: number) => this.call<void>('POST', `/api/conflicts/${id}/dismiss`);
   logout = () => this.call<void>('POST', '/auth/logout');
+
+  /** Add what a sentence asks for ("add milk, eggs and bread to groceries on friday at 9am"). */
+  say = (body: { text: string; id?: string; defaultList?: string; tz?: string }) => this.call<SayResult>('POST', '/api/capture/say', body);
 
   // ---- connection codes for the browser extension ----
   async tokens(): Promise<ApiToken[]> {

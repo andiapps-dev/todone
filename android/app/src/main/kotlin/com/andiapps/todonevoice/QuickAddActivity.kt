@@ -11,7 +11,11 @@ import kotlin.concurrent.thread
 class QuickAddActivity : ComponentActivity() {
     private val speak = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val words = Speech.heard(r.data)
-        if (words == null) {
+        if (words == null && !retried) {
+            // Heard nothing (often the recognizer closed before you started talking): listen once more.
+            retried = true
+            listen()
+        } else if (words == null) {
             toast("Didn't catch that.")
             finish()
         } else {
@@ -24,6 +28,12 @@ class QuickAddActivity : ComponentActivity() {
         }
     }
 
+    private var retried = false
+
+    private fun listen() {
+        try { speak.launch(Speech.intent()) } catch (e: Exception) { toast("This phone has no speech recognizer."); finish() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!Prefs.load(this).ready) {
@@ -32,7 +42,7 @@ class QuickAddActivity : ComponentActivity() {
             finish()
             return
         }
-        try { speak.launch(Speech.intent()) } catch (e: Exception) { toast("This phone has no speech recognizer."); finish() }
+        listen()
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()

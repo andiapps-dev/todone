@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="screen_bg">#0C0C0D</color>
+    <color name="card_bg">#1C1C1E</color>
+    <color name="chip_off">#2C2C2E</color>
+    <color name="text_primary">#F0EFEC</color>
+    <color name="text_secondary">#C3C2B7</color>
+    <color name="accent">#34C768</color>
+    <color name="accent_fg">#06210F</color>
+    <color name="warn">#E0A030</color>
+    <color name="error_text">#E66767</color>
+</resources>

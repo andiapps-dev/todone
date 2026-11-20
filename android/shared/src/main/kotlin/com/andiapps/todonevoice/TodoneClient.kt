@@ -26,6 +26,16 @@ object Prefs {
     }
 }
 
+/** The address as people type it ("todone.example.org", trailing slash, spaces) made into a usable one, or null. */
+fun normalizeServer(raw: String): String? {
+    var s = raw.trim().trimEnd('/')
+    if (s.isEmpty() || s.any { it.isWhitespace() }) return null
+    if (!s.contains("://")) s = "https://$s"
+    val u = try { URL(s) } catch (e: Exception) { return null }
+    if ((u.protocol != "https" && u.protocol != "http") || u.host.isNullOrBlank() || u.userInfo != null) return null
+    return s
+}
+
 /** How an attempt to add a task ended. */
 enum class Outcome {
     /** The server has it (added now, or already had it from an earlier try). */
@@ -62,7 +72,8 @@ object TodoneClient {
         val clean = text.trim().replace(Regex("\\s+"), " ")
         if (clean.isEmpty()) return AddResult(Outcome.REJECTED, "There was nothing to add.")
         if (!cfg.ready) return AddResult(Outcome.AUTH, "Not set up yet: enter the ToDone address and connection code.")
-        val body = JSONObject().put("text", clean).put("defaultList", defaultList.ifBlank { "Inbox" })
+        // The device's time zone, so "tomorrow at 9am" means 9am where the person is.
+        val body = JSONObject().put("text", clean).put("defaultList", defaultList.ifBlank { "Inbox" }).put("tz", java.util.TimeZone.getDefault().id)
         if (!id.isNullOrBlank()) body.put("id", id)
         return try {
             val conn = URL(cfg.server.trimEnd('/') + "/api/capture/say").openConnection() as HttpURLConnection
@@ -84,6 +95,26 @@ object TodoneClient {
             }
         } catch (e: IOException) {
             AddResult(Outcome.RETRY, "Can't reach ${cfg.server}. Are you connected?")
+        }
+    }
+
+    /** Asks the server whether the address and connection code work (lists what the code may add to). Blocking. */
+    fun check(cfg: Config): AddResult {
+        val base = normalizeServer(cfg.server) ?: return AddResult(Outcome.REJECTED, "That address does not look right. Use something like https://todone.example.org")
+        if (cfg.token.isBlank()) return AddResult(Outcome.AUTH, "Enter the connection code.")
+        return try {
+            val conn = URL("$base/api/capture/targets").openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.setRequestProperty("Authorization", "Bearer " + cfg.token.trim())
+            val code = conn.responseCode
+            when {
+                code in 200..299 -> AddResult(Outcome.ADDED, "Connected. The connection code works.")
+                code == 401 -> AddResult(Outcome.AUTH, "The server answered, but the connection code was not accepted. Make a new one in ToDone.")
+                else -> AddResult(Outcome.RETRY, "The server answered $code. Check the address.")
+            }
+        } catch (e: IOException) {
+            AddResult(Outcome.RETRY, "Can't reach $base. Are you connected?")
         }
     }
 }

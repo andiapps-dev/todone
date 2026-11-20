@@ -142,6 +142,17 @@ func main() {
 		fmt.Println("set E2E_BASE and E2E_TOKEN (./e2e.sh does)")
 		os.Exit(2)
 	}
+	// E2E_ONLY=voice runs just that scenario (much faster when working on it).
+	if os.Getenv("E2E_ONLY") == "voice" {
+		voiceScenarios()
+		fmt.Println()
+		if failed > 0 {
+			fmt.Printf("RESULT: %d check(s) FAILED\n", failed)
+			os.Exit(1)
+		}
+		fmt.Println("RESULT: all checks passed")
+		return
+	}
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath("/usr/bin/google-chrome"), chromedp.Flag("no-sandbox", true), chromedp.Flag("headless", true),
 		chromedp.WindowSize(420, 900))
@@ -549,6 +560,7 @@ func main() {
 	sharingScenarios()
 	reminderScenarios()
 	linkScenarios()
+	voiceScenarios()
 	installScenarios()
 
 	fmt.Println()

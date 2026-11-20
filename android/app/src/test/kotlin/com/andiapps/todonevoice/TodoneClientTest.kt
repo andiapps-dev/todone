@@ -43,6 +43,7 @@ class TodoneClientTest {
         assertEquals("add milk, eggs and bread to shoprite groceries", seenBody.getString("text")) // whitespace tidied, nothing else
         assertEquals("Inbox", seenBody.getString("defaultList"))
         assertEquals("abc-1", seenBody.getString("id"))
+        assertEquals(java.util.TimeZone.getDefault().id, seenBody.getString("tz")) // dates are read in the device's zone
     }
 
     @Test fun aBlankDefaultListMeansInboxAndNoIdIsLeftOut() {

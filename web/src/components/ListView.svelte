@@ -10,6 +10,7 @@
   import Menu from './Menu.svelte';
   import People from './People.svelte';
   import SearchButton from './SearchButton.svelte';
+  import VoiceButton from './VoiceButton.svelte';
   import Sheet from './Sheet.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TaskRow from './TaskRow.svelte';
@@ -151,7 +152,7 @@
 {:else}
   <TopBar title={view.name} back="#/">
     {#snippet actions()}
-      <SearchButton listId={id} /><Bell /><SyncStatus />
+      <SearchButton listId={id} /><VoiceButton defaultList={view?.name ?? 'Inbox'} /><Bell /><SyncStatus />
       <Menu label="List options">
         {#snippet children(close)}
           <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>

@@ -7,6 +7,7 @@
   import Lists from './components/Lists.svelte';
   import Notifications from './components/Notifications.svelte';
   import Reminders from './components/Reminders.svelte';
+  import SayPanel from './components/SayPanel.svelte';
   import Search from './components/Search.svelte';
   import ShareTarget from './components/ShareTarget.svelte';
   import TaskView from './components/TaskView.svelte';
@@ -63,6 +64,10 @@
         <button class="btn" onclick={() => location.reload()}>Reload</button>
       {/if}
     </div>
+  {/if}
+
+  {#if app.phase === 'ready' && app.voiceLaunch}
+    <SayPanel defaultList="Inbox" autoStart onclose={() => (app.voiceLaunch = false)} />
   {/if}
 
   <InstallHelp />

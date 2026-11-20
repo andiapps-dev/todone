@@ -137,6 +137,22 @@ Principle: the main screens are quiet, and everything else is one tap away.
   list" screen, offline-capable because it just adds a task locally) and **a Chrome
   extension** that posts to the capture API with a personal connection code (see API.md).
   iPhone is not supported yet (Safari has no web share target).
+- **Add by voice** (microphone button in the top bar of the Lists and list screens): tap, say a sentence such as
+  "add milk eggs and bread to shoprite groceries on friday at 9 AM", and it is sent to the same server pipeline the
+  Android phone/watch app uses (`POST /api/capture/say`, see API.md), which works out the items, list or task,
+  due date and reminder, and files anything doubtful for review. The answer is shown in the panel. From inside a list,
+  a sentence naming no list goes into that list. The browser's own speech recognition does the listening
+  (Chrome and Edge, on desktop and Android; it sends the audio to Google). Where there is none (Firefox, and I believe an
+  iPhone Home-Screen app) the same panel offers a text box, which the keyboard's microphone can dictate into. With no
+  connection the sentence is kept on the device and sent when the app is back online (same id each time, so
+  a retry never adds it twice).
+- **Voice launcher**: opening the app at `/?voice=1` shows the voice panel and starts listening by itself (the
+  address is tidied so a reload does not restart it; if the browser will not start listening without a tap, a
+  big microphone is ready). It is offered two ways: the installed app's icon menu (long-press the home-screen
+  icon, "Add by voice", from the manifest `shortcuts`), and a home-screen shortcut of its own: in Chrome on Android,
+  open `https://todone.example.org/?voice=1`, menu, Add to Home screen, Create shortcut. If ToDone is installed, that
+  icon opens inside the installed app. When the microphone is refused, the real permission state says why (blocked,
+  not asked yet, or refused although allowed).
 - Light and dark themes, 44-pixel touch targets, 16-pixel inputs (no iOS zoom).
 
 ## Everyday shortcuts

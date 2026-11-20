@@ -30,7 +30,7 @@ server.
 | 6 | Low | **NUL byte in text** made Postgres reject the row with a server error instead of a clean rejection. | Refused by validation in Go and TypeScript (shared test vectors regenerated). |
 | 7 | Low | **Live streams outlived the session.** An open event stream kept running after sign-out, an admin revoke or expiry. | Each keepalive re-checks the session and ends the stream. |
 | 8 | Low | **Reflected text.** `/auth/callback?error=…` repeated attacker-chosen text on a trusted page. | Only real OAuth error codes are shown. |
-| 9 | Low | **No HSTS / extra headers.** | `Strict-Transport-Security` (no `includeSubDomains`: other `*.example.org` hosts are plain http on the LAN), `Cross-Origin-Opener-Policy`, `Permissions-Policy`. |
+| 9 | Low | **No HSTS / extra headers.** | `Strict-Transport-Security` (no `includeSubDomains`: other `*.example.org` hosts are plain http on the LAN), `Cross-Origin-Opener-Policy`, `Permissions-Policy` (camera, location, payment and USB off; the microphone allowed for the app's own origin only, for add-by-voice: `microphone=()` would block it even when the person allows it in the browser). |
 | 10 | Low | Root filesystem writable; two indirect dependencies behind advisories (`x/crypto`, `golang-jwt`). Neither vulnerable code path is used. | `readOnlyRootFilesystem: true`; both dependencies updated. |
 
 Each fix has a test that fails without it (the cap, the freshness window, the
