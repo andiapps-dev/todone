@@ -5,8 +5,68 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
-## Unreleased
+## [1.1.0] — 2026-11-21 — plain-words add, repeating tasks, assigning, quick actions, and a wide-screen layout
 
+- **Today, Upcoming and quicker scheduling** (from a UX review against Todoist): Today now shows **Overdue** tasks above
+  what is due today, with a **Reschedule** menu that moves them all (Undo restores each date); a new **Upcoming** view
+  shows the next 7 days day by day; the home page counts overdue with today, in red. Due dates are one tap from a task
+  (Today / Tomorrow / This weekend / Next week chips, no section to open). The drag handles are hidden until you choose
+  **Reorder tasks** (titles get a third more room on a phone). A long list name wraps instead of being cut to
+  "Birthday Pa…". Desktop keyboard shortcuts: `q` add, `/` search, `g` then `t`/`u`/`i`/`h` to jump, `?` for the list.
+- **Quick actions on a task.** Press and hold a task (right-click, or the ⋯ that appears on hover, on a computer) to
+  schedule it, star it, tick it, **duplicate** it (with everything under it), **put it under another task** or back at
+  the top level, move it to another list, or delete it, without opening it. The task details have a **More…** button
+  for the same. Moving under another task never allows more than four levels, and only offers places that fit.
+- **Pick several tasks.** *Select several* in the quick actions turns on selection: tap tasks to pick them, then tick,
+  schedule, star, move to another list or delete them all at once, with one Undo. Escape or ✕ cancels.
+- **Repeating tasks.** A task can repeat every N days, weeks (on chosen weekdays), months or years. Ticking it moves it to
+  its next date instead of finishing it, unticks its subtasks and offers Undo ("Done. Next: Tue"); a ↻ marks it on its
+  row. The next date is the first one after both the old date and today, so a week you missed does not leave it overdue
+  forever. Month ends and leap years are handled the same on the phone and the server.
+- **Add in plain words.** Type "Call mom tomorrow at 9am" or "Bins every Tuesday" into a list's add bar and a preview
+  shows the date, time and repeat that were understood, and anything that was a guess ("No AM or PM was given…"); the
+  ✕ keeps your words as typed. Dictation uses the very same parser, and now understands repeats too ("every Tuesday",
+  "daily", "every other week", "monthly on the 15th").
+- **Assign a task** on a shared list to the owner or an editor, from its details; the row shows "👤 Kim", and **Only my
+  tasks** in the list menu narrows to what is yours. The server refuses anyone who cannot work on that list.
+- **Add a link to a task** by hand (a box in its details), for a task that was not shared in.
+- **Wide screens**: from 960px a sidebar lists Today, Upcoming, Important and every list (drag its edge to resize it; it
+  remembers the width), and a task's details open as a column beside the list instead of covering it. Phones are
+  unchanged. The guides on nested tasks are slim rounded bars instead of borders that stop dead.
+- **Search starts empty** instead of listing every task. Inside a list it searches that list; from the home page it
+  searches everything.
+- **Fixed: moving a task to another list lost its link.** The copy carried only the title, notes, done and due date; the
+  link, star, repeat settings and assignee are kept now, and a test compares every field so a new one cannot be missed.
+- **Fixed: long menus ran off the screen** on short windows and phones and could not be scrolled. They now scroll.
+
+## [1.0.0] — 2026-11-21 — four levels of tasks, importing a checklist, and a lot more testing
+
+- **Tasks can nest four levels deep** (a task, its subtask, and two more levels), where it was one level of subtasks.
+  Your Birthday Party plan fits exactly. Nothing about existing data changes: every task already sits at level 1 or 2.
+  - In a list, a task with things under it has an arrow and a count of how much is done **across every level**
+    ("☑ 3/9"). Branches open one level at a time and stay open on that device. Plain lists look exactly as before.
+  - A task's details show a **trail** ("Part of Party › Day of the party › At home"), each step a way back up, and its
+    subtasks each show how much is under them. At the deepest level the details say so instead of offering more.
+  - Check all / Uncheck all, deleting (with Undo) and moving to another list now take everything beneath a task.
+    Deleting says how many go with it.
+  - Search, Today and Reminders show the whole path, cut to one line. Overdue counts include every level.
+  - Deleting a task now properly hides everything beneath it: a reminder on a hidden subtask used to keep firing;
+    the export used to list hidden subtasks. Both fixed.
+  - The server logs a read-only **structure audit** when it starts (how tasks nest, and anything odd).
+- **Import a checklist** (list menu): paste Markdown or plain indented text, or choose a .md/.txt file, see a preview
+  of exactly what will be added, and import into **that list**. Indentation sets the level, `[x]` marks done, bullets
+  and `#` headings are understood, a lone title line is left out, and anything deeper than four levels is folded
+  beside its parent ("Parent › Child") rather than lost. One Undo takes the whole import back.
+- **Choose where shared things go.** Under *Save links & connect apps*, pick **Save straight to a list** (and which list)
+  or **Ask me which list each time**. With a default list, sharing from your phone saves the link there, shows
+  "Saved to …" for a moment and closes to return you to the app you were in; the Chrome extension saves and closes the
+  same way. The share screen's picker has "Always save to the list I pick" to set it on the spot. It works with no
+  connection, and if the default list is archived or you lose access, it just asks. Extension 1.1.0 (update it as usual).
+- **Shared links say more.** When an app shares only a link (Reddit's does), ToDone now reads what the address
+  itself says: a Reddit post becomes "My cat found a box (r/aww)" with a note naming the subreddit, Reddit's short
+  share links become "Reddit post in r/AskReddit", and an article whose address ends in its title ("how-to-cook-rice")
+  gets that as its title. Share tracking (utm_*, share_id, fbclid…) is removed, so the same page shared twice is
+  recognised as already saved. Nothing is fetched: the server still never opens a link on anyone's behalf.
 - **Fixed: Undo after deleting or archiving a list did nothing.** The Undo button remembered the list through a
   value that stops naming it once you are back on the home page, so the list stayed deleted. It also hid the reason
   by clearing the message in the same tap. Found by the new screen tests.
