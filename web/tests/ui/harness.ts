@@ -1,0 +1,148 @@
+// A whole ToDone in jsdom: the real components, the real sync engine and the real app state, with a tiny
+// in-memory stand-in for the server and fake-indexeddb for the device's database. It is how the Svelte
+// screens get tested without a browser: a test boots the app, navigates by hash, clicks and types like a
+// person, and reads what is on the page.
+import 'fake-indexeddb/auto';
+import { vi } from 'vitest';
+
+// Svelte is imported after each module reset (see boot) so the components and `mount` share one runtime.
+let sv: typeof import('svelte');
+
+export interface FakeServer {
+  calls: { method: string; path: string; body: unknown }[];
+  /** Answer a path (a string match on the end of the path) differently. */
+  on: (path: string, reply: (body: unknown, method: string) => { status?: number; json?: unknown } | undefined) => void;
+  /** Change lists the server will hand out on the next pull. */
+  signedIn: boolean;
+}
+
+let seq = 0;
+
+export async function boot(opts: { user?: { id: string; username: string; displayName: string } | null; hash?: string; online?: boolean; before?: () => void; setup?: (server: FakeServer) => void } = {}) {
+  vi.resetModules();
+  document.body.innerHTML = '<div id="app"></div>';
+  location.hash = opts.hash ?? '';
+  // jsdom delivers hashchange a moment later; let it land (on whatever listeners are still around) before the
+  // app starts, or it would reach the new app mid-start-up and overwrite what it just restored.
+  await new Promise((r) => setTimeout(r, 20));
+  localStorage.clear();
+  sessionStorage.clear();
+  opts.before?.(); // set up anything the app reads while it starts (storage, the address)
+
+  const me = opts.user === undefined ? { id: `u${++seq}`, username: 'sam', displayName: 'Sam' } : opts.user;
+  const handlers = new Map<string, (body: unknown, method: string) => { status?: number; json?: unknown } | undefined>();
+  const server: FakeServer = {
+    calls: [],
+    on: (p, f) => void handlers.set(p, f),
+    signedIn: me !== null,
+  };
+  const respond = (status: number, json?: unknown) =>
+    new Response(json === undefined ? null : JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      const path = new URL(String(url), 'http://app.test').pathname + new URL(String(url), 'http://app.test').search;
+      const method = init.method ?? 'GET';
+      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      server.calls.push({ method, path, body });
+      if (opts.online === false) throw new TypeError('offline');
+      for (const [p, h] of handlers) {
+        // A handler named with a trailing slash covers everything under it; otherwise it must match the path exactly.
+        if (path.split('?')[0] === p || (p.endsWith('/') && path.startsWith(p))) {
+          const r = h(body, method);
+          if (r) return respond(r.status ?? 200, r.json);
+        }
+      }
+      if (!server.signedIn) return respond(401, { error: 'not signed in' });
+      if (path === '/api/me') return respond(200, me);
+      if (path === '/api/sync/pull') return respond(200, { lists: [], entities: [], removed: [] });
+      if (path === '/api/sync/push') return respond(200, { results: ((body as { changes: { type: string; id: string }[] }).changes ?? []).map((c) => ({ type: c.type, id: c.id, ok: true })) });
+      if (path === '/api/conflicts') return respond(200, { conflicts: [] });
+      if (path === '/api/settings/share') return respond(200, { listId: '', ask: false });
+      if (path === '/api/push/config') return respond(200, { enabled: false });
+      if (path === '/api/settings') return respond(200, { pushEnabled: true, quietStart: '', quietEnd: '', tz: '', snoozeMinutes: 10 });
+      if (path.startsWith('/api/people')) return respond(200, { people: [] });
+      if (path === '/api/tokens') return respond(200, { tokens: [] });
+      if (path === '/api/version') return respond(200, { version: '0.0.0-test' });
+      return respond(200, {});
+    }),
+  );
+  opts.setup?.(server); // answers the app should get from its very first request
+  // What jsdom does not have but the app asks about.
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
+  Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => setTimeout(() => f(0), 0));
+
+  sv = await import('svelte');
+  const { mount } = sv;
+  const [{ app }, { default: App }, { install }] = await Promise.all([import('../../src/app.svelte'), import('../../src/App.svelte'), import('../../src/lib/install.svelte')]);
+  const component = mount(App, { target: document.getElementById('app')! });
+  install.init();
+  await app.init();
+  await settle();
+
+  const root = document.getElementById('app')!;
+  const ui = {
+    app,
+    root,
+    server,
+    /** What is on the page, as one line of text. */
+    text: () => root.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    $: <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel),
+    $$: <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)],
+    /** The first element matching `sel` whose text contains `text` (case-insensitive). */
+    find: (sel: string, text: string) => [...root.querySelectorAll<HTMLElement>(sel)].find((e) => (e.textContent ?? '').toLowerCase().includes(text.toLowerCase())) ?? null,
+    async click(el: Element | null) {
+      if (!el) throw new Error('click: no such element');
+      (el as HTMLElement).click();
+      await settle();
+    },
+    async clickText(sel: string, text: string) {
+      const el = ui.find(sel, text);
+      if (!el) throw new Error(`no ${sel} containing "${text}" on the page:\n${ui.text()}`);
+      await ui.click(el);
+    },
+    async type(el: Element | null, value: string, event = 'input') {
+      if (!el) throw new Error('type: no such element');
+      (el as HTMLInputElement).value = value;
+      el.dispatchEvent(new Event(event, { bubbles: true }));
+      await settle();
+    },
+    async key(el: Element | null, key: string, init: KeyboardEventInit = {}) {
+      if (!el) throw new Error('key: no such element');
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
+      await settle();
+    },
+    /** Type into the add bar with this label and press Add. */
+    async add(label: string, text: string) {
+      const input = root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+      if (!input) throw new Error(`no input "${label}" on the page:\n${ui.text()}`);
+      await ui.type(input, text);
+      input.form!.requestSubmit();
+      await settle();
+    },
+    /** Titles of the open tasks on screen, in order. */
+    titles: () => [...root.querySelectorAll('li.task .title')].map((t) => t.textContent!.trim()),
+    async go(hash: string) {
+      location.hash = hash;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await settle();
+    },
+    settle,
+    flush: () => sv.flushSync(),
+    close: () => {
+      app.engine?.stop();
+      sv.unmount(component);
+    },
+  };
+  return ui;
+}
+
+/** Let promises, timers of zero and Svelte's own flush run, so the page reflects what just happened. */
+export async function settle(rounds = 4): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    sv.flushSync();
+  }
+}

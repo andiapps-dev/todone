@@ -21,6 +21,7 @@ type sayRes struct {
 	ReviewTaskID string
 	Due          string
 	RemindAt     string
+	Repeat       string
 }
 
 func (e *env) say(tok string, body map[string]any) (int, sayRes) {
@@ -658,5 +659,29 @@ func TestSayNeedsSomethingBesidesADate(t *testing.T) {
 	tok := sam.mintToken("Watch")
 	if code, _ := e.say(tok, map[string]any{"text": "tomorrow at 5pm", "tz": "America/New_York"}); code != 400 {
 		t.Fatalf("a date with nothing to do: %d", code)
+	}
+}
+
+func TestASpokenRepeatMakesARepeatingTask(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+
+	code, r := e.say(tok, map[string]any{"text": "Add take out the bins every tuesday", "tz": "America/New_York"})
+	if code != 201 || len(r.Tasks) != 1 || r.Tasks[0].Title != "take out the bins" || r.Repeat != "weekly" {
+		t.Fatalf("%d %+v", code, r)
+	}
+	id := r.Tasks[0].ID
+	if sam.dueOf(id) != "2026-11-24" {
+		t.Fatalf("due = %q (the first Tuesday)", sam.dueOf(id))
+	}
+	for _, en := range sam.pull(nil).Entities {
+		if en.ID != id {
+			continue
+		}
+		if string(en.Fields["repeat"].Value) != `"weekly"` || string(en.Fields["repeat_every"].Value) != "1" || string(en.Fields["repeat_days"].Value) != "[2]" {
+			t.Fatalf("fields %+v", en.Fields)
+		}
 	}
 }

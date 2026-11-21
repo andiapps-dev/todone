@@ -142,9 +142,16 @@ func main() {
 		fmt.Println("set E2E_BASE and E2E_TOKEN (./e2e.sh does)")
 		os.Exit(2)
 	}
-	// E2E_ONLY=voice runs just that scenario (much faster when working on it).
-	if os.Getenv("E2E_ONLY") == "voice" {
-		voiceScenarios()
+	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
+	if only := os.Getenv("E2E_ONLY"); only == "voice" || only == "nesting" || only == "sharedefault" {
+		switch only {
+		case "voice":
+			voiceScenarios()
+		case "sharedefault":
+			shareDefaultScenarios()
+		default:
+			nestingScenarios()
+		}
 		fmt.Println()
 		if failed > 0 {
 			fmt.Printf("RESULT: %d check(s) FAILED\n", failed)
@@ -215,6 +222,10 @@ func main() {
 
 	// ---------------------------------------------------------------- drag reorder
 	fmt.Println("drag to reorder")
+	check(waitJS(ctx, `!document.querySelector('[data-handle]')`, 2*time.Second), "the drag handles are out of the way until asked for")
+	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
+	click(ctx, `[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes('Reorder tasks'))`)
+	check(waitJS(ctx, `!!document.querySelector('[data-handle]') && !!document.querySelector('.reorder-bar')`, 2*time.Second), "Reorder tasks shows the handles, and a bar to say so")
 	var hx, hy, ty float64
 	eval(ctx, `(() => { const h = document.querySelectorAll('li.task')[2].querySelector('[data-handle]').getBoundingClientRect(); return h.x + h.width/2 })()`, &hx)
 	eval(ctx, `(() => { const h = document.querySelectorAll('li.task')[2].querySelector('[data-handle]').getBoundingClientRect(); return h.y + h.height/2 })()`, &hy)
@@ -360,7 +371,7 @@ func main() {
 	}
 	check(waitJS(ctx, `document.querySelectorAll('li.sub').length >= 15`, 5*time.Second), "a task with many subtasks")
 	expandWhen(ctx)
-	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows'); const r = document.querySelector('.rem-section'); const b = document.querySelector('.sheet-body'); return !!f && !!r && f.getBoundingClientRect().height > 40 && r.getBoundingClientRect().height > 120 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
+	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows:not(.assign-rows)'); const r = document.querySelector('.rem-section'); const b = document.querySelector('.sheet-body'); return !!f && !!r && f.getBoundingClientRect().height > 40 && r.getBoundingClientRect().height > 120 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
 	click(ctx, `document.querySelector('li.sub button[aria-label^="Details for"]')`)
 	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && document.querySelector('.when-head')?.getAttribute('aria-expanded') === 'false'`, 3*time.Second), "a subtask's due date and reminders section is collapsed too")
 	expandWhen(ctx)
@@ -458,7 +469,7 @@ func main() {
 		eval(ctx, fmt.Sprintf(`Number([...document.querySelectorAll('.view-card')].find(c => c.innerText.includes(%q))?.querySelector('.view-count')?.innerText ?? -1)`, name), &n)
 		return n
 	}
-	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].length === 2`, 2*time.Second), "the main page has the Today and Important views")
+	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].length === 3`, 2*time.Second), "the main page has the Today, Upcoming and Important views")
 	check(viewCount("Today") >= 1 && viewCount("Important") >= 1, "with counts (Today %d, Important %d)", viewCount("Today"), viewCount("Important"))
 	click(ctx, `[...document.querySelectorAll('.view-card')].find(c => c.innerText.includes('Today'))`)
 	check(waitJS(ctx, `[...document.querySelectorAll('ul.results .task')].some(li => li.innerText.includes('Salsa') && li.innerText.includes('Groceries'))`, 3*time.Second), "Today lists the task due today, with its list")
@@ -572,6 +583,8 @@ func main() {
 	sharingScenarios()
 	reminderScenarios()
 	linkScenarios()
+	shareDefaultScenarios()
+	nestingScenarios()
 	voiceScenarios()
 	installScenarios()
 

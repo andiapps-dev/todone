@@ -12,9 +12,39 @@
   import ShareTarget from './components/ShareTarget.svelte';
   import TaskView from './components/TaskView.svelte';
   import Toast from './components/Toast.svelte';
+  import Sheet from './components/Sheet.svelte';
+  import Sidebar from './components/Sidebar.svelte';
+  import { Shortcuts, SHORTCUTS } from './lib/shortcuts';
+
+  // Desktop keyboard shortcuts (see lib/shortcuts.ts). They never fire while typing, or with a menu or dialog open.
+  const keys = new Shortcuts();
+  let help = $state(false);
+  function onKey(ev: KeyboardEvent): void {
+    if (app.phase !== 'ready') return;
+    const action = keys.press(ev, Date.now());
+    if (!action) return;
+    ev.preventDefault();
+    switch (action.kind) {
+      case 'add':
+        document.querySelector<HTMLInputElement>('form.composer input')?.focus();
+        break;
+      case 'search':
+        location.hash = app.route.name === 'list' ? `#/search/${app.route.id}` : '#/search';
+        break;
+      case 'help':
+        help = !help;
+        break;
+      case 'go':
+        location.hash = action.hash;
+        break;
+    }
+  }
 </script>
 
-<div class="shell">
+<svelte:window onkeydown={onKey} />
+
+{#if app.phase === 'ready' && app.user}<Sidebar />{/if}
+<div class="shell" data-route={app.route.name}>
   {#if app.updateReady}
     <button class="notice update-notice" onclick={() => location.reload()}>A new version of ToDone is ready. <b>Reload</b></button>
   {/if}
@@ -30,7 +60,7 @@
       <Reminders tab={app.route.tab} />
     {:else if app.route.name === 'search'}
       {#key app.route.list}<Search listId={app.route.list} />{/key}
-    {:else if app.route.name === 'today' || app.route.name === 'important'}
+    {:else if app.route.name === 'today' || app.route.name === 'upcoming' || app.route.name === 'important'}
       {#key app.route.name}<TaskView kind={app.route.name} />{/key}
     {:else if app.route.name === 'share' && app.share}
       <ShareTarget payload={app.share} />
@@ -71,5 +101,15 @@
   {/if}
 
   <InstallHelp />
+  {#if help}
+    <Sheet title="Keyboard shortcuts" onclose={() => (help = false)}>
+      <div class="look">
+        <h2>Keyboard shortcuts</h2>
+        <dl class="shortcuts">
+          {#each SHORTCUTS as s (s.keys)}<dt><kbd>{s.keys}</kbd></dt><dd>{s.what}</dd>{/each}
+        </dl>
+      </div>
+    </Sheet>
+  {/if}
   <Toast />
 </div>

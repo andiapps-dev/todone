@@ -3,7 +3,7 @@
 // saves its own location (per person, on this device) and restores it on launch.
 
 const LIST = /^#\/l\/([0-9a-f-]{36})(?:\/t\/([0-9a-f-]{36}))?$/;
-const PLAIN = new Set(['#/today', '#/important', '#/reminders', '#/reminders/upcoming', '#/reminders/overdue', '#/review']);
+const PLAIN = new Set(['#/today', '#/upcoming', '#/important', '#/reminders', '#/reminders/upcoming', '#/reminders/overdue', '#/review']);
 
 export const placeKey = (userId: string): string => `todone.place.${userId}`;
 

@@ -2,3 +2,5 @@
 todone-web-api
 web/node_modules/
 static/app/
+/coverage/
+web/coverage/

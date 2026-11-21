@@ -122,12 +122,14 @@ func seed() {
 		push(tok, cs...)
 		return lid, ids
 	}
-	sub := func(tok, lid, parent, title string, done bool, i int) {
+	sub := func(tok, lid, parent, title string, done bool, i int) string {
 		kv := []any{"list_id", lid, "parent_id", parent, "title", title, "position", pos(i)}
 		if done {
 			kv = append(kv, "completed", true)
 		}
-		push(tok, change("task", id(), kv...))
+		tid := id()
+		push(tok, change("task", tid, kv...))
+		return tid
 	}
 
 	gl, gt := list(tokenSam, "Groceries",
@@ -140,6 +142,25 @@ func seed() {
 	list(tokenSam, "Weekend plans", []any{"Call the plumber"}, []any{"Mow the lawn", false, "2026-12-06"}, []any{"Book dinner"})
 	list(tokenSam, "Packing for Boston", []any{"Passports", true}, []any{"Chargers", true}, []any{"Rain jackets", true})
 	list(tokenSam, "Ideas")
+
+	// A plan four levels deep, like a birthday party checklist.
+	pl, pt := list(tokenSam, "Birthday Party", []any{"Open decisions"}, []any{"Party preparation"}, []any{"After the party"})
+	clothes := sub(tokenSam, pl, pt[0], "Alex's clothes", false, 0)
+	sub(tokenSam, pl, clothes, "Shirt", true, 0)
+	sub(tokenSam, pl, clothes, "White loafers", false, 1)
+	sub(tokenSam, pl, pt[0], "Gift card box", false, 1)
+	music := sub(tokenSam, pl, pt[0], "Music", true, 2)
+	sub(tokenSam, pl, music, "Playlist from Jordan", true, 0)
+	week := sub(tokenSam, pl, pt[1], "Week of the party", true, 0)
+	sub(tokenSam, pl, week, "Order cake from ShopRite on 46", true, 0)
+	dayOf := sub(tokenSam, pl, pt[1], "Day of the party", false, 1)
+	atHome := sub(tokenSam, pl, dayOf, "At home", false, 0)
+	sub(tokenSam, pl, atHome, "Order 3 pies", false, 0)
+	sub(tokenSam, pl, atHome, "Set up the bar", false, 1)
+	sub(tokenSam, pl, atHome, "Napkins, plates, forks", false, 2)
+	sub(tokenSam, pl, dayOf, "Pictures at the venue", false, 1)
+	sub(tokenSam, pl, pt[2], "Pick up the car", false, 0)
+	push(tokenSam, change("task", pt[1], "due_date", time.Now().Add(72*time.Hour).Format("2006-01-02")))
 
 	kl, _ := list(tokenKim, "Family chores", []any{"Take out recycling"}, []any{"Walk the dog", true}, []any{"Fold laundry"})
 	call(tokenKim, "PUT", "/api/lists/"+kl+"/members/sam", map[string]string{"role": "editor"})
@@ -173,7 +194,7 @@ func main() {
 		}
 	}
 	must(chromedp.Run(ctx, network.Enable(),
-		emulation.SetDeviceMetricsOverride(390, 844, 2, true),
+		emulation.SetDeviceMetricsOverride(shotWidth(), shotHeight(), 2, shotWidth() < 700),
 		emulation.SetEmulatedMedia().WithFeatures([]*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}}),
 		chromedp.ActionFunc(func(c context.Context) error {
 			return network.SetCookie("todone_session", tokenSam).WithURL(base).WithHTTPOnly(true).Do(c)
@@ -227,4 +248,82 @@ func main() {
 	eval(`location.hash = '#/reminders'`)
 	wait(`document.body.innerText.includes('Reminders')`)
 	shot("5-reminders")
+
+	// The smart views, search and settings.
+	eval(`location.hash = '#/today'`)
+	wait(`document.body.innerText.includes('Today')`)
+	shot("12-today")
+	eval(`location.hash = '#/important'`)
+	wait(`document.body.innerText.includes('Important')`)
+	shot("13-important")
+	eval(`location.hash = '#/search'`)
+	wait(`!!document.querySelector('input[aria-label="Search"]')`)
+	shot("14-search")
+	eval(`location.hash = '#/connect'`)
+	wait(`!!document.querySelector('.share-pref')`)
+	shot("15-settings-connect")
+	eval(`location.hash = '#/notifications'`)
+	wait(`document.body.innerText.includes('Your preferences')`)
+	shot("16-notifications")
+
+	// Nested tasks: a plan four levels deep.
+	eval(`location.hash = '#/'`)
+	wait(`document.body.innerText.includes('Birthday Party')`)
+	eval(`[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Birthday Party'))?.click()`)
+	wait(`document.querySelectorAll('li.task').length >= 3`)
+	shot("6-nested-collapsed")
+	// Open the first arrow, then the arrows that appear under it, a level at a time.
+	eval(`document.querySelector('li.task .expander')?.click()`)
+	time.Sleep(300 * time.Millisecond)
+	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'Party preparation')?.querySelector(':scope > .task-line .expander')?.click()`)
+	time.Sleep(300 * time.Millisecond)
+	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'Day of the party')?.querySelector(':scope > .task-line .expander')?.click()`)
+	time.Sleep(300 * time.Millisecond)
+	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'At home')?.querySelector(':scope > .task-line .expander')?.click()`)
+	shot("7-nested-expanded")
+
+	eval(`[...document.querySelectorAll('.task-main')].find(b => b.innerText.includes('Order 3 pies'))?.click()`)
+	wait(`!!document.querySelector('.sheet .crumbs')`)
+	shot("8-deep-task-sheet")
+
+	eval(`history.back()`)
+	wait(`!document.querySelector('.sheet')`)
+	eval(`[...document.querySelectorAll('.task-main')].find(b => b.innerText.includes('Party preparation'))?.click()`)
+	wait(`!!document.querySelector('.sheet .subs-section')`)
+	shot("9-task-with-nested-subtasks")
+
+	eval(`history.back()`)
+	wait(`!document.querySelector('.sheet')`)
+	eval(`document.querySelector('button[aria-label="List options"]')?.click()`)
+	shot("10-list-menu-nested")
+	eval(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes('Import a checklist'))?.click()`)
+	wait(`!!document.querySelector('.import textarea')`)
+	eval(`(() => { const t = document.querySelector('.import textarea'); t.value = '# Moving\n- [ ] Boxes\n    - [x] Kitchen\n    - [ ] Books\n- [ ] Truck\n    - [ ] Reserve\n        - [ ] Call before 5pm\n            - [ ] Ask about the ramp\n                - [ ] Deposit'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+	shot("11-import-checklist")
+
+	// Quick actions on a task, and picking several.
+	eval(`location.hash = '#/'`)
+	wait(`!!document.querySelector('a.list-card')`)
+	eval(`[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Weekend plans'))?.click()`)
+	wait(`!!document.querySelector('li.task .task-line')`)
+	eval(`document.querySelector('li.task .task-line')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`)
+	wait(`!!document.querySelector('.actions')`)
+	shot("12-task-actions")
+	eval(`[...document.querySelectorAll('.action-list button')].find(b => b.innerText.includes('Select several'))?.click()`)
+	wait(`!!document.querySelector('.select-bar')`)
+	eval(`[...document.querySelectorAll('li.task .task-main')].slice(1, 3).forEach(b => b.click())`)
+	shot("13-select-several")
+}
+
+// shotWidth and shotHeight are the screen size photographed: a phone by default; SHOTS_W / SHOTS_H (for example
+// 1280 and 800) show how the app uses a wide screen.
+func shotWidth() int64  { return envInt("SHOTS_W", 390) }
+func shotHeight() int64 { return envInt("SHOTS_H", 844) }
+
+func envInt(k string, def int64) int64 {
+	var n int64
+	if _, err := fmt.Sscan(os.Getenv(k), &n); err != nil || n <= 0 {
+		return def
+	}
+	return n
 }

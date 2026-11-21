@@ -44,6 +44,7 @@ type fakeIDP struct {
 	profileInUserinfoOnly bool
 	userinfo              func(c map[string]any) // mutate the userinfo response
 	userinfoFail          bool                   // userinfo answers 500
+	noIDToken             bool                   // the token endpoint returns no id_token
 
 	// LDAP groups the provider reports. groupsInUserinfoOnly mimics Authelia
 	// (not in the ID token); noGroups sends no groups claim at all.
@@ -163,7 +164,11 @@ func (f *fakeIDP) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at-" + c.user, "token_type": "Bearer", "expires_in": 3600, "id_token": raw})
+	resp := map[string]any{"access_token": "at-" + c.user, "token_type": "Bearer", "expires_in": 3600, "id_token": raw}
+	if f.noIDToken {
+		delete(resp, "id_token")
+	}
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 // userinfoHandler serves the profile for the bearer access token.

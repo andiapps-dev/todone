@@ -1,0 +1,99 @@
+<script lang="ts">
+  // The bar at the bottom while picking several tasks: what can be done to all of them at once. Every action has
+  // an Undo, and finishing one ends the selection.
+  import { app } from '../app.svelte';
+  import { duePresets } from '../lib/when';
+  import Menu from './Menu.svelte';
+
+  const e = () => app.engine!;
+  const tasks = $derived.by(() => {
+    app.version;
+    return app.selected.map((id) => e().task(id)).filter((t) => t !== undefined && !t.deleted);
+  });
+  const n = $derived(tasks.length);
+  const choices = $derived(duePresets(app.today()));
+  const lists = $derived.by(() => {
+    app.version;
+    // Moving to another list is for tasks in the list itself (a subtask is moved from inside its parent's task).
+    if (tasks.length === 0 || tasks.some((t) => t!.parentId !== null)) return [];
+    return e().moveTargets(tasks[0]!.listId).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon }));
+  });
+  const allStarred = $derived(tasks.length > 0 && tasks.every((t) => t!.important));
+  const plural = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
+
+  /** Run an action over the selection, finish selecting, and offer one Undo for the lot. */
+  function act(fn: () => { message: string; undo: () => void } | null): void {
+    app.run(() => {
+      const r = fn();
+      app.endSelect();
+      if (r) app.say(r.message, () => app.run(r.undo));
+    });
+  }
+  const ids = (): string[] => tasks.map((t) => t!.id);
+
+  function done(): void {
+    act(() => {
+      const undos: (() => void)[] = [];
+      let count = 0;
+      for (const t of tasks) {
+        if (t!.completed) continue;
+        undos.push(e().complete(t!.id, true, app.today()).undo);
+        count++;
+      }
+      return count === 0 ? null : { message: `Marked ${plural(count, 'task', 'tasks')} done`, undo: () => undos.reverse().forEach((u) => u()) };
+    });
+  }
+  function schedule(date: string | null): void {
+    act(() => {
+      const { count, undo } = e().reschedule(ids(), date);
+      return count === 0 ? null : { message: date ? `Scheduled ${plural(count, 'task', 'tasks')}` : `Cleared the date on ${plural(count, 'task', 'tasks')}`, undo };
+    });
+  }
+  function star(): void {
+    const want = !allStarred;
+    act(() => {
+      const changed = tasks.filter((t) => t!.important !== want).map((t) => t!.id);
+      for (const id of changed) e().setImportant(id, want);
+      return changed.length === 0 ? null : { message: `${want ? 'Starred' : 'Unstarred'} ${plural(changed.length, 'task', 'tasks')}`, undo: () => changed.forEach((id) => e().setImportant(id, !want)) };
+    });
+  }
+  function move(listId: string, name: string): void {
+    act(() => {
+      const undos = ids().map((id) => e().moveTask(id, listId).undo);
+      return { message: `Moved ${plural(undos.length, 'task', 'tasks')} to ${name}`, undo: () => undos.reverse().forEach((u) => u()) };
+    });
+  }
+  function remove(): void {
+    act(() => {
+      const list = ids();
+      const undo = e().deleteMany(list);
+      return { message: `Deleted ${plural(list.length, 'task', 'tasks')}`, undo };
+    });
+  }
+  function key(ev: KeyboardEvent): void {
+    if (ev.key === 'Escape') app.endSelect();
+  }
+</script>
+
+<svelte:window onkeydown={key} />
+
+<div class="select-bar" role="toolbar" aria-label="Actions for the selected tasks">
+  <button type="button" class="btn small" aria-label="Cancel selecting" onclick={() => app.endSelect()}>✕</button>
+  <span class="count" aria-live="polite">{n === 0 ? 'Pick tasks' : `${n} selected`}</span>
+  <button type="button" class="btn small" disabled={n === 0} aria-label="Mark the selected done" title="Mark done" onclick={done}>✓</button>
+  <Menu label="Schedule the selected tasks" icon="📅" triggerClass="btn small">
+    {#snippet children(close)}
+      {#each choices as c (c.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(c.date); }}>{c.label}</button>{/each}
+      <button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(null); }}>No date</button>
+    {/snippet}
+  </Menu>
+  <button type="button" class="btn small" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Remove the selected from Important' : 'Mark the selected as important'} onclick={star}>{allStarred ? '☆' : '★'}</button>
+  {#if lists.length > 0}
+    <Menu label="Move the selected tasks to another list" icon="⇄" triggerClass="btn small">
+      {#snippet children(close)}
+        {#each lists as l (l.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); move(l.id, l.name); }}>{l.icon} {l.name}</button>{/each}
+      {/snippet}
+    </Menu>
+  {/if}
+  <button type="button" class="btn small danger" disabled={n === 0} aria-label="Delete the selected tasks" onclick={remove}>🗑</button>
+</div>

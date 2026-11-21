@@ -23,10 +23,12 @@
     return search(app.engine!.searchIndex(), { ...f, listId }, app.today());
   });
   const active = $derived(hasActiveFilters({ ...f, listId }));
+  // Nothing typed and no filter chosen: show a prompt, not every task there is.
+  const idle = $derived(f.query.trim() === '' && !hasActiveFilters(f));
   const today = $derived(app.today());
 
   function toggle(id: string, done: boolean): void {
-    app.run(() => app.engine!.setCompleted(id, done));
+    app.toggleDone(id, done);
   }
   function clearAll(): void {
     f = { ...DEFAULT_FILTERS, query: f.query };
@@ -61,7 +63,10 @@
   </div>
 {/if}
 
-<p class="dim small result-count" aria-live="polite">{results.length} {results.length === 1 ? 'task' : 'tasks'}{f.query.trim() || active ? ' match' : ''}</p>
+{#if idle}
+  <div class="empty-state slim"><p class="empty-title">{listId ? `Search ${scopeName}` : 'Search all your lists'}</p><p class="dim">Type a word, or use Filters to find overdue or dated tasks.</p></div>
+{:else}
+<p class="dim small result-count" aria-live="polite">{results.length} {results.length === 1 ? 'task' : 'tasks'} match</p>
 
 {#if results.length === 0}
   <div class="empty-state slim"><p class="empty-title">Nothing found</p><p class="dim">{f.query.trim() || active ? 'Try a different word or clear the filters.' : 'There are no tasks yet.'}</p></div>
@@ -73,7 +78,7 @@
         <a class="task-main" href={`#/l/${it.listId}/t/${it.id}`}>
           <span class="title">{it.title}</span>
           <span class="chips">
-            <span class="chip-s">{it.listName}{it.parentTitle ? ` › ${it.parentTitle}` : ''}</span>
+            <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
             {#if it.due}<span class="chip-s" class:bad={!it.completed && it.due < today}>{describeDay(it.due, today)}</span>{/if}
             {#if it.shared}<span class="chip-s">shared</span>{/if}
           </span>
@@ -81,4 +86,5 @@
       </li>
     {/each}
   </ul>
+{/if}
 {/if}

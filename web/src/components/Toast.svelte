@@ -10,8 +10,10 @@
         <button
           class="link"
           onclick={() => {
-            app.toast?.undo?.();
+            // Dismiss first: if Undo fails it reports why in a new toast, which must not be wiped straight away.
+            const undo = app.toast?.undo;
             app.dismissToast();
+            undo?.();
           }}>{app.toast.label}</button
         >
       {/if}

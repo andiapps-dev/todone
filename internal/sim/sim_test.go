@@ -11,6 +11,7 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"todone-web-api/internal/merge"
 	"todone-web-api/internal/store"
 )
 
@@ -245,4 +246,37 @@ func TestMissingBaseHintOnlyOverReportsConflicts(t *testing.T) {
 			report(t, cfg, o)
 		}
 	}
+}
+
+// The nesting limit is only really tested if the simulation builds trees as deep as the limit and then tries to
+// go one level further. This checks it does both, and that the server ends up with tasks at the deepest level and
+// nothing deeper (and nothing else wrong with how tasks point at each other).
+func TestTheSimulationBuildsTheDeepestLevelAndTriesOneMore(t *testing.T) {
+	needDB(t)
+	builtDeepest, triedTooDeep := 0, 0
+	for seed := 1; seed <= 30; seed++ {
+		cfg := Config{Share: true, Adversarial: true, Seed: int64(seed), Steps: 400}
+		o := runOnce(t, cfg, false)
+		if len(o.violations) > 0 {
+			report(t, cfg, o)
+		}
+		log := o.world.LogAll()
+		builtDeepest += strings.Count(log, fmt.Sprintf("(depth %d) ok=true", merge.MaxTaskDepth))
+		triedTooDeep += strings.Count(log, "tries a forbidden change: too-deep")
+
+		a, err := testStore.AuditStructure(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Anomalies() != 0 || a.MaxDepth > merge.MaxTaskDepth {
+			t.Fatalf("seed %d left the server with a bad structure: %s", seed, a)
+		}
+	}
+	if builtDeepest == 0 {
+		t.Error("no seed ever built a task at the deepest level, so the limit is not being exercised")
+	}
+	if triedTooDeep == 0 {
+		t.Error("no seed ever tried to nest one level too deep, so the refusal is not being exercised")
+	}
+	t.Logf("built %d tasks at depth %d and tried %d too-deep changes over 30 seeds", builtDeepest, merge.MaxTaskDepth, triedTooDeep)
 }

@@ -53,6 +53,16 @@ func main() {
 	}
 	defer st.Close()
 
+	// A read-only look at how everyone's tasks nest, so a change to the nesting rules shows up in the log on the
+	// first start after it (and anything odd in real data is noticed rather than assumed away).
+	if a, err := st.AuditStructure(context.Background()); err != nil {
+		slog.Warn("structure audit failed", "err", err)
+	} else if a.Anomalies() > 0 {
+		slog.Warn("structure audit found tasks that do not fit the nesting rules", "summary", a.String())
+	} else {
+		slog.Info("structure audit", "summary", a.String())
+	}
+
 	days, _ := strconv.Atoi(env("SESSION_DAYS", "365"))
 	// A sign-in lasts at most this long however active the person is; then they
 	// pass through Authelia again (and their group is re-checked). One year:

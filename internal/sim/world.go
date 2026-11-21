@@ -254,7 +254,7 @@ func (w *World) mustReject(c *Client, q queued) string {
 			return ""
 		}
 		return q.adversary
-	default: // three-levels, future-stamp, garbage-field: never legal
+	default: // too-deep, future-stamp, garbage-field: never legal
 		return q.adversary
 	}
 }
@@ -364,9 +364,29 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 		id, ok := c.AddTask(l, "", titles[rng.Intn(len(titles))], rng.Intn(len(top)+1))
 		w.logf("%s adds task %s ok=%v", c.Name, short(id), ok)
 	case n < 43:
-		p := pick(top)
+		// Any task with room beneath it. Half the time prefer one that is already nested, so the deeper levels
+		// (up to merge.MaxTaskDepth) are really built, not just reached by luck.
+		var room, nested, deepest []*rowT
+		for _, t := range c.AllTasks(l) {
+			if d := c.Depth(t); d < merge.MaxTaskDepth {
+				room = append(room, t)
+				if d > 1 {
+					nested = append(nested, t)
+				}
+				if d == merge.MaxTaskDepth-1 {
+					deepest = append(deepest, t) // one more level fills the tree to its limit
+				}
+			}
+		}
+		switch {
+		case len(deepest) > 0 && rng.Intn(2) == 0:
+			room = deepest
+		case len(nested) > 0 && rng.Intn(2) == 0:
+			room = nested
+		}
+		p := pick(room)
 		id, ok := c.AddTask(l, p.ID, titles[rng.Intn(len(titles))], rng.Intn(len(c.Tasks(l, p.ID))+1))
-		w.logf("%s adds subtask %s ok=%v", c.Name, short(id), ok)
+		w.logf("%s adds subtask %s (depth %d) ok=%v", c.Name, short(id), c.Depth(p)+1, ok)
 	case n < 58:
 		t := anyTask(c, l, rng)
 		c.Set("task", t.ID, l, "title", titles[rng.Intn(len(titles))])
@@ -376,7 +396,7 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 		c.Set("task", t.ID, l, "completed", !flag(t, "completed"))
 		w.logf("%s toggles %s", c.Name, short(t.ID))
 	case n < 76:
-		p := pick(top)
+		p := anyTask(c, l, rng)
 		undo := c.SetAll(l, p.ID, rng.Intn(2) == 0)
 		if rng.Intn(100) < 40 {
 			undo()
@@ -435,11 +455,7 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 type rowT = merge.Row
 
 func anyTask(c *Client, l string, rng *rand.Rand) *rowT {
-	top := c.Tasks(l, "")
-	all := append([]*rowT(nil), top...)
-	for _, t := range top {
-		all = append(all, c.Tasks(l, t.ID)...)
-	}
+	all := c.AllTasks(l)
 	return all[rng.Intn(len(all))]
 }
 
@@ -567,20 +583,20 @@ func (w *World) adversary(c *Client) {
 			}}
 			enqueue("cross-claim", mineL[0], ch)
 		}
-	case 3: // a fourth level
+	case 3: // one level too deep: hang a task under one that is already at the limit
 		for _, l := range mineL {
 			if !c.editable(l) {
 				continue
 			}
-			for _, t := range c.Tasks(l, "") {
-				if subs := c.Tasks(l, t.ID); len(subs) > 0 {
+			for _, t := range c.AllTasks(l) {
+				if c.Depth(t) == merge.MaxTaskDepth {
 					ch := merge.Change{Type: "task", ID: w.newID(), Fields: map[string]merge.FieldState{
 						"list_id":   {Value: jv(l), Stamp: c.clock.Now()},
-						"parent_id": {Value: jv(subs[0].ID), Stamp: c.clock.Now()},
+						"parent_id": {Value: jv(t.ID), Stamp: c.clock.Now()},
 						"title":     {Value: jv("too deep"), Stamp: c.clock.Now()},
 						"position":  {Value: jv("V"), Stamp: c.clock.Now()},
 					}}
-					enqueue("three-levels", l, ch)
+					enqueue("too-deep", l, ch)
 					return
 				}
 			}

@@ -2,7 +2,7 @@
 // There is no background script and no broad permission: it reads the current
 // page only when you click the button (activeTab), and talks to the one server
 // you connected it to.
-import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft } from './lib.js';
+import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft, planSave } from './lib.js';
 
 const app = document.getElementById('app');
 const store = chrome.storage.local;
@@ -127,18 +127,32 @@ async function main() {
   }
   const draft = pageToDraft(page, tab);
 
-  let lists;
+  let reply;
   try {
-    lists = (await api(cfg, 'GET', '/api/capture/targets')).lists;
+    reply = await api(cfg, 'GET', '/api/capture/targets');
   } catch (e) {
     return e.kind === 'auth' ? connectScreen(e.message + ' Make a new one in ToDone and enter it here.') : show(header(), message('err', e.message), disconnectRow(cfg));
+  }
+  const lists = reply.lists;
+  const plan = planSave(reply, cfg.lastList);
+
+  // A default list is chosen and the person does not want to be asked: put it there and get out of the way.
+  if (plan.mode === 'quick') {
+    try {
+      const r = await api(cfg, 'POST', '/api/capture', buildPayload(draft, { listId: plan.listId }));
+      return savedScreen(cfg, r, draft);
+    } catch (e) {
+      if (e.kind === 'auth') return connectScreen(e.message + ' Make a new one in ToDone and enter it here.');
+      /* anything else: fall through to the form, with the problem shown, so it can still be saved by hand */
+      setTimeout(() => app.prepend(message('err', 'Could not save it straight to your default list: ' + e.message)), 0);
+    }
   }
 
   const title = el('input', { id: 'title', value: draft.title, maxlength: '500' });
   const summary = el('textarea', { id: 'summary', maxlength: '10000', placeholder: 'Why you want to come back to it' }, draft.summary);
   const NEW = '__new__';
   const pick = el('select', { id: 'list' },
-    ...lists.map((l) => el('option', { value: l.id, selected: l.id === cfg.lastList }, l.name)),
+    ...lists.map((l) => el('option', { value: l.id, selected: l.id === plan.selected }, l.name)),
     el('option', { value: NEW, selected: lists.length === 0 }, '＋ New list…'));
   const newName = el('input', { id: 'newlist', placeholder: 'e.g. Watch later', maxlength: '200', hidden: true });
   const sync = () => (newName.hidden = pick.value !== NEW);
@@ -171,6 +185,23 @@ async function main() {
     el('div', { class: 'row' }, el('label', { for: 'list' }, 'Save to'), pick, newName),
     save,
     status,
+    disconnectRow(cfg),
+  );
+  checkForUpdate(cfg);
+}
+
+/** Shown after saving straight to the default list: what happened, then the popup closes by itself. */
+function savedScreen(cfg, r, draft) {
+  let timer = setTimeout(() => window.close(), 1500);
+  // Hold still while the pointer is over it, so the link below can be reached.
+  app.addEventListener('mouseenter', () => clearTimeout(timer));
+  app.addEventListener('mouseleave', () => (timer = setTimeout(() => window.close(), 1500)));
+  show(
+    header(),
+    el('div', { class: 'saved' },
+      el('p', { class: 'msg ok' }, (r.duplicate ? 'Already in “' : 'Saved to “') + r.listName + '”' + (r.duplicate ? '.' : ' ✓')),
+      el('p', { class: 'url', title: draft.url }, draft.title || draft.url),
+      el('button', { class: 'quiet', onclick: () => chrome.tabs.create({ url: cfg.server + '/#/connect' }) }, 'Change where saved things go')),
     disconnectRow(cfg),
   );
   checkForUpdate(cfg);

@@ -1,0 +1,144 @@
+<script lang="ts">
+  // The quick actions for one task, opened by pressing and holding its row (or right-clicking it): schedule it, star
+  // it, tick it, copy it, put it under another task, move it to another list, or delete it, without opening it first.
+  import { app } from '../app.svelte';
+  import { duePresets } from '../lib/when';
+  import Sheet from './Sheet.svelte';
+
+  let { taskId, onclose }: { taskId: string; onclose: () => void } = $props();
+
+  const e = () => app.engine!;
+  const task = $derived.by(() => {
+    app.version;
+    const t = e().task(taskId);
+    return t && !t.deleted ? t : null;
+  });
+  const canEdit = $derived(task ? e().canEdit(task.listId) : false);
+  const dueChoices = $derived(duePresets(app.today()));
+  let view = $state<'menu' | 'under' | 'list'>('menu');
+
+  const under = $derived.by(() => {
+    app.version;
+    return task ? e().moveUnderTargets(task.id).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id) })) : [];
+  });
+  const lists = $derived.by(() => {
+    app.version;
+    return task && task.parentId === null ? e().moveTargets(task.listId).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon })) : [];
+  });
+  const canGoUnder = $derived(!!task && (under.length > 0 || task.parentId !== null));
+
+  /** Do something to the task, then close; `say` is the message (with Undo when there is one). */
+  function act(fn: () => { undo?: () => void; message?: string } | void): void {
+    app.run(() => {
+      const r = fn();
+      onclose();
+      if (r?.message) app.say(r.message, r.undo ? () => app.run(r.undo!) : undefined);
+    });
+  }
+  function setDue(date: string | null): void {
+    const before = task!.due;
+    const id = taskId;
+    act(() => {
+      e().setDue(id, date);
+      return { message: date ? 'Scheduled' : 'Date cleared', undo: () => e().setDue(id, before) };
+    });
+  }
+  function star(): void {
+    const id = taskId;
+    const on = !task!.important;
+    act(() => {
+      e().setImportant(id, on);
+      return { message: on ? 'Marked important' : 'No longer important', undo: () => e().setImportant(id, !on) };
+    });
+  }
+  function done(): void {
+    const id = taskId;
+    const want = !task!.completed;
+    act(() => {
+      const { next, undo } = e().complete(id, want, app.today());
+      return { message: next ? 'Done. Next date set' : want ? 'Marked done' : 'Marked not done', undo };
+    });
+  }
+  function copy(): void {
+    act(() => {
+      const { undo } = e().duplicate(taskId);
+      return { message: 'Copied', undo };
+    });
+  }
+  function remove(): void {
+    const id = taskId;
+    const below = e().descendants(id).length;
+    act(() => {
+      e().deleteTask(id);
+      return { message: below > 0 ? `Deleted it and ${below} subtask${below === 1 ? '' : 's'}` : 'Task deleted', undo: () => e().restoreTask(id) };
+    });
+  }
+  function moveUnder(parent: string | null, where: string): void {
+    act(() => {
+      const { undo } = e().moveUnder(taskId, parent);
+      return { message: `Moved ${where}`, undo };
+    });
+  }
+  function moveToList(listId: string, name: string): void {
+    act(() => {
+      const { undo } = e().moveTask(taskId, listId);
+      return { message: `Moved to ${name}`, undo };
+    });
+  }
+  function select(): void {
+    const id = taskId; // closing clears the prop, so take it first
+    onclose();
+    app.startSelect(id);
+  }
+  function open(): void {
+    const t = task!;
+    onclose();
+    app.openTask(t.listId, t.id);
+  }
+</script>
+
+<Sheet title="Task actions" {onclose}>
+  {#if task}
+    <div class="actions">
+      <h2 class="actions-title">{task.title}</h2>
+      {#if view === 'menu'}
+        {#if canEdit}
+          <div class="presets" role="group" aria-label="Schedule">
+            {#each dueChoices as c (c.id)}
+              <button type="button" class="chip-btn" class:on={task.due === c.date} onclick={() => setDue(c.date)}>{c.label}</button>
+            {/each}
+            {#if task.due}<button type="button" class="chip-btn" onclick={() => setDue(null)}>No date</button>{/if}
+          </div>
+          <div class="action-list">
+            <button type="button" onclick={done}>{task.completed ? '☐ Mark not done' : '✓ Mark done'}</button>
+            <button type="button" onclick={star}>{task.important ? '☆ Remove from Important' : '★ Mark as important'}</button>
+            <button type="button" onclick={select}>☑ Select several</button>
+            <button type="button" onclick={copy}>⧉ Duplicate</button>
+            {#if canGoUnder}<button type="button" onclick={() => (view = 'under')}>↳ Move under…</button>{/if}
+            {#if lists.length > 0}<button type="button" onclick={() => (view = 'list')}>⇄ Move to another list…</button>{/if}
+            <button type="button" onclick={open}>Open details</button>
+            <button type="button" class="danger" onclick={remove}>🗑 Delete</button>
+          </div>
+        {:else}
+          <div class="action-list"><button type="button" onclick={open}>Open details</button></div>
+        {/if}
+      {:else if view === 'under'}
+        <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
+        <div class="action-list" role="group" aria-label="Move under">
+          {#if task.parentId !== null}<button type="button" onclick={() => moveUnder(null, 'to the top level')}>Top level of the list</button>{/if}
+          {#each under as t (t.id)}
+            <button type="button" style:padding-left={`${12 + (t.depth - 1) * 18}px`} onclick={() => moveUnder(t.id, `under “${t.title}”`)}>{t.title}</button>
+          {/each}
+        </div>
+        <p class="dim small">It moves with everything under it. Places that would make it more than four levels deep are not shown.</p>
+      {:else}
+        <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
+        <div class="action-list" role="group" aria-label="Move to">
+          {#each lists as l (l.id)}<button type="button" onclick={() => moveToList(l.id, l.name)}>{l.icon} {l.name}</button>{/each}
+        </div>
+      {/if}
+    </div>
+  {:else}
+    <p class="dim">That task is no longer there.</p>
+  {/if}
+</Sheet>

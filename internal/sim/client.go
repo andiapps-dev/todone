@@ -111,6 +111,36 @@ func (c *Client) Tasks(listID, parent string) []*merge.Row {
 	return out
 }
 
+// AllTasks returns every task of a list this device can see, at any depth, parents before their children. A
+// deleted task hides everything nested under it, as in the app.
+func (c *Client) AllTasks(listID string) []*merge.Row {
+	var out []*merge.Row
+	var walk func(parent string)
+	walk = func(parent string) {
+		for _, r := range c.Tasks(listID, parent) {
+			out = append(out, r)
+			walk(r.ID)
+		}
+	}
+	walk("")
+	return out
+}
+
+// Depth is how deep a task sits: 1 directly in its list, 2 for its subtask, and so on (from the rows this
+// device holds; a missing parent ends the count).
+func (c *Client) Depth(r *merge.Row) int {
+	d := 1
+	for p := parentOf(r); p != "" && d <= merge.MaxTaskDepth+1; p = parentOf(r) {
+		next := c.rows[key{merge.TypeTask, p}]
+		if next == nil {
+			break
+		}
+		r = next
+		d++
+	}
+	return d
+}
+
 // Lists returns ids of lists this device can see and that are not deleted.
 func (c *Client) Lists() []string {
 	var out []string

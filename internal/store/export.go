@@ -51,6 +51,7 @@ ORDER BY e.list_id, e.type, e.id`, userID)
 	}
 	defer rows.Close()
 	byList := map[string]*ExportList{}
+	deleted := map[string]bool{} // task ids that are deleted, so what hangs below them can be left out too
 	var order []string
 	for rows.Next() {
 		var typ, id, listID, role string
@@ -65,17 +66,20 @@ ORDER BY e.list_id, e.type, e.id`, userID)
 			return Export{}, err
 		}
 		plain := map[string]any{}
-		deleted := false
+		gone := false
 		for k, f := range fields {
 			var v any
 			if err := json.Unmarshal(f.Value, &v); err != nil {
 				continue
 			}
 			if k == "deleted" {
-				deleted, _ = v.(bool)
+				gone, _ = v.(bool)
 				continue
 			}
 			plain[k] = v
+		}
+		if gone && typ == "task" {
+			deleted[id] = true
 		}
 		l := byList[listID]
 		if l == nil {
@@ -85,11 +89,11 @@ ORDER BY e.list_id, e.type, e.id`, userID)
 		}
 		switch {
 		case typ == "list":
-			if deleted {
+			if gone {
 				l.Role = "deleted"
 			}
 			l.Fields = plain
-		case deleted:
+		case gone:
 		case typ == "task":
 			plain["id"] = id
 			l.Tasks = append(l.Tasks, plain)
@@ -106,6 +110,7 @@ ORDER BY e.list_id, e.type, e.id`, userID)
 		if l.Role == "deleted" {
 			continue
 		}
+		l.Tasks = withoutHidden(l.Tasks, deleted)
 		out.Lists = append(out.Lists, *l)
 	}
 	sort.SliceStable(out.Lists, func(i, j int) bool {
@@ -114,4 +119,24 @@ ORDER BY e.list_id, e.type, e.id`, userID)
 		return a < b
 	})
 	return out, nil
+}
+
+// withoutHidden drops every task that has a deleted task anywhere above it. Deleting a task hides what is
+// nested under it (those rows stay in the database, and come back if the task is restored), so the export
+// must not list them as live: they would point at a parent that is not in the file.
+func withoutHidden(tasks []map[string]any, deleted map[string]bool) []map[string]any {
+	for changed := true; changed; {
+		changed = false
+		kept := tasks[:0]
+		for _, t := range tasks {
+			if p, _ := t["parent_id"].(string); p != "" && deleted[p] {
+				deleted[t["id"].(string)] = true
+				changed = true
+				continue
+			}
+			kept = append(kept, t)
+		}
+		tasks = kept
+	}
+	return tasks
 }

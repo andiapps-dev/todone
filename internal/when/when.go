@@ -7,9 +7,12 @@ package when
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"todone-web-api/internal/recur"
 )
 
 // Result is what was understood.
@@ -19,6 +22,11 @@ type Result struct {
 	Remind *time.Time // when to remind, or nil (a date alone sets a due date only)
 	Said   string     // the words that were understood, for the confirmation
 	Doubts []string   // things that were interpreted, not stated
+
+	// A repeat said in words ("every tuesday", "daily", "every 2 weeks"): how the task repeats. Repeat is "" when none.
+	Repeat string // daily, weekly, monthly or yearly
+	Every  int    // every N days/weeks/..., at least 1 when Repeat is set
+	Days   []int  // weekly: weekdays 0 (Sunday) to 6; monthly: days of the month
 }
 
 const months = `january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec`
@@ -31,12 +39,18 @@ var (
 	reDayMonth = regexp.MustCompile(`(?i)\b(?:(?:on|by|for|due)\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+of\s+(` + months + `)\b`)
 	reNumeric  = regexp.MustCompile(`(?i)\b(?:on|by|for|due)\s+(\d{1,2})/(\d{1,2})\b`)
 
-	reTime12   = regexp.MustCompile(`(?i)\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?`)
-	reNoon     = regexp.MustCompile(`(?i)\b(?:at\s+)?(noon|midnight)\b`)
-	reTime24   = regexp.MustCompile(`(?i)\bat\s+([01]?\d|2[0-3]):([0-5]\d)\b`)
-	reTimeAt   = regexp.MustCompile(`(?i)\bat\s+(\d{1,2})(?:\s*o'?clock)?\b`)
-	reSpaces   = regexp.MustCompile(`\s+`)
-	reDangling = regexp.MustCompile(`(?i)(?:^|\s)(?:on|at|by|for|due|this|next|in)\s*$`)
+	reEveryN    = regexp.MustCompile(`(?i)\bevery\s+(\d{1,2}|other|second|two|three|four)\s*(days?|weeks?|months?|years?)\b`)
+	reEveryUnit = regexp.MustCompile(`(?i)\bevery\s+(day|week|month|year|weekday|weekend)\b`)
+	reEveryDays = regexp.MustCompile(`(?i)\bevery\s+((?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?(?:\s*(?:,|and|&)\s*(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?)*)\b`)
+	reAdverb    = regexp.MustCompile(`(?i)\b(daily|weekly|monthly|yearly|annually)\b`)
+	reMonthlyOn = regexp.MustCompile(`(?i)\b(?:monthly|every\s+month)\s+on\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b`)
+	reDayName   = regexp.MustCompile(`(?i)(mon|tue|wed|thu|fri|sat|sun)`)
+	reTime12    = regexp.MustCompile(`(?i)\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?`)
+	reNoon      = regexp.MustCompile(`(?i)\b(?:at\s+)?(noon|midnight)\b`)
+	reTime24    = regexp.MustCompile(`(?i)\bat\s+([01]?\d|2[0-3]):([0-5]\d)\b`)
+	reTimeAt    = regexp.MustCompile(`(?i)\bat\s+(\d{1,2})(?:\s*o'?clock)?\b`)
+	reSpaces    = regexp.MustCompile(`\s+`)
+	reDangling  = regexp.MustCompile(`(?i)(?:^|\s)(?:on|at|by|for|due|this|next|in)\s*$`)
 )
 
 var monthNumber = map[string]time.Month{
@@ -138,6 +152,9 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 		return finish(res, rest)
 	}
 
+	// A repeat: "every tuesday", "daily", "every 2 weeks", "monthly on the 15th".
+	said, text = findRepeat(&res, said, text)
+
 	// The date.
 	var date time.Time
 	haveDate := false
@@ -192,6 +209,16 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 		if haveDate {
 			text, dateKind = rest, "fixed"
 			said = append(said, strings.TrimSpace(g[0]))
+		}
+	}
+
+	if res.Repeat != "" && !haveDate { // no date said: it starts with the first day that fits
+		date, haveDate, dateKind = day(now), true, "repeat"
+		if len(res.Days) > 0 { // named days: the first one that fits, today included
+			y := day(now).AddDate(0, 0, -1).Format("2006-01-02")
+			if first, ok := recur.NextDue(y, res.Repeat, 1, res.Days, y); ok {
+				date, _ = time.ParseInLocation("2006-01-02", first, loc)
+			}
 		}
 	}
 
@@ -291,6 +318,15 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 		date = day(at)
 	default:
 		pick(date)
+		if !found && dateKind == "repeat" && date.Equal(day(now)) { // "daily at 8am" said in the evening
+			if next, ok := recur.NextDue(date.Format("2006-01-02"), res.Repeat, 1, res.Days, date.Format("2006-01-02")); ok {
+				date, _ = time.ParseInLocation("2006-01-02", next, loc)
+				pick(date)
+				if found {
+					res.Doubts = append(res.Doubts, fmt.Sprintf("%s had already passed today, so I started on %s.", timeWords, date.Format("Mon Jan 2")))
+				}
+			}
+		}
 		if !found && dateKind == "weekday" && date.Equal(day(now)) { // "friday at 9" said on a Friday afternoon
 			date = date.AddDate(0, 0, 7)
 			pick(date)
@@ -331,4 +367,72 @@ func pickYear(now time.Time, m time.Month, d int, loc *time.Location) (time.Time
 		}
 	}
 	return t, true
+}
+
+var everyWord = map[string]int{"other": 2, "second": 2, "two": 2, "three": 3, "four": 4}
+
+// findRepeat takes a spoken repeat out of text, records it in res, and returns the updated words said and text.
+func findRepeat(res *Result, said []string, text string) ([]string, string) {
+	set := func(words, repeat string, every int, days []int, rest string) ([]string, string) {
+		res.Repeat, res.Every, res.Days = repeat, every, days
+		return append(said, strings.TrimSpace(words)), rest
+	}
+	unit := func(u string) string {
+		switch strings.ToLower(u)[0] {
+		case 'd':
+			return "daily"
+		case 'w':
+			return "weekly"
+		case 'm':
+			return "monthly"
+		}
+		return "yearly"
+	}
+	if g, rest, ok := cut(reMonthlyOn, text); ok {
+		d, _ := strconv.Atoi(g[1])
+		if d >= 1 && d <= 31 {
+			return set(g[0], "monthly", 1, []int{d}, rest)
+		}
+	}
+	if g, rest, ok := cut(reEveryN, text); ok {
+		n, err := strconv.Atoi(g[1])
+		if err != nil {
+			n = everyWord[strings.ToLower(g[1])]
+		}
+		if n >= 1 && n <= 99 {
+			return set(g[0], unit(g[2]), n, nil, rest)
+		}
+	}
+	if g, rest, ok := cut(reEveryUnit, text); ok {
+		switch w := strings.ToLower(g[1]); w {
+		case "weekday":
+			return set(g[0], "weekly", 1, []int{1, 2, 3, 4, 5}, rest)
+		case "weekend":
+			return set(g[0], "weekly", 1, []int{0, 6}, rest)
+		default:
+			return set(g[0], unit(w), 1, nil, rest)
+		}
+	}
+	if g, rest, ok := cut(reEveryDays, text); ok {
+		seen := map[int]bool{}
+		var days []int
+		for _, m := range reDayName.FindAllString(g[1], -1) {
+			for name, wd := range weekdayNumber {
+				if strings.HasPrefix(name, strings.ToLower(m)) && !seen[int(wd)] {
+					seen[int(wd)] = true
+					days = append(days, int(wd))
+				}
+			}
+		}
+		sort.Ints(days)
+		return set(g[0], "weekly", 1, days, rest)
+	}
+	if g, rest, ok := cut(reAdverb, text); ok {
+		w := strings.ToLower(g[1])
+		if w == "annually" {
+			w = "yearly"
+		}
+		return set(g[0], w, 1, nil, rest)
+	}
+	return said, text
 }

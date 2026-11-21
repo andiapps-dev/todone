@@ -13,11 +13,13 @@ import { Api, AuthError, NetworkError, type ChangeResult, type ListInfo, type Pu
 import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
 import * as frac from './fracindex';
 import { Clock } from './hlc';
-import { SCHEMAS } from './schema';
+import { MAX_TASK_DEPTH, SCHEMAS } from './schema';
 import { apply, ChangeError } from './merge';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
 import { listPrefId } from './uuid5';
+import { nextDue, type TaskRepeat } from './recurtask';
 import type { SearchItem } from './search';
+import type { OutlineNode } from './outline';
 import { buildActivity, taskWho, type ActivityEvent, type TaskWho } from './activity';
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'signedOut' | 'error';
@@ -43,6 +45,15 @@ export interface Task {
   /** A saved link (Review / Watch later), or null. */
   url: string | null;
   due: string | null; // YYYY-MM-DD
+  /** Who it is for (a list member's user id), or null. */
+  assignee: string | null;
+  /** How it repeats when completed: '' (not at all), daily, weekly, monthly or yearly. */
+  repeat: TaskRepeat;
+  repeatEvery: number;
+  /** Weekly: weekdays 0 (Sun) to 6; monthly: days 1 to 31, or -1 for the last day. */
+  repeatDays: number[];
+  /** The day it was last completed, for a repeating task. */
+  lastDone: string | null;
   position: string;
   deleted: boolean;
 }
@@ -55,6 +66,16 @@ export interface ListStats {
   subtasksDone: number;
   overdue: number;
   percent: number; // 0-100, of top-level tasks
+}
+
+/** One list's tasks arranged by parent, built once per change to the data. */
+interface TaskTree {
+  /** Every task row of the list (deleted ones too), by id. */
+  byId: Map<string, Task>;
+  /** Live tasks under each parent, in no particular order ('' = directly in the list). */
+  kids: Map<string, Task[]>;
+  /** Whether each task can be seen: it is live and so is everything above it. */
+  visible: Map<string, boolean>;
 }
 
 export interface Rejection {
@@ -143,8 +164,8 @@ export interface ReminderItem {
   id: string;
   task: Task;
   listName: string;
-  /** For a subtask: the title of the task it belongs to. */
-  parentTitle: string;
+  /** For a nested task: the tasks above it, outermost first ("Day of › At home"); empty for a task in the list itself. */
+  path: string;
   /** ISO instant. */
   at: string;
   atMs: number;
@@ -178,6 +199,9 @@ export class Engine {
   private outbox: OutboxItem[] = [];
   private nextSeq = 1;
   private dirty = new Set<string>();
+  /** Bumped on every change to the data, so the task trees below are rebuilt only when something changed. */
+  private seq = 0;
+  private trees = new Map<string, { seq: number; tree: TaskTree }>();
 
   private listeners = new Set<() => void>();
   private chain: Promise<void> = Promise.resolve();
@@ -237,11 +261,13 @@ export class Engine {
   }
 
   private emit(): void {
+    this.seq++;
     this.status = { ...this.status, pending: this.outbox.length };
     for (const fn of this.listeners) fn();
   }
 
   private setStatus(p: Partial<Status>): void {
+    this.seq++;
     this.status = { ...this.status, ...p, pending: this.outbox.length };
     for (const fn of this.listeners) fn();
   }
@@ -310,6 +336,11 @@ export class Engine {
       important: val(r, 'important', false),
       url: val<string | null>(r, 'url', null),
       due: val<string | null>(r, 'due_date', null),
+      assignee: val<string | null>(r, 'assignee', null),
+      repeat: val<TaskRepeat>(r, 'repeat', ''),
+      repeatEvery: val(r, 'repeat_every', 1),
+      repeatDays: val<number[]>(r, 'repeat_days', []),
+      lastDone: val<string | null>(r, 'last_done', null),
       position: val(r, 'position', ''),
       deleted: val(r, 'deleted', false),
     };
@@ -329,6 +360,99 @@ export class Engine {
     return out;
   }
 
+  /** The task tree of a list. Rebuilt only after the data changed, so asking for it row by row stays cheap. */
+  private tree(listId: string): TaskTree {
+    const hit = this.trees.get(listId);
+    if (hit && hit.seq === this.seq) return hit.tree;
+    const byId = new Map<string, Task>();
+    const kids = new Map<string, Task[]>();
+    for (const t of this.allTasks(listId)) {
+      byId.set(t.id, t);
+      if (t.deleted) continue;
+      const k = t.parentId ?? '';
+      const list = kids.get(k);
+      if (list) list.push(t);
+      else kids.set(k, [t]);
+    }
+    // A task can be seen when it and every task above it is live. Deleting a task hides what is nested under
+    // it (those rows stay, and come back if it is restored).
+    const visible = new Map<string, boolean>();
+    const see = (t: Task, hops: number): boolean => {
+      const known = visible.get(t.id);
+      if (known !== undefined) return known;
+      let ok = !t.deleted;
+      if (ok && t.parentId !== null) {
+        const parent = byId.get(t.parentId);
+        ok = !!parent && hops <= MAX_TASK_DEPTH + 1 && see(parent, hops + 1);
+      }
+      visible.set(t.id, ok);
+      return ok;
+    };
+    for (const t of byId.values()) see(t, 0);
+    const tree = { byId, kids, visible };
+    this.trees.set(listId, { seq: this.seq, tree });
+    return tree;
+  }
+
+  /** How deep a task sits: 1 directly in its list, 2 for its subtask, and so on. 0 if there is no such task. */
+  depth(taskId: string): number {
+    const t = this.task(taskId);
+    if (!t) return 0;
+    const { byId } = this.tree(t.listId);
+    let d = 1;
+    for (let cur: Task | undefined = t; cur && cur.parentId !== null && d <= MAX_TASK_DEPTH + 1; d++) cur = byId.get(cur.parentId);
+    return d;
+  }
+
+  /** The tasks above this one, outermost first. */
+  ancestors(taskId: string): Task[] {
+    const t = this.task(taskId);
+    if (!t) return [];
+    const { byId } = this.tree(t.listId);
+    const out: Task[] = [];
+    for (let p = t.parentId; p !== null && out.length <= MAX_TASK_DEPTH; ) {
+      const parent = byId.get(p);
+      if (!parent) break;
+      out.unshift(parent);
+      p = parent.parentId;
+    }
+    return out;
+  }
+
+  /** "Day of › At home": the titles of the tasks above this one, outermost first. Empty for a task in the list itself. */
+  pathOf(taskId: string): string {
+    return this.ancestors(taskId).map((a) => a.title).join(' › ');
+  }
+
+  /** Everything nested under a task, at any depth, that can be seen: parents before their children, in list order. */
+  descendants(taskId: string): Task[] {
+    const t = this.task(taskId);
+    if (!t) return [];
+    const { kids } = this.tree(t.listId);
+    const out: Task[] = [];
+    const walk = (id: string, depth: number): void => {
+      if (depth > MAX_TASK_DEPTH) return;
+      for (const c of this.sortTasks([...(kids.get(id) ?? [])], 'manual')) {
+        out.push(c);
+        walk(c.id, depth + 1);
+      }
+    };
+    walk(taskId, 1);
+    return out;
+  }
+
+  /** How much of what is nested under a task is done, counting every level. */
+  progress(taskId: string): { done: number; total: number } {
+    const all = this.descendants(taskId);
+    return { done: all.filter((t) => t.completed).length, total: all.length };
+  }
+
+  /** Whether a task can be seen: it is live and so is everything above it. */
+  isVisible(taskId: string): boolean {
+    const t = this.task(taskId);
+    return !!t && (this.tree(t.listId).visible.get(taskId) ?? false);
+  }
+
   sortMode(listId: string): SortMode {
     return this.views[listId] ?? 'manual';
   }
@@ -344,7 +468,10 @@ export class Engine {
    * list, never a rewrite of it, so the manual order is always kept underneath.
    */
   tasks(listId: string, parent: string | null, sort: SortMode = this.sortMode(listId)): Task[] {
-    const live = this.allTasks(listId).filter((t) => !t.deleted && t.parentId === parent);
+    return this.sortTasks([...(this.tree(listId).kids.get(parent ?? '') ?? [])], sort);
+  }
+
+  private sortTasks(live: Task[], sort: SortMode): Task[] {
     const manual = (a: Task, b: Task) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     switch (sort) {
       case 'alpha':
@@ -390,11 +517,9 @@ export class Engine {
       const prefs = this.prefs(listId);
       const name = this.listName(listId);
       const shared = (info?.members.length ?? 0) > 0 || info?.role !== 'owner';
-      const all = this.allTasks(listId).filter((t) => !t.deleted);
-      const byId = new Map(all.map((t) => [t.id, t]));
-      for (const t of all) {
-        const parent = t.parentId ? byId.get(t.parentId) : undefined;
-        if (t.parentId && !parent) continue; // orphaned by a deleted parent
+      const tree = this.tree(listId);
+      for (const t of tree.byId.values()) {
+        if (!tree.visible.get(t.id)) continue; // deleted, or hidden by a deleted task above it
         out.push({
           id: t.id,
           listId,
@@ -404,7 +529,7 @@ export class Engine {
           completed: t.completed,
           due: t.due,
           parentId: t.parentId,
-          parentTitle: parent?.title ?? '',
+          path: this.pathOf(t.id),
           shared,
           archived: prefs.archived,
           important: t.important,
@@ -441,10 +566,10 @@ export class Engine {
 
   /** Per-list counts, computed from local data so they are right offline. */
   stats(listId: string, today: string): ListStats {
-    const all = this.allTasks(listId).filter((t) => !t.deleted);
-    const liveTop = new Set(all.filter((t) => t.parentId === null).map((t) => t.id));
-    const top = all.filter((t) => t.parentId === null);
-    const subs = all.filter((t) => t.parentId !== null && liveTop.has(t.parentId));
+    const tree = this.tree(listId);
+    const live = [...tree.byId.values()].filter((t) => tree.visible.get(t.id));
+    const top = live.filter((t) => t.parentId === null);
+    const subs = live.filter((t) => t.parentId !== null); // at every level, not only the first
     const done = top.filter((t) => t.completed).length;
     return {
       tasks: top.length,
@@ -452,7 +577,7 @@ export class Engine {
       tasksLeft: top.length - done,
       subtasks: subs.length,
       subtasksDone: subs.filter((t) => t.completed).length,
-      overdue: [...top, ...subs].filter((t) => !t.completed && t.due !== null && t.due < today).length,
+      overdue: live.filter((t) => !t.completed && t.due !== null && t.due < today).length,
       percent: top.length === 0 ? 0 : Math.round((done / top.length) * 100),
     };
   }
@@ -559,12 +684,12 @@ export class Engine {
     return this.allTasks(listId).find((t) => !t.deleted && t.url !== null && linkKey(t.url) === want);
   }
 
-  addTask(listId: string, title: string, opts: { parent?: string | null; index?: number; url?: string | null; description?: string } = {}): string | null {
+  addTask(listId: string, title: string, opts: { parent?: string | null; index?: number; url?: string | null; description?: string; due?: string | null; repeat?: TaskRepeat; repeatEvery?: number; repeatDays?: number[] } = {}): string | null {
     this.requireEditable(listId);
     const parent = opts.parent ?? null;
     if (parent !== null) {
-      const p = this.task(parent);
-      if (!p || p.parentId !== null) throw new Error('subtasks can only be added to a top-level task');
+      if (!this.task(parent)) throw new Error('unknown task');
+      if (this.depth(parent) + 1 > MAX_TASK_DEPTH) throw new Error(`tasks can be nested at most ${MAX_TASK_DEPTH} levels deep`);
     }
     const pos = this.positionAt(listId, parent, opts.index ?? -1);
     if (pos === null) return null;
@@ -572,6 +697,11 @@ export class Engine {
     const extra: [string, unknown][] = [];
     if (opts.url) extra.push(['url', opts.url]);
     if (opts.description) extra.push(['description', opts.description]);
+    if (opts.due) extra.push(['due_date', opts.due]);
+    if (opts.repeat) {
+      extra.push(['repeat', opts.repeat], ['repeat_every', opts.repeatEvery ?? 1]);
+      if (opts.repeatDays?.length) extra.push(['repeat_days', opts.repeatDays]);
+    }
     this.commit(
       [this.mk(TYPE_TASK, id, [['list_id', listId], ['parent_id', parent], ['title', title], ['position', pos], ...extra])],
       listId,
@@ -589,6 +719,24 @@ export class Engine {
       const id = this.addTask(listId, t, { parent: opts.parent ?? null });
       if (id) ids.push(id);
     }
+    return ids;
+  }
+
+  /**
+   * Add an outline (see lib/outline.ts) at the end of a list: each task with everything nested under it, and which
+   * are already done. Returns every id created, at every level, so the whole import can be undone at once.
+   */
+  addOutline(listId: string, nodes: OutlineNode[]): string[] {
+    this.requireEditable(listId);
+    const ids: string[] = [];
+    const add = (node: OutlineNode, parent: string | null): void => {
+      const id = this.addTask(listId, node.title, { parent });
+      if (!id) return; // could not be placed: what hangs below it cannot be either
+      ids.push(id);
+      if (node.done) this.setCompleted(id, true);
+      for (const child of node.children) add(child, id);
+    };
+    for (const node of nodes) add(node, null);
     return ids;
   }
 
@@ -611,8 +759,8 @@ export class Engine {
   }
 
   /**
-   * Move a top-level task, with its subtasks and this person's own reminders on
-   * them, to another list. A task's list is fixed at creation, so this makes the
+   * Move a task from the list itself, with everything nested under it and this person's own reminders on
+   * all of it, to another list. A task's list is fixed at creation, so this makes the
    * copy in the new list first and then removes the original; nothing is lost if
    * it is interrupted between the two. The copy is a new task (it reads as added
    * now) and other people's reminders on the old one do not come along. Returns
@@ -621,60 +769,141 @@ export class Engine {
   moveTask(taskId: string, toListId: string): { id: string; undo: () => void } {
     const src = this.task(taskId);
     if (!src || src.deleted) throw new Error('unknown task');
-    if (src.parentId !== null) throw new Error('only a task can be moved, not a subtask');
+    if (src.parentId !== null) throw new Error('only a task in the list itself can be moved; open the task it is under and move that');
     if (src.listId === toListId) throw new Error('it is already in that list');
     this.requireEditable(src.listId);
     this.requireEditable(toListId);
     if (!this.listIds().includes(toListId)) throw new Error('that list is not available');
-    const subs = this.tasks(src.listId, taskId, 'manual');
-    const oldIds = [src.id, ...subs.map((t) => t.id)];
+    return this.relocate(src, toListId, null, 'move');
+  }
 
+  /** How many levels the task's own branch has below it (0 for a task with nothing under it). */
+  private height(taskId: string): number {
+    const base = this.depth(taskId);
+    return this.descendants(taskId).reduce((m, d) => Math.max(m, this.depth(d.id) - base), 0);
+  }
+
+  /**
+   * The tasks in a list a task could be moved under: not itself or anything beneath it, not where it already is, and
+   * only places that leave room for its own branch within the nesting limit. Parents come before their children.
+   */
+  moveUnderTargets(taskId: string): Task[] {
+    const t = this.task(taskId);
+    if (!t) return [];
+    const below = new Set([t.id, ...this.descendants(taskId).map((d) => d.id)]);
+    const room = MAX_TASK_DEPTH - this.height(taskId);
+    const out: Task[] = [];
+    const walk = (parent: string | null): void => {
+      for (const c of this.tasks(t.listId, parent, 'manual')) {
+        if (below.has(c.id)) continue;
+        if (this.depth(c.id) < room && c.id !== t.parentId) out.push(c);
+        walk(c.id);
+      }
+    };
+    walk(null);
+    return out;
+  }
+
+  /**
+   * Put a task (with everything under it) under another task in the same list, or back at the top level with
+   * `null`. A task's parent is fixed at creation, so like a move between lists this copies the branch to its new
+   * place and removes the original, with an undo. Refuses a place inside its own branch, or one too deep.
+   */
+  moveUnder(taskId: string, newParent: string | null): { id: string; undo: () => void } {
+    const src = this.task(taskId);
+    if (!src || src.deleted) throw new Error('unknown task');
+    this.requireEditable(src.listId);
+    if (newParent === src.parentId) throw new Error('it is already there');
+    if (newParent !== null) {
+      const p = this.task(newParent);
+      if (!p || p.deleted || p.listId !== src.listId) throw new Error('that task is not available');
+      if (newParent === src.id || this.descendants(taskId).some((d) => d.id === newParent)) throw new Error('a task cannot go under itself');
+      if (this.depth(newParent) + 1 + this.height(taskId) > MAX_TASK_DEPTH) throw new Error(`tasks can be nested at most ${MAX_TASK_DEPTH} levels deep`);
+    }
+    return this.relocate(src, src.listId, newParent, 'move');
+  }
+
+  /** A second copy of a task, with everything under it (all unticked), right after the original. */
+  duplicate(taskId: string): { id: string; undo: () => void } {
+    const src = this.task(taskId);
+    if (!src || src.deleted) throw new Error('unknown task');
+    this.requireEditable(src.listId);
+    return this.relocate(src, src.listId, src.parentId, 'copy');
+  }
+
+  /**
+   * The one routine behind moving to another list, moving under another task, and duplicating: it writes a copy of
+   * the task and everything under it at the new place. A 'move' then removes the original (and carries this person's
+   * own reminders over); a 'copy' leaves it, unticked and without reminders, right after the original.
+   */
+  private relocate(src: Task, toListId: string, toParent: string | null, mode: 'move' | 'copy'): { id: string; undo: () => void } {
+    const subs = this.descendants(src.id); // every level, parents first
+    const oldIds = [src.id, ...subs.map((t) => t.id)];
     const creates: Change[] = [];
     const idMap = new Map<string, string>();
+    const canAssign = new Set(this.assignable(toListId).map((p) => p.userId));
     const copy = (t: Task, parent: string | null, position: string): string => {
       const id = crypto.randomUUID();
       idMap.set(t.id, id);
       const kv: [string, unknown][] = [['list_id', toListId], ['parent_id', parent], ['title', t.title], ['position', position]];
       if (t.description) kv.push(['description', t.description]);
-      if (t.completed) kv.push(['completed', true]);
+      if (t.completed && mode === 'move') kv.push(['completed', true]);
       if (t.due) kv.push(['due_date', t.due]);
+      // Everything about the task has to come along: it is a copy into the other place, not a move of the row.
+      if (t.url) kv.push(['url', t.url]);
+      if (t.important) kv.push(['important', true]);
+      if (t.repeat) {
+        kv.push(['repeat', t.repeat], ['repeat_every', t.repeatEvery]);
+        if (t.repeatDays.length) kv.push(['repeat_days', t.repeatDays]);
+      }
+      if (t.lastDone) kv.push(['last_done', t.lastDone]);
+      // Assigned to someone only if they can work on the list it is going to.
+      if (t.assignee && canAssign.has(t.assignee)) kv.push(['assignee', t.assignee]);
       creates.push(this.mk(TYPE_TASK, id, kv));
       return id;
     };
-    const pos = this.positionAt(toListId, null, -1);
-    if (pos === null) throw new Error("Couldn't place the task in that list; try again.");
-    const newId = copy(src, null, pos);
-    for (const t of subs) copy(t, newId, t.position);
+    let index = -1; // the end of the new place...
+    if (mode === 'copy') index = this.tasks(src.listId, src.parentId, 'manual').findIndex((t) => t.id === src.id) + 1; // ...or right after the original
+    const pos = this.positionAt(toListId, toParent, index);
+    if (pos === null) throw new Error("Couldn't place the task there; try again.");
+    const newId = copy(src, toParent, pos);
+    for (const t of subs) copy(t, idMap.get(t.parentId!)!, t.position); // a parent is always copied before its children
 
-    // This person's own reminders come along (what is left to fire, not what was acknowledged).
+    // This person's own reminders come along on a move (what is left to fire, not what was acknowledged).
     const oldReminders: string[] = [];
     const newReminders: string[] = [];
-    for (const old of oldIds) {
-      for (const r of this.reminderEntries(old)) {
-        oldReminders.push(r.id);
-        if (!r.at || (r.ackedFor === r.at && !r.repeat)) continue; // nothing left to fire
-        const id = crypto.randomUUID();
-        newReminders.push(id);
-        const kv: [string, unknown][] = [['task_id', idMap.get(old)!], ['remind_at', r.at]];
-        if (r.repeat) kv.push(['repeat', r.repeat], ['tz', r.tz], ['tz_mode', r.tzMode]);
-        if (r.days.length) kv.push(['repeat_days', r.days]);
-        const row = this.rows.get(key(TYPE_REMINDER, r.id));
-        const wall = val<string>(row, 'wall', '');
-        if (wall) kv.push(['wall', wall]);
-        creates.push(this.mk(TYPE_REMINDER, id, kv));
+    if (mode === 'move') {
+      for (const old of oldIds) {
+        for (const r of this.reminderEntries(old)) {
+          oldReminders.push(r.id);
+          if (!r.at || (r.ackedFor === r.at && !r.repeat)) continue; // nothing left to fire
+          const id = crypto.randomUUID();
+          newReminders.push(id);
+          const kv: [string, unknown][] = [['task_id', idMap.get(old)!], ['remind_at', r.at]];
+          if (r.repeat) kv.push(['repeat', r.repeat], ['tz', r.tz], ['tz_mode', r.tzMode]);
+          if (r.days.length) kv.push(['repeat_days', r.days]);
+          const row = this.rows.get(key(TYPE_REMINDER, r.id));
+          const wall = val<string>(row, 'wall', '');
+          if (wall) kv.push(['wall', wall]);
+          creates.push(this.mk(TYPE_REMINDER, id, kv));
+        }
       }
     }
 
     this.commit(creates, toListId);
-    this.commit(
-      [...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]]))],
-      src.listId,
-    );
+    if (mode === 'move') {
+      this.commit(
+        [...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]]))],
+        src.listId,
+      );
+    }
 
     const undo = () => {
       const newTaskIds = [...idMap.values()];
       this.commit([...newTaskIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...newReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]]))], toListId);
-      this.commit([...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', false]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', false]]))], src.listId);
+      if (mode === 'move') {
+        this.commit([...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', false]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', false]]))], src.listId);
+      }
     };
     return { id: newId, undo };
   }
@@ -700,11 +929,8 @@ export class Engine {
    */
   uncheckAll(listId: string): { count: number; undo: () => void } {
     this.requireEditable(listId);
-    const ids: string[] = [];
-    for (const t of this.tasks(listId, null, 'manual')) {
-      if (t.completed) ids.push(t.id);
-      for (const s of this.tasks(listId, t.id, 'manual')) if (s.completed) ids.push(s.id);
-    }
+    const tree = this.tree(listId);
+    const ids = [...tree.byId.values()].filter((t) => t.completed && tree.visible.get(t.id)).map((t) => t.id);
     if (ids.length === 0) return { count: 0, undo: () => {} };
     this.commit(ids.map((id) => this.mk(TYPE_TASK, id, [['completed', false]])), listId);
     return {
@@ -726,11 +952,94 @@ export class Engine {
   setTitle = (id: string, title: string) => this.edit(id, [['title', title]]);
   setDescription = (id: string, d: string) => this.edit(id, [['description', d]]);
   setCompleted = (id: string, done: boolean) => this.edit(id, [['completed', done]]);
+  /** Set how a task repeats (repeat '' stops it). Repeating needs a date to count from, so one is given if missing. */
+  setRepeat(id: string, repeat: TaskRepeat, every = 1, days: number[] = [], today?: string): void {
+    const t = this.task(id);
+    if (!t) throw new Error('unknown task');
+    const kv: [string, unknown][] = [['repeat', repeat], ['repeat_every', repeat ? every : 1], ['repeat_days', repeat === 'weekly' || repeat === 'monthly' ? days : []]];
+    if (repeat && !t.due && today) kv.push(['due_date', today]);
+    this.edit(id, kv);
+  }
+
+  /**
+   * Tick or untick a task. Ticking a repeating task does not finish it: it moves to its next due date, its subtasks
+   * are unticked ready for next time, and the day is remembered. Returns the new due date when that happened, plus an
+   * undo that puts everything back.
+   */
+  complete(id: string, done: boolean, today: string): { next: string | null; undo: () => void } {
+    const t = this.task(id);
+    if (!t) throw new Error('unknown task');
+    const next = done && !t.completed && t.repeat ? nextDue(t.due ?? '', t.repeat, t.repeatEvery, t.repeatDays, today) : null;
+    if (next === null) {
+      this.edit(id, [['completed', done]]);
+      return { next: null, undo: () => this.edit(id, [['completed', !done]]) };
+    }
+    this.requireEditable(t.listId);
+    const subs = this.descendants(id).filter((s) => s.completed);
+    this.commit(
+      [this.mk(TYPE_TASK, id, [['due_date', next], ['last_done', today], ['completed', false]]), ...subs.map((s) => this.mk(TYPE_TASK, s.id, [['completed', false]]))],
+      t.listId,
+    );
+    return {
+      next,
+      undo: () => {
+        if (!this.task(id)) return;
+        this.commit(
+          [this.mk(TYPE_TASK, id, [['due_date', t.due], ['last_done', t.lastDone]]), ...subs.filter((s) => this.task(s.id)).map((s) => this.mk(TYPE_TASK, s.id, [['completed', true]]))],
+          t.listId,
+        );
+      },
+    };
+  }
+
+  /** The people a task in this list can be given to (the owner and editors), me first; empty on a list that is not shared. */
+  assignable(listId: string): { userId: string; name: string }[] {
+    const info = this.lists.get(listId);
+    if (!info || (info.members.length === 0 && info.role === 'owner')) return [];
+    const people = [info.owner, ...info.members.filter((m) => m.role === 'editor')];
+    const out = people.map((m) => ({ userId: m.userId, name: this.personName(m.userId) }));
+    return out.sort((a, b) => Number(b.userId === this.userId) - Number(a.userId === this.userId) || a.name.localeCompare(b.name));
+  }
+
+  /** Give a task to someone on the list, or to nobody (null). */
+  setAssignee = (id: string, userId: string | null) => this.edit(id, [['assignee', userId]]);
+
   setImportant = (id: string, on: boolean) => this.edit(id, [['important', on]]);
   setUrl = (id: string, url: string | null) => this.edit(id, [['url', url]]);
   setDue = (id: string, due: string | null) => this.edit(id, [['due_date', due]]);
   deleteTask = (id: string) => this.edit(id, [['deleted', true]]);
   restoreTask = (id: string) => this.edit(id, [['deleted', false]]);
+
+  /**
+   * Give several tasks a new due date at once (null clears it): "reschedule everything overdue to today". Tasks in
+   * lists the person cannot edit are skipped. Returns how many changed, and an undo that puts each old date back.
+   */
+  reschedule(ids: string[], due: string | null): { count: number; undo: () => void } {
+    const prev = new Map<string, { due: string | null; listId: string }>();
+    for (const id of ids) {
+      const t = this.task(id);
+      if (t && !t.deleted && this.canEdit(t.listId) && t.due !== due) prev.set(id, { due: t.due, listId: t.listId });
+    }
+    const group = (pick: (id: string, p: { due: string | null; listId: string }) => unknown) => {
+      const byList = new Map<string, Change[]>();
+      for (const [id, p] of prev) {
+        const arr = byList.get(p.listId) ?? [];
+        arr.push(this.mk(TYPE_TASK, id, [['due_date', pick(id, p)]]));
+        byList.set(p.listId, arr);
+      }
+      for (const [listId, changes] of byList) this.commit(changes, listId);
+    };
+    group(() => due);
+    return {
+      count: prev.size,
+      undo: () => {
+        const live = new Map([...prev].filter(([id]) => this.task(id)));
+        const byList = new Map<string, Change[]>();
+        for (const [id, p] of live) (byList.get(p.listId) ?? byList.set(p.listId, []).get(p.listId)!).push(this.mk(TYPE_TASK, id, [['due_date', p.due]]));
+        for (const [listId, changes] of byList) this.commit(changes, listId);
+      },
+    };
+  }
 
   /** Move a task to `index` among its siblings. */
   reorder(taskId: string, index: number): boolean {
@@ -744,7 +1053,7 @@ export class Engine {
   }
 
   /**
-   * Check or uncheck every subtask of `parent` (only that task's). Returns an
+   * Check or uncheck everything nested under `parent`, at every level (and nothing else). Returns an
    * undo that restores each subtask's previous value; it is itself a new, later
    * edit, so it syncs like any other.
    */
@@ -754,7 +1063,7 @@ export class Engine {
     this.requireEditable(p.listId);
     const prev = new Map<string, boolean>();
     const changes: Change[] = [];
-    for (const s of this.tasks(p.listId, parent, 'manual')) {
+    for (const s of this.descendants(parent)) {
       if (s.completed !== done) {
         prev.set(s.id, s.completed);
         changes.push(this.mk(TYPE_TASK, s.id, [['completed', done]]));
@@ -973,18 +1282,18 @@ export class Engine {
       if (r.type !== TYPE_REMINDER || val(r, 'deleted', false)) continue;
       const taskId = val<string>(r, 'task_id', '');
       const task = this.task(taskId);
-      if (!task || task.deleted || task.completed) continue;
+      if (!task || task.completed || !this.isVisible(taskId)) continue; // deleted, or under a deleted task
       const listId = this.listOf.get(key(TYPE_TASK, taskId)) ?? '';
       const list = this.rows.get(key(TYPE_LIST, listId));
       if (!list || val(list, 'deleted', false)) continue;
-      const parentTitle = task.parentId ? (this.task(task.parentId)?.title ?? '') : '';
+      const path = this.pathOf(taskId);
       const repeat = val<Repeat>(r, 'repeat', '');
       const days = val<number[]>(r, 'repeat_days', []);
       const acked = val<string | null>(r, 'acked_for', null);
       const add = (at: string | null, missed: boolean) => {
         const atMs = at ? Date.parse(at) : NaN;
         if (!at || Number.isNaN(atMs) || acked === at) return;
-        out.push({ id: r.id, task, listName: val(list, 'name', ''), parentTitle, at, atMs, repeat, days, missed });
+        out.push({ id: r.id, task, listName: val(list, 'name', ''), path, at, atMs, repeat, days, missed });
       };
       add(val<string | null>(r, 'last_due', null), true);
       add(val<string | null>(r, 'remind_at', null), false);

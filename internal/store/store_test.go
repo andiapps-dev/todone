@@ -311,20 +311,60 @@ func TestMemberCanLeaveButNotRemoveOthers(t *testing.T) {
 	}
 }
 
-func TestSubtasksMayNotHaveSubtasks(t *testing.T) {
+func TestTasksNestToTheLimitAndNoFurther(t *testing.T) {
 	s := requireDB(t)
 	sam := mkUser(t, s, "sam")
 	d := newDev(t, "samphone")
-	list, task, sub, subsub := newID(), newID(), newID(), newID()
-	mustOK(t, push(t, s, sam, d.list(list, "L"), d.task(task, list, "T", "V", nil), d.task(sub, list, "S", "V", task)))
+	list := newID()
+	mustOK(t, push(t, s, sam, d.list(list, "L")))
 
-	res := push(t, s, sam, d.task(subsub, list, "SS", "V", sub))
-	if res[0].OK || !strings.Contains(res[0].Error, "one level") {
-		t.Fatalf("three-level rule not enforced: %+v", res[0])
+	// A chain as deep as the limit is accepted, one task at a time...
+	parent := any(nil)
+	var chain []string
+	for depth := 1; depth <= merge.MaxTaskDepth; depth++ {
+		id := newID()
+		mustOK(t, push(t, s, sam, d.task(id, list, "level", "V", parent)))
+		chain = append(chain, id)
+		parent = id
 	}
+	// ...and one level more is refused, with a message that says what the limit is.
+	res := push(t, s, sam, d.task(newID(), list, "too deep", "V", chain[len(chain)-1]))
+	if res[0].OK || !strings.Contains(res[0].Error, "at most 4 levels") {
+		t.Fatalf("a fifth level was not refused as expected: %+v", res[0])
+	}
+	// The limit is about depth, not about how many tasks: siblings at the deepest level are fine, and so is
+	// another branch that goes just as deep.
+	mustOK(t, push(t, s, sam, d.task(newID(), list, "sibling", "W", chain[len(chain)-2])))
+	other := newID()
+	mustOK(t, push(t, s, sam, d.task(other, list, "second branch", "W", nil)))
+	mustOK(t, push(t, s, sam, d.task(newID(), list, "b2", "V", other)))
+
 	res = push(t, s, sam, d.task(newID(), list, "orphan", "V", newID()))
 	if res[0].OK {
 		t.Fatal("subtask with a nonexistent parent accepted")
+	}
+}
+
+func TestAWholeBranchMayArriveInOnePush(t *testing.T) {
+	// A phone that built a tree offline sends it all at once, parents first. Depth is judged against what the
+	// earlier changes in the same push have just created.
+	s := requireDB(t)
+	sam := mkUser(t, s, "sam")
+	d := newDev(t, "samphone")
+	list := newID()
+	ids := []string{newID(), newID(), newID(), newID(), newID()}
+	changes := []merge.Change{d.list(list, "L"), d.task(ids[0], list, "1", "V", nil)}
+	for i := 1; i < len(ids); i++ {
+		changes = append(changes, d.task(ids[i], list, "n", "V", ids[i-1]))
+	}
+	res := push(t, s, sam, changes...)
+	for i := 0; i < 5; i++ { // list, then depths 1-4
+		if !res[i].OK {
+			t.Fatalf("change %d refused: %+v", i, res[i])
+		}
+	}
+	if res[5].OK || !strings.Contains(res[5].Error, "at most 4 levels") {
+		t.Fatalf("the fifth level in the same push: %+v", res[5])
 	}
 }
 

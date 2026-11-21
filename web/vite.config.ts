@@ -51,6 +51,9 @@ export default defineConfig({
   base: '/',
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   plugins: [svelte(), serviceWorker()],
+  // Under vitest the Svelte components must load their browser build to be mounted in jsdom.
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
+  ssr: process.env.VITEST ? { resolve: { conditions: ['browser'], externalConditions: ['browser'] } } : undefined,
   build: {
     outDir: process.env.OUT_DIR ?? '../static/app',
     emptyOutDir: true,
@@ -63,5 +66,14 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    server: { deps: { inline: [/svelte/] } },
+    // Only used by `./coverage.sh` (vitest run --coverage); plain test runs are unaffected.
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts', 'src/**/*.svelte'],
+      exclude: ['src/**/*.d.ts'],
+      reporter: ['text-summary', 'json-summary', 'html'],
+      reportsDirectory: 'coverage',
+    },
   },
 });

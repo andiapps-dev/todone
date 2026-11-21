@@ -7,6 +7,9 @@ import { disable as disablePush } from './lib/push';
 import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
 import { parseShare, type SharePayload } from './lib/share';
 import { flushSays, SayQueue, takeVoiceResume } from './lib/say';
+import { saveSharePref } from './lib/sharepref';
+import { describeDay } from './lib/when';
+import type { Spoken } from './lib/spoken';
 
 export type Phase = 'loading' | 'signedOut' | 'needsNetwork' | 'ready' | 'error';
 
@@ -22,6 +25,7 @@ export type Route =
   | { name: 'list'; id: string; task?: string }
   | { name: 'review' }
   | { name: 'today' }
+  | { name: 'upcoming' }
   | { name: 'important' }
   | { name: 'share' }
   | { name: 'connect' }
@@ -35,6 +39,7 @@ const LIST_ROUTE = /^#\/l\/([0-9a-f-]{36})(?:\/t\/([0-9a-f-]{36}))?$/;
 export function parseRoute(hash: string): Route {
   if (hash === '#/review') return { name: 'review' };
   if (hash === '#/today') return { name: 'today' };
+  if (hash === '#/upcoming') return { name: 'upcoming' };
   if (hash === '#/important') return { name: 'important' };
   if (hash === '#/connect') return { name: 'connect' };
   if (hash === '#/reminders') return { name: 'reminders', tab: 'due' };
@@ -58,6 +63,28 @@ class App {
   user: Me | null = $state(null);
   error = $state('');
   toast: Toast | null = $state(null);
+
+  /** The task whose quick actions are open (press and hold, or right-click, on a row). */
+  actionsFor: string | null = $state(null);
+  /** Picking several tasks to act on at once; `selected` holds their ids. */
+  selecting = $state(false);
+  selected: string[] = $state([]);
+
+  openActions(taskId: string): void {
+    this.actionsFor = taskId;
+  }
+  startSelect(taskId?: string): void {
+    this.actionsFor = null;
+    this.selecting = true;
+    this.selected = taskId ? [taskId] : [];
+  }
+  toggleSelect(taskId: string): void {
+    this.selected = this.selected.includes(taskId) ? this.selected.filter((x) => x !== taskId) : [...this.selected, taskId];
+  }
+  endSelect(): void {
+    this.selecting = false;
+    this.selected = [];
+  }
   /** Edits of mine that someone else's edit replaced, waiting for me to review. */
   conflicts: ConflictItem[] = $state([]);
   route: Route = $state(parseRoute(typeof location === 'undefined' ? '' : location.hash));
@@ -146,6 +173,8 @@ class App {
       }
       engine.start();
       this.watchZone();
+      // Keep this device's copy of "where shared things go" current, so a share still works with no connection.
+      this.api.shareSettings().then((p) => saveSharePref(me.id, p)).catch(() => {});
       void this.sendWaitingSentences();
       window.addEventListener('online', () => void this.sendWaitingSentences());
       document.addEventListener('visibilitychange', () => {
@@ -285,6 +314,33 @@ class App {
   dismissToast(): void {
     clearTimeout(this.toastTimer);
     this.toast = null;
+  }
+
+  /** Add a task typed as a sentence; `said` carries the date, time and repeat found in it (see lib/spoken.ts). */
+  addTyped(listId: string, text: string, said: Spoken | null): boolean {
+    let ok = true;
+    this.run(() => {
+      try {
+        const made = this.engine!.addTask(listId, said ? said.text : text, said ? { due: said.due || null, repeat: said.repeat, repeatEvery: said.every, repeatDays: said.days } : {});
+        if (made && said?.remind) this.engine!.addReminder(made, said.remind.toISOString());
+        if (made === null) {
+          this.say("Couldn't place that task; try again.");
+          ok = false;
+        }
+      } catch (e) {
+        ok = false;
+        throw e;
+      }
+    });
+    return ok;
+  }
+
+  /** Tick or untick a task; a repeating one moves to its next date instead, and says so (with Undo). */
+  toggleDone(id: string, done: boolean): void {
+    this.run(() => {
+      const { next, undo } = this.engine!.complete(id, done, this.today());
+      if (next !== null) this.say(`Done. Next: ${describeDay(next, this.today())}`, () => this.run(undo));
+    });
   }
 
   /** Run a user action, turning a refusal (e.g. read-only list) into a message instead of a crash. */

@@ -103,6 +103,12 @@ export interface SayResult {
   remindAt?: string;
 }
 
+/** Where something shared to ToDone goes: straight to `listId` (with `ask` false), or the person is asked first. */
+export interface ShareSettings {
+  listId: string; // '' = none chosen
+  ask: boolean;
+}
+
 export interface Me {
   id: string;
   username: string;
@@ -185,6 +191,8 @@ export class Api {
   reportZone = (tz: string) => this.call<{ changed: boolean }>('PUT', '/api/settings/zone', { tz });
   /** People to share a list with: matching the text, or (with none) the people you already share with. */
   people = async (q = ''): Promise<Person[]> => (await this.call<{ people: Person[] }>('GET', `/api/people?q=${encodeURIComponent(q)}`)).people;
+  shareSettings = () => this.call<ShareSettings>('GET', '/api/settings/share');
+  saveShareSettings = (s: ShareSettings) => this.call<ShareSettings>('PUT', '/api/settings/share', s);
   getSettings = () => this.call<NotificationSettings>('GET', '/api/settings');
   saveSettings = (s: NotificationSettings) => this.call<NotificationSettings>('PUT', '/api/settings', s);
   unshare = (listId: string, userId: string) => this.call<void>('DELETE', `/api/lists/${listId}/members/${userId}`);

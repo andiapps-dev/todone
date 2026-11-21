@@ -16,6 +16,7 @@ import (
 	"todone-web-api/internal/fracindex"
 	"todone-web-api/internal/hlc"
 	"todone-web-api/internal/merge"
+	"todone-web-api/internal/recur"
 )
 
 // ReminderIDCase is one (user, task) and the reminder id both implementations must derive.
@@ -32,7 +33,20 @@ type Vectors struct {
 	Frac        FracVectors      `json:"fracindex"`
 	Validation  []ValidationCase `json:"validation"`
 	Merge       []MergeCase      `json:"merge"`
+	DueRepeat   []DueRepeatCase  `json:"dueRepeat"`
+	Spoken      []SpokenCase     `json:"spoken"`
 	Meta        map[string]any   `json:"meta"`
+}
+
+// DueRepeatCase is one question to recur.NextDue (the next due date of a repeating task) and Go's answer.
+type DueRepeatCase struct {
+	Due    string `json:"due"`
+	Repeat string `json:"repeat"`
+	Every  int    `json:"every"`
+	Days   []int  `json:"days"`
+	Today  string `json:"today"`
+	Want   string `json:"want"`
+	OK     bool   `json:"ok"`
 }
 
 // ValidationCase is one (entity type, field, value) and whether the Go schema
@@ -135,6 +149,8 @@ func Generate() ([]byte, error) {
 	v.ListPrefIDs = genListPrefIDs()
 	v.Validation = genValidation()
 	v.Merge = genMerge()
+	v.DueRepeat = genDueRepeat()
+	v.Spoken = genSpoken(rand.New(rand.NewSource(7)))
 	return json.Marshal(v)
 }
 
@@ -311,6 +327,7 @@ func genValidation() []ValidationCase {
 		jv("2026-12-01T25:00:00Z"), jv("2026-12-01T09:60:00Z"), jv("2026-12-01T09:00:60Z"), jv("2026-12-01T09:00:00"),
 		jv("2026-12-01T09:00:00+0500"), jv("2026-02-30T09:00:00Z"), jv("2026-12-01T09:00Z"),
 		jv([]int{}), jv([]int{1, 3, 5}), jv([]int{0, 6}), jv([]int{-1}), jv([]int{0}), jv([]int{32}), jv([]int{-2}), jv([]float64{1.5}), jv([]string{"1"}), jv([]int{1, 1}), jv(make([]int, 31)), jv(make([]int, 32)), jv("follow"), jv("fixed"), jv("auto"), jv("09:00"), jv("00:00"), jv("23:59"), jv("9:00"), jv("24:00"), jv("12:60"), jv("09:00:00"), jv("ab:cd"), jv("daily"), jv("weekly"), jv("monthly"), jv("yearly"), jv("Daily"), jv("red"), jv("blue"), jv("Red"), jv("magenta"), jv("group"), jv("bottom"), jv("hide"), jv("show"),
+		jv(2), jv(31), jv(32), jv(98), jv(99), jv(100), jv(-1), jv(1e2), jv(2.0),
 		jv(rep("a", 8)), jv(rep("a", 9)), jv(rep("😀", 8)), jv(rep("😀", 9)),
 		jv("a\x00b"), jv("\x00"),
 		jv("https://example.com/"), jv("http://example.com/a?b=c#d"), jv("https://example.com:8080/x"), jv("http://[::1]/x"),
@@ -480,4 +497,39 @@ func genMergeCase(seed int64) MergeCase {
 		}
 	}
 	return mc
+}
+
+// ---- repeating tasks ----
+
+func genDueRepeat() []DueRepeatCase {
+	days := []string{"2024-02-28", "2024-02-29", "2024-03-01", "2026-01-31", "2026-02-28", "2026-03-31", "2026-11-21", "2026-12-31", "2027-01-01", "2028-02-29"}
+	repeats := []struct {
+		r    string
+		days []int
+	}{
+		{"daily", nil}, {"weekly", nil}, {"weekly", []int{2}}, {"weekly", []int{1, 3, 5}}, {"weekly", []int{0, 6}},
+		{"monthly", nil}, {"monthly", []int{1, 15}}, {"monthly", []int{31}}, {"monthly", []int{-1}}, {"yearly", nil},
+	}
+	var out []DueRepeatCase
+	add := func(due, repeat string, every int, ds []int, today string) {
+		next, ok := recur.NextDue(due, repeat, every, ds, today)
+		out = append(out, DueRepeatCase{Due: due, Repeat: repeat, Every: every, Days: ds, Today: today, Want: next, OK: ok})
+	}
+	for _, rp := range repeats {
+		for _, due := range append([]string{""}, days...) {
+			for _, today := range days {
+				for _, every := range []int{0, 1, 2, 5, 12} {
+					add(due, rp.r, every, rp.days, today)
+				}
+			}
+		}
+	}
+	// What it must refuse.
+	add("2026-11-20", "", 1, nil, "2026-11-20")
+	add("2026-11-20", "hourly", 1, nil, "2026-11-20")
+	add("2026-11-20", "daily", 1, nil, "tomorrow")
+	add("20/11/2026", "daily", 1, nil, "2026-11-20")
+	add("2026-02-30", "weekly", 1, nil, "2026-11-20")
+	add("2026-11-20", "monthly", 1, nil, "")
+	return out
 }

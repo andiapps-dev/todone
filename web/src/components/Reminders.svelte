@@ -27,8 +27,8 @@
 
   function done(taskId: string): void {
     app.run(() => {
-      e().setCompleted(taskId, true);
-      app.say('Marked done', () => app.run(() => e().setCompleted(taskId, false)));
+      const { next, undo } = e().complete(taskId, true, today);
+      app.say(next ? `Done. Next: ${describeDay(next, today)}` : 'Marked done', () => app.run(undo));
     });
   }
   function gotIt(it: Item): void {
@@ -44,7 +44,7 @@
     app.run(() => e().removeReminder(it.id));
   }
   function toggle(id: string, v: boolean): void {
-    app.run(() => e().setCompleted(id, v));
+    app.toggleDone(id, v);
   }
 
   // Upcoming, grouped by day.
@@ -79,7 +79,7 @@
 {#snippet what(it: Item)}
   <a class="what" href={`#/l/${it.task.listId}/t/${it.task.id}`}>
     <b>{it.task.title}</b>
-    <span class="dim small">{it.listName}{it.parentTitle ? ` › ${it.parentTitle}` : ''}{it.repeat ? ` · ${describeRepeat(it.repeat, it.days)}` : ''}</span>
+    <span class="dim small">{it.listName}{it.path ? ` › ${it.path}` : ''}{it.repeat ? ` · ${describeRepeat(it.repeat, it.days)}` : ''}</span>
   </a>
 {/snippet}
 
@@ -138,7 +138,7 @@
           <a class="task-main" href={`#/l/${it.listId}/t/${it.id}`}>
             <span class="title">{it.title}</span>
             <span class="chips">
-              <span class="chip-s">{it.listName}{it.parentTitle ? ` › ${it.parentTitle}` : ''}</span>
+              <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
               <span class="chip-s bad">{it.due ? describeDay(it.due, today) : ''}</span>
             </span>
           </a>

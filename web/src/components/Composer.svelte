@@ -6,10 +6,13 @@
     placeholder,
     onsubmit,
     onpastelist,
-  }: { label: string; placeholder: string; onsubmit: (text: string) => boolean | void; onpastelist?: (text: string) => void } = $props();
+    smart = false,
+  }: { label: string; placeholder: string; onsubmit: (text: string, said: Spoken | null) => boolean | void; onpastelist?: (text: string) => void; smart?: boolean } = $props();
 
   import { onMount } from 'svelte';
   import { looksLikeAList } from '../lib/bulk';
+  import { extract, type Spoken } from '../lib/spoken';
+  import QuickPreview from './QuickPreview.svelte';
 
   // When the on-screen keyboard opens, iOS keeps the page the same size and
   // slides the visible area, which used to drag the bar (and the list) out of
@@ -33,6 +36,14 @@
   });
 
   let text = $state('');
+  // Dates, times and repeats typed into the sentence ("call mom friday at 9am", "bins every tuesday") are picked out
+  // and shown, so nothing is decided silently; the ✕ keeps the words exactly as typed.
+  let literal = $state(false);
+  const said = $derived.by((): Spoken | null => {
+    if (!smart || literal) return null;
+    const p = extract(text, new Date());
+    return p.said !== '' && p.text !== '' ? p : null;
+  });
   let input: HTMLInputElement | undefined = $state();
 
   // A single-line box would squash a pasted list into one long title: offer to
@@ -49,13 +60,17 @@
     ev.preventDefault();
     const t = text.trim();
     if (!t) return;
-    if (onsubmit(t) !== false) text = '';
+    if (onsubmit(t, said) !== false) {
+      text = '';
+      literal = false;
+    }
     input?.focus();
   }
 </script>
 
 <form class="composer" onsubmit={submit}>
+  {#if said}<QuickPreview {said} onkeep={() => (literal = true)} />{/if}
   <span class="composer-plus" aria-hidden="true">＋</span>
-  <input bind:this={input} bind:value={text} onpaste={paste} {placeholder} aria-label={label} maxlength="500" enterkeyhint="done" autocomplete="off" />
+  <input bind:this={input} bind:value={text} oninput={() => text === '' && (literal = false)} onpaste={paste} {placeholder} aria-label={label} maxlength="500" enterkeyhint="done" autocomplete="off" />
   <button type="submit" class="composer-send" aria-label="Add" disabled={!text.trim()}>↑</button>
 </form>
