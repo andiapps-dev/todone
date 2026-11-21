@@ -113,7 +113,7 @@ func (w *World) Verify(ctx context.Context) []string {
 		}
 	}
 
-	// 3. Structure: three levels at most, tasks live in their own list, and
+	// 3. Structure: nested at most merge.MaxTaskDepth levels, tasks live in their own list, and
 	//    parents exist in the same list.
 	for k, r := range union {
 		if k.typ != merge.TypeTask {
@@ -129,8 +129,9 @@ func (w *World) Verify(ctx context.Context) []string {
 				add("STRUCTURE: subtask %s has a missing parent %s", short(k.id), short(p))
 			case parent.listID != r.listID:
 				add("STRUCTURE: subtask %s is in a different list from its parent", short(k.id))
-			case parentID(parent.fields) != "":
-				add("STRUCTURE: subtask %s has a parent that is itself a subtask (four levels)", short(k.id))
+			}
+			if d := depthIn(union, k); d > merge.MaxTaskDepth {
+				add("STRUCTURE: task %s is nested %d levels deep (the limit is %d)", short(k.id), d, merge.MaxTaskDepth)
 			}
 		}
 	}
@@ -308,4 +309,18 @@ func canSeeList(v store.PullResult, listID string) bool {
 		}
 	}
 	return false
+}
+
+// depthIn is how many levels down a task sits in the server's data: 1 directly in a list, 2 for its subtask.
+// A chain that loops, or runs far past any legal depth, stops counting so the check always ends.
+func depthIn(union map[key]serverRow, k key) int {
+	d := 1
+	for r, ok := union[k]; ok && d <= merge.MaxTaskDepth+2; d++ {
+		p := parentID(r.fields)
+		if p == "" {
+			return d
+		}
+		r, ok = union[key{merge.TypeTask, p}]
+	}
+	return d
 }

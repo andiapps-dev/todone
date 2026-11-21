@@ -1,10 +1,16 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity';
   import { app } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
-  import type { SortMode } from '../lib/engine';
+  import { loadOpen, saveOpen } from '../lib/openstate';
+  import type { SortMode, Task } from '../lib/engine';
   import Bell from './Bell.svelte';
   import BulkAdd from './BulkAdd.svelte';
+  import ImportOutline from './ImportOutline.svelte';
   import Composer from './Composer.svelte';
+  import SelectBar from './SelectBar.svelte';
+  import TaskActions from './TaskActions.svelte';
+  import type { Spoken } from '../lib/spoken';
   import Activity from './Activity.svelte';
   import ListLook from './ListLook.svelte';
   import Menu from './Menu.svelte';
@@ -19,22 +25,33 @@
 
   let { id, taskId }: { id: string; taskId?: string } = $props();
 
+  // Leaving the list ends picking several tasks and closes any open quick actions.
+  $effect(() => () => {
+    app.endSelect();
+    app.actionsFor = null;
+  });
+
   const SORTS: { mode: SortMode; label: string }[] = [
     { mode: 'manual', label: 'My order' },
     { mode: 'alpha', label: 'A → Z' },
     { mode: 'due', label: 'Due date' },
   ];
 
+  let onlyMine = $state(false); // show just the tasks given to me (shared lists)
+
   const view = $derived.by(() => {
     app.version;
     const e = app.engine!;
     if (!e.listIds().includes(id)) return null;
-    const rows = e.tasks(id, null).map((t) => ({ task: t, subs: e.tasks(id, t.id) }));
+    const everyone = e.assignable(id).length > 0;
+    const mine = (t: Task): boolean => t.assignee === e.userId || e.descendants(t.id).some((d) => d.assignee === e.userId);
+    const rows = e.tasks(id, null).filter((t) => !(onlyMine && everyone) || mine(t)).map((t) => ({ task: t }));
     return {
       name: e.listName(id),
       role: e.role(id),
       canEdit: e.canEdit(id),
       sort: e.sortMode(id),
+      shared: everyone,
       prefs: e.prefs(id),
       stats: e.stats(id, app.today()),
       info: e.listInfo(id),
@@ -52,29 +69,57 @@
     return { task: t, subs: e.tasks(id, taskId) };
   });
 
+  // Which tasks are expanded to show what is under them: remembered on this device, for this list, and never synced.
+  // svelte-ignore state_referenced_locally
+  const expanded = new SvelteSet<string>(loadOpen(id));
+  const isOpen = (tid: string): boolean => expanded.has(tid);
+  const remember = (): void => saveOpen(id, expanded, (tid) => !!app.engine?.task(tid));
+  function toggleOpen(tid: string): void {
+    if (!expanded.delete(tid)) expanded.add(tid);
+    remember();
+  }
+  /** Every task that has something under it. */
+  function parentsInList(): string[] {
+    const e = app.engine!;
+    return e.searchIndex().filter((i) => i.listId === id && e.tasks(id, i.id).length > 0).map((i) => i.id);
+  }
+  const someClosed = (): boolean => parentsInList().some((tid) => !expanded.has(tid));
+  const someOpen = (): boolean => parentsInList().some((tid) => expanded.has(tid));
+  function expandAll(): void {
+    for (const tid of parentsInList()) expanded.add(tid);
+    remember();
+  }
+  function collapseAll(): void {
+    expanded.clear();
+    remember();
+  }
+  // Opening a task that is nested (from a link, a search result or a reminder) opens the branches above it, so
+  // closing its details shows it in place rather than hidden inside a collapsed task.
+  $effect(() => {
+    if (!taskId || !app.engine) return;
+    let changed = false;
+    for (const a of app.engine.ancestors(taskId)) {
+      if (!expanded.has(a.id)) {
+        expanded.add(a.id);
+        changed = true;
+      }
+    }
+    if (changed) remember();
+  });
+
+  // Drag handles take a third of a phone row, and most visits are not about reordering: they appear only in this mode.
+  let reordering = $state(false);
+
   let doneOpen = $state(false);
   let showPeople = $state(false);
   let showLook = $state(false);
   let bulk = $state<{ text: string } | null>(null);
+  let showImport = $state(false);
   let showActivity = $state(false);
   let renaming = $state(false);
   let renameText = $state('');
 
-  function add(text: string): boolean {
-    let ok = true;
-    app.run(() => {
-      try {
-        if (app.engine!.addTask(id, text) === null) {
-          app.say("Couldn't place that task; try again.");
-          ok = false;
-        }
-      } catch (e) {
-        ok = false;
-        throw e;
-      }
-    });
-    return ok;
-  }
+  const add = (text: string, said: Spoken | null = null): boolean => app.addTyped(id, text, said);
 
   function dropped(tid: string, index: number): void {
     app.run(() => {
@@ -100,12 +145,15 @@
     if (!view) return;
     const now = !view.prefs[field];
     const name = view.name;
+    // Take the id now: leaving the list below unmounts this screen, and Undo (pressed later) must not read
+    // the `id` prop again - by then it follows the route, which no longer names this list.
+    const listId = id;
     app.run(() => {
-      app.engine!.setPrefs(id, { [field]: now });
+      app.engine!.setPrefs(listId, { [field]: now });
       if (field === 'archived') {
         if (now) {
           location.hash = '#/';
-          app.say(`Archived “${name}”`, () => app.run(() => app.engine!.setPrefs(id, { archived: false })));
+          app.say(`Archived “${name}”`, () => app.run(() => app.engine!.setPrefs(listId, { archived: false })));
         } else app.say(`Restored “${name}”`);
       }
     });
@@ -126,10 +174,11 @@
   function removeList(): void {
     if (!view || !confirm(`Delete “${view.name}” and everything in it?`)) return;
     const name = view.name;
+    const listId = id; // see togglePref: Undo must not read the prop after this screen is gone
     app.run(() => {
-      app.engine!.deleteList(id);
+      app.engine!.deleteList(listId);
       location.hash = '#/';
-      app.say(`Deleted “${name}”`, () => app.run(() => app.engine!.restoreList(id)));
+      app.say(`Deleted “${name}”`, () => app.run(() => app.engine!.restoreList(listId)));
     });
   }
 
@@ -156,15 +205,29 @@
       <Menu label="List options">
         {#snippet children(close)}
           <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
+          {#if view.shared}
+            <button role="menuitemcheckbox" aria-checked={onlyMine} onclick={() => { close(); onlyMine = !onlyMine; }}>
+              <span class="tick">{onlyMine ? '✓' : ''}</span>Only my tasks
+            </button>
+          {/if}
           <div class="menu-label">Sort by</div>
           {#each SORTS as s (s.mode)}
             <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
               <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
             </button>
           {/each}
+          {#if view.canEdit && view.sort === 'manual' && view.open.length > 1}
+            <button role="menuitem" onclick={() => { close(); reordering = !reordering; }}>{reordering ? 'Done reordering' : 'Reorder tasks'}</button>
+          {/if}
+          {#if view.stats.subtasks > 0}
+            <hr />
+            {#if someClosed()}<button role="menuitem" onclick={() => { close(); expandAll(); }}>Show all subtasks</button>{/if}
+            {#if someOpen()}<button role="menuitem" onclick={() => { close(); collapseAll(); }}>Hide all subtasks</button>{/if}
+          {/if}
           {#if view.canEdit}
             <hr />
             <button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>
+            <button role="menuitem" onclick={() => { close(); showImport = true; }}>Import a checklist…</button>
             {#if view.done.length > 0}
               <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
               <button role="menuitem" onclick={() => { close(); clearFinished(); }}>Clear done ({view.done.length})</button>
@@ -202,10 +265,17 @@
     </div>
   {/if}
 
+  {#if reordering}
+    <div class="reorder-bar" role="status">
+      <span>Drag <span aria-hidden="true">⠿</span> to put tasks in order</span>
+      <button class="btn small primary" onclick={() => (reordering = false)}>Done</button>
+    </div>
+  {/if}
+
   {#if view.open.length > 0}
-    <ul class="tasks" use:dragSort={{ enabled: view.canEdit && view.sort === 'manual', onDrop: dropped }}>
+    <ul class="tasks" use:dragSort={{ enabled: reordering && view.canEdit && view.sort === 'manual', onDrop: dropped }}>
       {#each view.open as row (row.task.id)}
-        <TaskRow task={row.task} subs={row.subs} canEdit={view.canEdit} draggable={view.canEdit && view.sort === 'manual'} />
+        <TaskRow task={row.task} canEdit={view.canEdit} draggable={reordering && view.canEdit && view.sort === 'manual'} gutter={view.stats.subtasks > 0} open={isOpen} ontoggle={toggleOpen} />
       {/each}
     </ul>
   {:else if view.done.length > 0}
@@ -217,7 +287,7 @@
   {:else if view.done.length > 0 && view.prefs.doneMode === 'bottom'}
     <ul class="tasks completed inline">
       {#each view.done as row (row.task.id)}
-        <TaskRow task={row.task} subs={row.subs} canEdit={view.canEdit} draggable={false} />
+        <TaskRow task={row.task} canEdit={view.canEdit} draggable={false} gutter={view.stats.subtasks > 0} open={isOpen} ontoggle={toggleOpen} />
       {/each}
     </ul>
   {:else if view.done.length > 0}
@@ -229,14 +299,16 @@
     {#if doneOpen}
       <ul class="tasks completed">
         {#each view.done as row (row.task.id)}
-          <TaskRow task={row.task} subs={row.subs} canEdit={view.canEdit} draggable={false} />
+          <TaskRow task={row.task} canEdit={view.canEdit} draggable={false} gutter={view.stats.subtasks > 0} open={isOpen} ontoggle={toggleOpen} />
         {/each}
       </ul>
     {/if}
   {/if}
 
-  {#if view.canEdit}
-    <Composer label="New task" placeholder="Add a task" onsubmit={add} onpastelist={(t) => (bulk = { text: t })} />
+  {#if view.canEdit && app.selecting}
+    <SelectBar />
+  {:else if view.canEdit}
+    <Composer label="New task" placeholder="Add a task" smart onsubmit={add} onpastelist={(t) => (bulk = { text: t })} />
   {/if}
 
   {#if showPeople}
@@ -245,6 +317,10 @@
 
   {#if bulk}
     <Sheet title="Add several tasks" onclose={() => (bulk = null)}><BulkAdd listId={id} initial={bulk.text} onclose={() => (bulk = null)} /></Sheet>
+  {/if}
+
+  {#if showImport}
+    <Sheet title="Import a checklist" onclose={() => (showImport = false)}><ImportOutline listId={id} listName={view.name} onclose={() => (showImport = false)} /></Sheet>
   {/if}
 
   {#if showActivity}
@@ -268,5 +344,9 @@
 
   {#if sheet}
     {#key sheet.task.id}<TaskSheet task={sheet.task} subs={sheet.subs} canEdit={view.canEdit} hideDoneSubs={view.prefs.hideDoneSubtasks} onclose={() => app.closeTask(id)} />{/key}
+  {/if}
+
+  {#if app.actionsFor}
+    <TaskActions taskId={app.actionsFor} onclose={() => (app.actionsFor = null)} />
   {/if}
 {/if}

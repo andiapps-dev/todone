@@ -10,7 +10,7 @@ export interface SearchItem {
   completed: boolean;
   due: string | null; // YYYY-MM-DD
   parentId: string | null;
-  parentTitle: string;
+  path: string;
   /** The list is shared with other people (by me or with me). */
   shared: boolean;
   /** The signed-in person has archived the list. */
@@ -86,7 +86,7 @@ export function search(items: SearchItem[], f: Filters, today: string): SearchIt
     if (f.kind === 'private' && it.shared) return false;
     if (!dueMatches(it.due, it.completed, f.due, today)) return false;
     if (words.length > 0) {
-      const hay = `${it.title}\n${it.description}\n${it.parentTitle}\n${it.listName}`.toLowerCase();
+      const hay = `${it.title}\n${it.description}\n${it.path}\n${it.listName}`.toLowerCase();
       if (!words.every((w) => hay.includes(w))) return false;
     }
     return true;

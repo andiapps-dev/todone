@@ -9,7 +9,7 @@
   {#if brand}
     <a class="brand" href="#/" aria-label="All lists">To<span>Done</span></a>
   {:else}
-    <h1 class="bar-title">{title}</h1>
+    <h1 class="bar-title" class:long={title.length > 16}>{title}</h1>
   {/if}
   <div class="bar-actions">{#if actions}{@render actions()}{/if}</div>
 </header>

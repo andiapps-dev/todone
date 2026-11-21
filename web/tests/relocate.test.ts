@@ -1,0 +1,147 @@
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Api } from '../src/lib/api';
+import { Engine } from '../src/lib/engine';
+import { MAX_TASK_DEPTH } from '../src/lib/schema';
+
+let n = 0;
+const live: Engine[] = [];
+async function offline(): Promise<Engine> {
+  const api = new Api({ base: 'http://127.0.0.1:1', fetch: () => Promise.reject(new TypeError('offline')) });
+  const e = await Engine.open({ api, dbName: `reloc-${process.pid}-${Date.now()}-${n++}`, userId: 'u' });
+  live.push(e);
+  return e;
+}
+afterEach(() => {
+  for (const e of live.splice(0)) {
+    e.stop();
+    try {
+      e.close();
+    } catch {
+      /* already closed */
+    }
+  }
+});
+
+/** Party > Day of > At home > (Pies, Napkins);  Party > Before;  Other;  Errands. */
+function plan(e: Engine) {
+  const list = e.createList('Plans');
+  const add = (title: string, parent: string | null = null) => e.addTask(list, title, { parent })!;
+  const party = add('Party');
+  const dayOf = add('Day of', party);
+  const atHome = add('At home', dayOf);
+  const pies = add('Pies', atHome);
+  const napkins = add('Napkins', atHome);
+  const before = add('Before', party);
+  const other = add('Other');
+  const errands = add('Errands');
+  return { list, party, dayOf, atHome, pies, napkins, before, other, errands };
+}
+const titles = (e: Engine, list: string, parent: string | null) => e.tasks(list, parent, 'manual').map((t) => t.title);
+
+describe('putting a task under another', () => {
+  it('moves a task, with everything beneath it, under another task, and undoes it', async () => {
+    const e = await offline();
+    const t = plan(e);
+    e.setDue(t.other, '2026-12-01');
+    e.setImportant(t.other, true);
+    const { id, undo } = e.moveUnder(t.other, t.before);
+    expect(titles(e, t.list, null)).toEqual(['Party', 'Errands']);
+    expect(titles(e, t.list, t.before)).toEqual(['Other']);
+    expect(e.task(id)).toMatchObject({ parentId: t.before, due: '2026-12-01', important: true });
+    undo();
+    expect(titles(e, t.list, null)).toEqual(['Party', 'Other', 'Errands']);
+    expect(titles(e, t.list, t.before)).toEqual([]);
+  });
+
+  it('brings the whole branch, and its own reminders', async () => {
+    const e = await offline();
+    const t = plan(e);
+    e.addReminder(t.atHome, '2026-12-23T09:00:00Z');
+    const { id } = e.moveUnder(t.dayOf, t.errands);
+    expect(titles(e, t.list, id)).toEqual(['At home']);
+    const home = e.tasks(t.list, id, 'manual')[0];
+    expect(titles(e, t.list, home.id)).toEqual(['Pies', 'Napkins']);
+    expect(e.reminderAt(home.id)).toBe('2026-12-23T09:00:00Z');
+    expect(titles(e, t.list, t.party)).toEqual(['Before']); // gone from where it was
+  });
+
+  it('can bring a task back to the top level', async () => {
+    const e = await offline();
+    const t = plan(e);
+    e.moveUnder(t.atHome, null);
+    expect(titles(e, t.list, null)).toEqual(['Party', 'Other', 'Errands', 'At home']);
+    expect(titles(e, t.list, t.dayOf)).toEqual([]);
+  });
+
+  it('refuses a place inside itself, where it already is, or too deep', async () => {
+    const e = await offline();
+    const t = plan(e);
+    expect(() => e.moveUnder(t.party, t.pies)).toThrow(/under itself/);
+    expect(() => e.moveUnder(t.party, t.party)).toThrow(/under itself/);
+    expect(() => e.moveUnder(t.pies, t.atHome)).toThrow(/already/);
+    expect(() => e.moveUnder(t.other, null)).toThrow(/already/);
+    // Party is four levels deep once Pies is under At home: moving Party under Errands would make five.
+    expect(e.depth(t.pies)).toBe(MAX_TASK_DEPTH);
+    expect(() => e.moveUnder(t.party, t.errands)).toThrow(/at most/);
+    expect(() => e.moveUnder(t.other, 'nope')).toThrow(/not available/);
+  });
+
+  it('offers only the places that work, parents before their children', async () => {
+    const e = await offline();
+    const t = plan(e);
+    // Other has nothing under it, so it fits anywhere that leaves room: not under Pies/Napkins (level 4 is full).
+    expect(e.moveUnderTargets(t.other).map((x) => x.title)).toEqual(['Party', 'Day of', 'At home', 'Before', 'Errands']);
+    // Party's branch is already four deep: it fits under nothing.
+    expect(e.moveUnderTargets(t.party)).toEqual([]);
+    // At home is under Day of already, so that is left out, as are itself and its own subtasks.
+    expect(e.moveUnderTargets(t.atHome).map((x) => x.title)).toEqual(['Party', 'Before', 'Other', 'Errands']);
+  });
+
+  it('is refused on a list that is read-only to this person', async () => {
+    const e = await offline();
+    expect(() => e.moveUnder('nope', null)).toThrow(/unknown/);
+  });
+});
+
+describe('duplicating a task', () => {
+  it('makes a copy right after it, with its branch, unticked and without reminders', async () => {
+    const e = await offline();
+    const t = plan(e);
+    e.setCompleted(t.pies, true);
+    e.setCompleted(t.atHome, true);
+    e.addReminder(t.atHome, '2026-12-23T09:00:00Z');
+    e.setDue(t.atHome, '2026-12-24');
+    const { id, undo } = e.duplicate(t.atHome);
+    expect(titles(e, t.list, t.dayOf)).toEqual(['At home', 'At home']);
+    expect(e.tasks(t.list, t.dayOf, 'manual')[1].id).toBe(id); // right after the original
+    const copy = e.task(id)!;
+    expect(copy).toMatchObject({ completed: false, due: '2026-12-24', parentId: t.dayOf });
+    expect(e.tasks(t.list, id, 'manual').map((x) => [x.title, x.completed])).toEqual([['Pies', false], ['Napkins', false]]);
+    expect(e.reminderAt(id)).toBeNull();
+    expect(e.task(t.atHome)!.completed).toBe(true); // the original is untouched
+    expect(e.reminderAt(t.atHome)).toBe('2026-12-23T09:00:00Z');
+    undo();
+    expect(titles(e, t.list, t.dayOf)).toEqual(['At home']);
+  });
+
+  it('puts a copy of a top-level task right after it too', async () => {
+    const e = await offline();
+    const t = plan(e);
+    const { id } = e.duplicate(t.party);
+    expect(e.tasks(t.list, null, 'manual').map((x) => x.title)).toEqual(['Party', 'Party', 'Other', 'Errands']);
+    expect(e.tasks(t.list, null, 'manual')[1].id).toBe(id);
+  });
+
+  it('keeps the link, star and repeat', async () => {
+    const e = await offline();
+    const t = plan(e);
+    e.setUrl(t.other, 'https://example.com/a');
+    e.setImportant(t.other, true);
+    e.setRepeat(t.other, 'monthly', 2, [], '2026-12-01');
+    const { id } = e.duplicate(t.other);
+    const a = e.task(t.other)!;
+    const b = e.task(id)!;
+    for (const k of ['title', 'url', 'important', 'repeat', 'repeatEvery', 'due'] as const) expect(b[k], k).toEqual(a[k]);
+  });
+});

@@ -24,6 +24,11 @@ type FieldSpec struct {
 	Validate func(json.RawMessage) error
 }
 
+// MaxTaskDepth is how deep tasks may nest inside a list: 1 is a task directly in the list, 2 a subtask of
+// that, and so on up to this number. It is enforced when a task is created (a task's parent never changes, so
+// its depth never does either) and must equal MAX_TASK_DEPTH in web/src/lib/schema.ts; a test checks they match.
+const MaxTaskDepth = 4
+
 const (
 	TypeList     = "list"
 	TypeTask     = "task" // also subtasks: a task with a parent_id
@@ -61,8 +66,16 @@ var Schemas = map[string]map[string]FieldSpec{
 		"important":   {Validate: boolean},           // starred; shared by everyone on the list
 		"url":         {Validate: nullable(httpURL)}, // a saved link (Review/Watch later); null = none
 		"due_date":    {Validate: nullable(date)},
-		"position":    {Required: true, Validate: position},
-		"deleted":     {Validate: boolean},
+		"assignee":    {Validate: nullable(uuid)}, // who it is for (a list member's id); null = nobody
+		// A repeating task: when it is completed it is not finished but moves to its next due date (see
+		// recur.NextDue). repeat_every is "every N days/weeks/months/years"; repeat_days names weekdays (weekly)
+		// or days of the month (monthly), as for a reminder; last_done is the day it was last completed.
+		"repeat":       {Validate: oneOf(recur.TaskRepeats)},
+		"repeat_every": {Validate: intBetween(1, 99)},
+		"repeat_days":  {Validate: dayList},
+		"last_done":    {Validate: nullable(date)},
+		"position":     {Required: true, Validate: position},
+		"deleted":      {Validate: boolean},
 	},
 	// A reminder belongs to the user who set it; the server fills in the
 	// owner, so it is not a client-writable field.
@@ -210,6 +223,17 @@ func httpURL(v json.RawMessage) error {
 		return err
 	}
 	return CheckURL(s)
+}
+
+// intBetween accepts a whole number from lo to hi.
+func intBetween(lo, hi int) func(json.RawMessage) error {
+	return func(v json.RawMessage) error {
+		var n *float64
+		if err := json.Unmarshal(v, &n); err != nil || n == nil || *n != float64(int(*n)) || *n < float64(lo) || *n > float64(hi) {
+			return fmt.Errorf("must be a whole number from %d to %d", lo, hi)
+		}
+		return nil
+	}
 }
 
 func boolean(v json.RawMessage) error {

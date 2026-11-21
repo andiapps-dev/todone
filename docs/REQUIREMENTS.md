@@ -17,26 +17,28 @@ shared between family members.
 
 ### Core data hierarchy
 
-The application has exactly three levels:
+The application has lists, and tasks that nest inside them up to **four levels** deep:
 
 - **Lists** – top-level containers.
-- **Tasks** – items within a list.
-- **Subtasks** – one level of children beneath a task.
+- **Tasks** – items directly in a list (level 1).
+- **Subtasks** – tasks nested under another task, to three more levels (levels 2, 3 and 4).
 
 Example:
 
 ```
-Groceries (List)
-  Shoprite (Task)
-    Banana (Subtask)
-    Milk (Subtask)
-    Eggs (Subtask)
-  Costco (Task)
-    Paper Towels (Subtask)
-    Laundry Detergent (Subtask)
+50th Party (List)
+  Party preparation (Task, level 1)
+    Day of the party (Subtask, level 2)
+      At home (Subtask, level 3)
+        Order 3 pies (Subtask, level 4)
+        Napkins, plates, forks (Subtask, level 4)
+      Pictures at the venue (Subtask, level 3)
+  After the party (Task)
+    Pick up the car (Subtask)
 ```
 
-No additional nesting beyond subtasks is permitted.
+No nesting beyond the fourth level is permitted. (Until 2026-11-21 the limit was one level of subtasks, three
+levels in all; existing data was already valid under the new limit, so nothing was migrated.)
 
 ## 2. MUST HAVE — Core Functionality
 
@@ -69,10 +71,22 @@ Requirements for the initial release.
 - Tasks have a title and optional description.
 - Tasks can be reordered within their parent list.
 - Completed tasks should be visually distinguishable.
-- Support adding subtasks to any task.
-- Only one level of subtasks is allowed.
+- Support adding subtasks to any task, down to the fourth level.
+- Tasks nest at most four levels deep.
 - Subtasks support the same basic operations as tasks.
 - Tasks and subtasks can be independently completed.
+- A task can hold one saved web link (shared in, or added by hand), starred as Important, and moved to another list
+  without losing any of that.
+- **Quick actions** on any task without opening it: press and hold (touch) or right-click / the ⋯ button (desktop)
+  to schedule, star, tick, duplicate, move under another task (or back to the top level), move to another list, or delete.
+- **Picking several tasks** ("Select several"): tap to pick, then tick, schedule, star, move to another list or delete
+  them all at once. Every action has an Undo; Escape or ✕ cancels.
+- **Repeating tasks**: a task can repeat every N days, weeks (on chosen weekdays), months (on chosen days) or years.
+  Completing it moves it to its next date instead of finishing it, unticks its subtasks and offers Undo.
+- **Assigned to** (shared lists only): a task can be given to the list owner or an editor, and a list can be narrowed
+  to the tasks given to me. The server refuses anyone who is not an editor of the list.
+- **Plain-words add**: a date, time or repeat typed into the add bar ("bins every tuesday", "call mom tomorrow at 9am")
+  is understood, previewed, and applied; the same words work when dictated.
 
 ### D. Dates and reminders
 
@@ -97,8 +111,8 @@ When viewing a task that contains subtasks:
 - Provide an option to check all subtasks.
 - Provide an option to uncheck all subtasks.
 - Provide an UNDO option after bulk operations.
-- Bulk operations affect only the subtasks of the selected parent task.
-- The parent task displays its completion status based on its subtasks.
+- Bulk operations affect everything nested under the selected task, at every level, and nothing else.
+- A task with things under it displays how much of them is done, counting every level.
 - Users can complete a parent task independently, without requiring individual
   completion of every subtask.
 
@@ -172,3 +186,6 @@ offline.
 - Clearly distinguish lists, tasks, and subtasks.
 - Visual indicators for due dates, reminders, and completed items.
 - Support light and dark themes.
+- **Wide screens** (960px and up): lists and views in a resizable sidebar, the open list in the middle, and a task's
+  details as a column beside it. Phones keep a single column.
+- Long menus scroll within the screen instead of running off it.

@@ -38,16 +38,85 @@ function findUrl(s: string): string {
 
 const clean = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
+// Tracking added by "share" buttons: it makes the same page look different every time it is shared, which also
+// defeats "this link is already saved". None of it changes what the page is.
+const TRACKING = /^(utm_.+|fbclid|gclid|igshid|share_id|correlation_id|ref_campaign|ref_source|\$deep_link|mc_cid|mc_eid)$/i;
+
+/** The address without tracking parameters (everything else, including the #fragment, is left as it was). */
+export function stripTracking(url: string): string {
+  try {
+    const u = new URL(url);
+    const drop = [...u.searchParams.keys()].filter((k) => TRACKING.test(k));
+    if (drop.length === 0) return url;
+    for (const k of drop) u.searchParams.delete(k);
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+const words = (slug: string): string => {
+  let t = slug;
+  try {
+    t = decodeURIComponent(slug);
+  } catch {
+    /* keep it as it came */
+  }
+  t = clean(t.replace(/[-_+]+/g, ' ').replace(/\.[a-z0-9]{2,5}$/i, ''));
+  return t ? t[0].toUpperCase() + t.slice(1) : '';
+};
+
+/**
+ * What can be read from the address alone, for a share that came with no title (Reddit's app, for one, sends only
+ * the link). Nothing is fetched: this is the part of the address that names the page. Reddit puts the subreddit and
+ * a slug of the post's title in it; other sites often put a slug of the article's title in the last segment.
+ */
+export function describeLink(url: string): { title: string; summary: string } | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.replace(/^www\./, '').toLowerCase();
+  const seg = u.pathname.split('/').filter(Boolean);
+
+  if (/(^|\.)reddit\.com$/.test(host)) {
+    const sub = seg[0]?.toLowerCase() === 'r' || seg[0]?.toLowerCase() === 'user' || seg[0]?.toLowerCase() === 'u' ? seg[1] : '';
+    const where = seg[0]?.toLowerCase() === 'r' ? `r/${sub}` : sub ? `u/${sub}` : '';
+    if (seg[0]?.toLowerCase() === 'r' && sub) {
+      if (seg[2] === 'comments') {
+        const post = words(seg[4] ?? '');
+        const isComment = !!seg[5];
+        if (post) return { title: `${post} (${where})`, summary: `${isComment ? 'A comment on a post' : 'A post'} in ${where} on Reddit` };
+        return { title: `Reddit post in ${where}`, summary: `A post in ${where} on Reddit` };
+      }
+      if (seg[2] === 's') return { title: `Reddit post in ${where}`, summary: `A post in ${where} on Reddit` };
+      return { title: `${where} on Reddit`, summary: '' };
+    }
+    if (where) return { title: `${where} on Reddit`, summary: '' };
+    return null;
+  }
+
+  // Any other site: a long, wordy last segment is usually the article's title ("how-to-cook-rice-1234").
+  const last = seg[seg.length - 1] ?? '';
+  const slug = words(last.replace(/[-_]?\d{4,}$/, '')); // drop a trailing id
+  const wordCount = slug.split(' ').filter((w) => /[a-z]{2,}/i.test(w)).length;
+  if (wordCount >= 3 && slug.length >= 14 && !/^\d+$/.test(slug)) return { title: slug, summary: '' };
+  return null;
+}
+
 export function parseShare(search: string): SharePayload {
   const q = new URLSearchParams(search);
   const rawTitle = (q.get('title') ?? '').trim();
   const rawText = (q.get('text') ?? '').trim();
   const rawUrl = (q.get('url') ?? '').trim();
 
-  const url = isHttp(rawUrl) ? rawUrl : findUrl(rawUrl) || findUrl(rawText) || findUrl(rawTitle);
+  const found = isHttp(rawUrl) ? rawUrl : findUrl(rawUrl) || findUrl(rawText) || findUrl(rawTitle);
+  const url = found ? stripTracking(found) : '';
 
   // Take the link out of the words around it.
-  const without = (s: string): string => clean(url ? s.split(url).join(' ') : s);
+  const without = (s: string): string => clean(found ? s.split(found).join(' ') : s);
   const title = without(rawTitle);
   const text = without(rawText);
 
@@ -56,10 +125,17 @@ export function parseShare(search: string): SharePayload {
   if (!t) t = text; // an app that sent only "Look at this https://..."
   else if (text && text.toLowerCase() !== title.toLowerCase()) summary = text; // the words that came with it
   if (!t && url) {
-    try {
-      t = new URL(url).hostname;
-    } catch {
-      /* keep empty */
+    // No title came with it: work what we can out of the address itself, then fall back to the site's name.
+    const d = describeLink(url);
+    if (d) {
+      t = d.title;
+      if (!summary) summary = d.summary;
+    } else {
+      try {
+        t = new URL(url).hostname;
+      } catch {
+        /* keep empty */
+      }
     }
   }
   if (t.length > 500) t = t.slice(0, 500);
@@ -85,4 +161,24 @@ export function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+/**
+ * A link someone typed or pasted by hand, made ready to save: "www.reddit.com/r/x" gets https://, tracking
+ * parameters are dropped, and anything that is not a web address comes back as null.
+ */
+export function normalizeLink(typed: string): string | null {
+  let t = typed.trim();
+  if (t === '' || /\s/.test(t)) return null;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[^/:]+:\d+(\/|$)/.test(t); // "host:8080" is a port, not a scheme
+  if (hasScheme && !/^https?:\/\//i.test(t)) return null; // mailto:, javascript:, ftp://... are not web pages
+  if (!hasScheme) t = `https://${t}`;
+  let u: URL;
+  try {
+    u = new URL(t);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname.includes('.')) return null;
+  return stripTracking(u.toString());
 }

@@ -77,11 +77,30 @@ someone later un-deletes.
 - Live updates while the app is open come over SSE; pulling is always
   correct without it.
 
-### Three-level rule
+### Nesting rule
 
-Enforced on the server at create time: a subtask's parent must exist in the
-same list and must itself be a top-level task. A task's `list_id` and
-`parent_id` are immutable.
+Tasks nest at most `MaxTaskDepth` (4) levels deep: a task in the list is level 1, its subtask level 2, and so on.
+It is enforced on the server at create time: a task's parent must exist in the same list, and the walk up through
+its parents must be shorter than the limit. A task's `list_id` and `parent_id` are immutable, which is what makes
+this safe under sync: a task's depth is fixed when it is created, so two devices can never merge into something too
+deep, there are no cycles to guard against, and the check needs no more than the list lock the server already takes.
+A whole branch built offline arrives parents-first in one push and is judged against what the same push has just
+created. The web app holds the same number (`MAX_TASK_DEPTH` in `web/src/lib/schema.ts`; a Go test checks the two
+match) so it refuses early and draws the right screens.
+
+**Deleting hides what is under it.** Deleting a task marks only that task; everything beneath stays in the database
+and comes back if it is restored. A task counts as *visible* only when it and every task above it are live. Every
+place that lists, counts, searches or reminds uses that one rule (the app's list, search, Today, the counts on the
+home page, the reminders view; on the server the due-reminder query and the export), so a reminder on something the
+person can no longer see never fires.
+
+**Checking the real data.** The server reads every task once at start-up and logs how they nest (counts by depth,
+anything pointing at a missing parent, another list, a loop, or deeper than the limit, and how many live tasks are
+hidden by a deleted ancestor). It never changes data.
+
+**On screen.** A task with things under it has an arrow and a count of how much is done across every level; open
+branches are remembered per list on the device only. Details open one task at a time, with a trail back up and each
+subtask a way further down, so deep trees never depend on a narrow screen holding a deep indent.
 
 ### Ordering
 
@@ -154,6 +173,50 @@ Principle: the main screens are quiet, and everything else is one tap away.
   icon opens inside the installed app. When the microphone is refused, the real permission state says why (blocked,
   not asked yet, or refused although allowed).
 - Light and dark themes, 44-pixel touch targets, 16-pixel inputs (no iOS zoom).
+
+## Repeating tasks, assignment and plain words
+
+**Repeating tasks** (`repeat`, `repeat_every`, `repeat_days`, `last_done` on a task). Completing one is an ordinary edit
+made by the device: it sets `due_date` to the next date, `last_done` to today, leaves `completed` false and unticks
+the subtasks, in one change (Undo reverses all of it). The next date is the first date that fits the pattern **strictly
+after both the old due date and today**, so a week missed does not leave it overdue forever; a task with no date counts
+as due today; month ends clamp (31 becomes the last day) and 29 February falls on the 28th in other years. This is
+`recur.NextDue` in Go (`internal/recur/duedate.go`) and `nextDue` in `web/src/lib/recurtask.ts`; 5,500+ generated
+cases are replayed by the web conformance test. Task repeats are separate from reminder repeats (which only the
+server advances): a reminder typed with a repeat fires once.
+
+**Plain words.** `internal/when` (Go) finds a date, time and repeat in a sentence; the server uses it on dictated
+sentences and `web/src/lib/spoken.ts` is a line-for-line TypeScript port used by the add bar. Both are checked against
+8,800+ Go-generated sentences, so the preview while typing is what the server would have done. Whatever was
+interpreted rather than stated (no AM/PM, "next friday", a time already passed) is shown as a note under the preview.
+A sentence that is only a date is never turned into an empty title; the X keeps the words as typed.
+
+**Assignment** (`assignee`, a user id). Chosen from the owner and editors of the list (viewers cannot act on tasks).
+The server checks membership on every push that sets it; clearing it is always allowed. Someone who later leaves the
+list stays named on the task ("Someone"), and the picker says they are no longer on the list. Moving a task to another
+list keeps the assignee only if that person can work on the destination.
+
+**Moving, copying and re-parenting are one routine.** A task's list and parent are fixed at creation, so moving it
+to another list, putting it under another task (`moveUnder`, which also brings a subtask back to the top level), and
+duplicating it (`duplicate`) all go through `Engine.relocate`: write a copy of the branch at the new place, then (for a
+move) delete the original, carrying the person's own reminders. `moveUnder` refuses a place inside the task's own branch
+and any place that would take its deepest descendant past four levels; the picker only lists places that work. A
+duplicate sits right after the original with everything unticked and no reminders.
+
+**Quick actions and picking several.** `lib/longpress.ts` turns a 500ms press (movement of more than 10px cancels it, the
+click that follows is swallowed, checkboxes and links keep their own taps) or a right-click into "open the actions". The
+actions sheet and the selection bar share state on `app` (`actionsFor`, `selecting`, `selected`), so rows need no extra
+props; selecting ends when the list is left. Bulk actions loop over the single-task engine calls and return one combined
+Undo. Moving to another list is offered only when every picked task is in the list itself.
+
+**Moving keeps everything.** A move is a copy into the new list, so every field has to be copied by name; a test
+compares all task fields before and after so a new field cannot be forgotten.
+
+## Wide screens
+
+From 960px a sidebar (views and lists, width 200-480px, remembered on the device) sits on the left and the page is
+centred in the rest. A task's details dock as a right column (`Sheet dock`) instead of covering the list; other sheets
+stay modal. Below 960px nothing changes. Dropdown menus are capped to the room under their button and scroll.
 
 ## Everyday shortcuts
 

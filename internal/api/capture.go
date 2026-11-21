@@ -21,7 +21,41 @@ func (s *Server) captureTargets(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"lists": ts})
+	// What the person chose for shared things, so the browser extension (which only has a connection code) can do
+	// the same as the phone: save straight to the default list, or ask.
+	sh, err := s.store.ShareSettings(r.Context(), auth.User(r.Context()).ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lists": ts, "defaultList": sh.ListID, "ask": sh.Ask})
+}
+
+// shareSettingsGet and shareSettingsPut: where shared things go. Signed-in browser only (a connection code can
+// read the choice through captureTargets, but cannot change it).
+func (s *Server) shareSettingsGet(w http.ResponseWriter, r *http.Request) {
+	sh, err := s.store.ShareSettings(r.Context(), auth.User(r.Context()).ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sh)
+}
+
+func (s *Server) shareSettingsPut(w http.ResponseWriter, r *http.Request) {
+	var in store.ShareSettings
+	if !decode(w, r, &in) {
+		return
+	}
+	if err := s.store.SaveShareSettings(r.Context(), auth.User(r.Context()).ID, in); err != nil {
+		if errors.Is(err, store.ErrBadRequest) {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, in)
 }
 
 // capture saves one link as a task at the top of a list (see store.Capture).

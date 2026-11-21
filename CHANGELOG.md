@@ -5,6 +5,16 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## Unreleased
+
+- **Fixed: Undo after deleting or archiving a list did nothing.** The Undo button remembered the list through a
+  value that stops naming it once you are back on the home page, so the list stayed deleted. It also hid the reason
+  by clearing the message in the same tap. Found by the new screen tests.
+- **Test coverage** is now measured (`./coverage.sh`) and held up by a floor in `coverage.min`: server 94%, web
+  client 94% of statements (from 85% and 42%). New tests cover every screen, failure handling (database down,
+  identity provider misbehaving, every wrong request), the reminder loop, and the date and voice parsers. See
+  `docs/TESTING.md`.
+
 ## [0.8.0] — 2026-11-20 — taking back mistakes, never missing a stuck item, and consistent words
 
 - **Undo for voice**: a spoken add shows **Undo** and **Open** (web), and **Undo** (phone app), which take back

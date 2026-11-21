@@ -48,6 +48,8 @@ const httpUrl = (v: unknown): string | null => {
 /** Colours a list can be given (empty = none), and ways finished tasks can be shown. */
 export const LIST_COLORS = ['', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'] as const;
 export const REPEATS = ['', 'daily', 'weekly', 'monthly'] as const;
+/** How a task's due date can repeat (a reminder cannot repeat yearly). */
+export const TASK_REPEATS = ['', 'daily', 'weekly', 'monthly', 'yearly'] as const;
 export const DONE_MODES = ['', 'group', 'bottom', 'hide'] as const;
 
 const oneOf =
@@ -70,6 +72,11 @@ const dayList = (v: unknown): string | null => {
   if (v.length > 31) return 'at most 31 days';
   return v.every((x) => typeof x === 'number' && Number.isInteger(x) && x >= -1 && x <= 31) ? null : 'days must be from -1 to 31';
 };
+
+const intBetween =
+  (lo: number, hi: number) =>
+  (v: unknown): string | null =>
+    typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? null : `must be a whole number from ${lo} to ${hi}`;
 
 const boolean = (v: unknown): string | null => (typeof v === 'boolean' ? null : 'must be true or false');
 
@@ -114,6 +121,13 @@ const nullable =
   (v: unknown): string | null =>
     v === null ? null : inner(v);
 
+/**
+ * How deep tasks may nest inside a list: 1 is a task directly in the list, 2 a subtask of it, and so on up to this
+ * number. The server enforces it when a task is created; this copy lets the app refuse early and draw the right
+ * screens. Must equal MaxTaskDepth in internal/merge/schema.go (a Go test checks they match).
+ */
+export const MAX_TASK_DEPTH = 4;
+
 export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
   [TYPE_LIST]: {
     name: { required: true, validate: str(1, 200) },
@@ -128,6 +142,12 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     important: { validate: boolean }, // starred; shared by everyone on the list
     url: { validate: nullable(httpUrl) }, // a saved link (Review/Watch later); null = none
     due_date: { validate: nullable(date) },
+    assignee: { validate: nullable(uuid) }, // who it is for (a list member's user id); null = nobody
+    // A repeating task: completing it moves it to its next due date instead of finishing it (lib/recurtask.ts).
+    repeat: { validate: oneOf(TASK_REPEATS) },
+    repeat_every: { validate: intBetween(1, 99) }, // every N days / weeks / months / years
+    repeat_days: { validate: dayList }, // weekly: weekdays 0 (Sun) to 6; monthly: 1 to 31 or -1 for the last day
+    last_done: { validate: nullable(date) }, // the day it was last completed
     position: { required: true, validate: position },
     deleted: { validate: boolean },
   },

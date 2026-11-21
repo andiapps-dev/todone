@@ -8,7 +8,7 @@
   import VoiceButton from './VoiceButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
-  import { importantItems, reviewItems, todayItems } from '../lib/views';
+  import { importantItems, overdueItems, reviewItems, todayItems, upcomingGroups } from '../lib/views';
 
   const all = $derived.by(() => {
     app.version;
@@ -37,7 +37,9 @@
     app.nowMs;
     const items = app.engine!.searchIndex();
     const review = reviewItems(items);
-    return { today: todayItems(items, app.today()).length, important: importantItems(items).length, review: review.length, reviewList: review[0]?.listId ?? '' };
+    const day = app.today();
+    const upcoming = upcomingGroups(items, day).reduce((n, g) => n + g.items.length, 0);
+    return { today: todayItems(items, day).length + overdueItems(items, day).length, overdue: overdueItems(items, day).length, upcoming, important: importantItems(items).length, review: review.length, reviewList: review[0]?.listId ?? '' };
   });
 
   // Archived wins over everything; then finished lists; pinned ones float to the top.
@@ -109,7 +111,8 @@
     </a>
   {/if}
   <div class="views">
-    <a class="card view-card" href="#/today"><span class="view-icon" aria-hidden="true">☀️</span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0}>{counts.today}</span></a>
+    <a class="card view-card" href="#/today"><span class="view-icon" aria-hidden="true">☀️</span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0} class:bad={counts.overdue > 0}>{counts.today}</span></a>
+    <a class="card view-card" href="#/upcoming"><span class="view-icon" aria-hidden="true">📅</span><span class="view-name">Upcoming</span><span class="view-count" class:zero={counts.upcoming === 0}>{counts.upcoming}</span></a>
     <a class="card view-card" href="#/important"><span class="view-icon" aria-hidden="true">⭐</span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>
   </div>
   {#if pinned.length > 0}

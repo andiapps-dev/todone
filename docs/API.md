@@ -118,7 +118,9 @@ or the person is blocked or loses access.
 | `GET /api/tokens` | the person's codes (name, made, last used; never the secret) — cookie only |
 | `POST /api/tokens` `{label}` | make one; the secret is returned **once** (`{token, item}`); at most 10 — cookie only |
 | `DELETE /api/tokens/{id}` | revoke one at once — cookie only |
-| `GET /api/capture/targets` | `{lists:[{id,name,role}]}`: lists the person owns or may edit, by name — cookie or code |
+| `GET /api/capture/targets` | `{lists:[{id,name,role}], defaultList, ask}`: lists the person owns or may edit, by name, and where they chose shared things to go (below) — cookie or code |
+| `GET /api/settings/share` | `{listId, ask}`: the same choice. `listId` is `""` when none is chosen or the chosen list can no longer be added to (deleted, removed, or now view-only). A list the person has *archived* is still reported; the web app notices that itself and asks instead. Cookie only. |
+| `PUT /api/settings/share` | Body `{listId, ask}`; replies with it. `listId` must be `""` or a list the person owns or may edit, else 400. Cookie only: a connection code can read the choice (through `targets`) but not change it. |
 | `POST /api/capture` | `{url, title, summary, due, listId}` **or** `{…, newList}` — cookie or code. `url`, `due` (`YYYY-MM-DD`) and `id` are optional (`id` is a lower-case UUID the client makes up: sending the same one again returns that task with `duplicate:true` instead of adding another, which makes retries from a queue safe); with no `url` it is a plain task from words (needs a `title`), which is what the phone and watch voice app sends |
 
 `POST /api/capture` answers `201 {listId, listName, taskId, duplicate:false}`, or
@@ -146,6 +148,15 @@ ToDone opens `/share?title=&text=&url=`, which shows "save to which list" and ad
 task locally (so it works offline and syncs like any other edit). iPhone has no such
 feature for web apps, so there is no iPhone share route yet.
 
+### Where shared things go
+
+One setting per person, used by the phone's share sheet and the browser extension alike: `{listId, ask}`.
+With a `listId` and `ask: false`, a shared page is saved straight to that list (the phone then closes the window to return
+to the app it came from; the extension's popup saves and closes itself). With `ask: true`, or no list, the person is asked
+which list, with `listId` (if any) offered first. `listId` is kept when `ask` is true, so switching back loses nothing.
+Set it in the app under **Save links & connect apps**. The phone keeps a copy of the last answer so a share still works with
+no connection.
+
 ### Saying a sentence: `POST /api/capture/say`
 
 For voice and typed shortcuts. Body: `{text, id?, defaultList?, reviewList?}`. The server works out the
@@ -171,10 +182,13 @@ name, and are taken in the zone sent as `tz` (the device's; else the person's sa
 `Add call mom on friday at 9AM` is a task *call mom* due Friday with the person's own reminder at 9:00 AM;
 `Add check grocery list tonight at 6PM` is due today with a reminder at 6 PM. Understood: `today`, `tonight`,
 `tomorrow`, `day after tomorrow`, weekdays (`friday`, `on/by/this/next friday`), `March 3rd`, `the 3rd of March`,
-`on 12/3`, `in 2 hours / half an hour / 3 days`; times `9am`, `9:30 p.m.`, `at 18:30`, `at noon`, `at 6`. A date alone
+`on 12/3`, `in 2 hours / half an hour / 3 days`; times `9am`, `9:30 p.m.`, `at 18:30`, `at noon`, `at 6`. **Repeats** make a repeating task (the task's `repeat`, `repeat_every`, `repeat_days`): `every day`, `daily`, `every 3
+days`, `every other week`, `every tuesday`, `every mon, wed and fri`, `every weekday`, `every weekend`, `monthly on the
+15th`, `every year`. With no date said it starts on the first day that fits; a time given with it sets a one-off
+reminder. A date alone
 (`by friday`) sets a due date and no reminder; a time alone is the next time it comes round. Every item of a
 multi-item sentence gets the due date and its own reminder. The response (and its `message`) spells out what was
-understood: `due`, `remindAt`, "Due Fri Nov 20, reminder at 9:00 AM." Names that look like dates ("Monday plans")
+understood: `due`, `remindAt`, `repeat`, "Due Fri Nov 20, reminder at 9:00 AM." Names that look like dates ("Monday plans")
 are not read as dates. Whatever had to be interpreted (no AM/PM: the next time it comes round; `next friday`;
 a time that has already passed: due date but no reminder) is filed for review like any other doubt.
 

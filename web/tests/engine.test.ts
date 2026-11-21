@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Api, NetworkError } from '../src/lib/api';
 import { Db } from '../src/lib/db';
 import { Engine, SCHEMA_EPOCH, startLive } from '../src/lib/engine';
+import { MAX_TASK_DEPTH } from '../src/lib/schema';
 
 let n = 0;
 const live: Engine[] = [];
@@ -258,13 +259,34 @@ describe('moving a task to another list (no server needed)', () => {
     expect(e.reminders()).toHaveLength(1);
   });
 
+  it('keeps everything about the task: its link, star and repeat come along', async () => {
+    const { e } = await device();
+    const a = e.createList('Look at later');
+    const b = e.createList('Tech projects');
+    const t = e.addTask(a, 'www.reddit.com', { url: 'https://www.reddit.com/r/selfhosted/comments/abc/post/' })!;
+    e.setImportant(t, true);
+    e.setDescription(t, 'a note');
+    e.setDue(t, '2026-12-24');
+    e.setRepeat(t, 'weekly', 2, [2, 4], '2026-12-01');
+    const before = e.task(t)!;
+    const { id } = e.moveTask(t, b);
+    const after = e.task(id)!;
+    // Every field of the task survives except the ones that are about where it lives.
+    const where = ['id', 'listId', 'position', 'parentId'];
+    const keep = (x: object) => Object.fromEntries(Object.entries(x).filter(([k]) => !where.includes(k)));
+    expect(keep(after)).toEqual(keep(before));
+    expect(after.url).toBe('https://www.reddit.com/r/selfhosted/comments/abc/post/');
+    expect(after.important).toBe(true);
+    expect(after.repeatDays).toEqual([2, 4]);
+  });
+
   it('refuses what cannot be moved', async () => {
     const { e } = await device();
     const a = e.createList('A');
     const b = e.createList('B');
     const t = e.addTask(a, 'T')!;
     const sub = e.addTask(a, 'S', { parent: t })!;
-    expect(() => e.moveTask(sub, b)).toThrow(/subtask/);
+    expect(() => e.moveTask(sub, b)).toThrow(/in the list itself/);
     expect(() => e.moveTask(t, a)).toThrow(/already/);
     expect(() => e.moveTask(t, '00000000-0000-4000-8000-000000000000')).toThrow();
   });
@@ -467,12 +489,22 @@ describe('works with no server at all', () => {
     expect(e.tasks(list, shop).filter((t) => !t.completed)).toHaveLength(1);
   });
 
-  it('only allows one level of subtasks', async () => {
+  it('lets tasks nest four levels deep and no deeper', async () => {
     const { e } = await device();
     const list = e.createList('L');
-    const t = e.addTask(list, 'T')!;
-    const s = e.addTask(list, 'S', { parent: t })!;
-    expect(() => e.addTask(list, 'SS', { parent: s })).toThrow(/top-level/);
+    let parent: string | null = null;
+    const ids: string[] = [];
+    for (let depth = 1; depth <= MAX_TASK_DEPTH; depth++) {
+      const id: string = e.addTask(list, `level ${depth}`, { parent })!;
+      expect(e.depth(id)).toBe(depth);
+      ids.push(id);
+      parent = id;
+    }
+    expect(() => e.addTask(list, 'too deep', { parent: ids[ids.length - 1] })).toThrow(/at most 4 levels/);
+    // Siblings at the deepest level and a second branch are fine: the limit is depth, not a count.
+    expect(e.addTask(list, 'sibling', { parent: ids[ids.length - 2] })).not.toBeNull();
+    expect(e.addTask(list, 'new branch')).not.toBeNull();
+    expect(() => e.addTask(list, 'x', { parent: '00000000-0000-4000-8000-000000000000' })).toThrow(/unknown task/);
   });
 
   it('keeps manual order separate from the sort views', async () => {
@@ -814,11 +846,11 @@ live_('against the real server', () => {
     expect(b.e.reminderAt(sub)).toBe('2020-01-02T09:00:00Z');
     // It is listed as due, with the task it belongs to...
     const item = b.e.reminders().find((r) => r.task.id === sub)!;
-    expect(item).toMatchObject({ parentTitle: 'Costco trip', listName: 'Groceries' });
+    expect(item).toMatchObject({ path: 'Costco trip', listName: 'Groceries' });
     expect(b.e.dueCount(Date.parse('2026-12-01T00:00:00Z'))).toBe(1);
     // ...and as overdue, and findable in search.
     const idx = b.e.searchIndex().find((i) => i.id === sub)!;
-    expect(idx).toMatchObject({ due: '2020-01-02', parentTitle: 'Costco trip' });
+    expect(idx).toMatchObject({ due: '2020-01-02', path: 'Costco trip' });
 
     // Finishing the subtask clears it from the reminders, and the change reaches the other device.
     a.e.setCompleted(sub, true);
@@ -910,7 +942,9 @@ live_('against the real server', () => {
     a.e.addTask(list, 'three');
     expect(a.e.status.pending).toBe(4);
     const deadline = Date.now() + 5000;
-    while (a.e.status.pending > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    // The queue empties a moment before the status returns to idle (the pull after the push is still
+    // running), so wait for both; checking only the count was a race that a busy machine lost.
+    while ((a.e.status.pending > 0 || a.e.status.state !== 'idle') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
     expect(a.e.status).toMatchObject({ state: 'idle', pending: 0 });
     const b = await device('sam');
     await b.e.sync();

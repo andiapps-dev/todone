@@ -8,7 +8,35 @@
   import { describeDay, describeWhen, duePresets, localInputToIso, REPEAT_LABELS, reminderPresets } from '../lib/when';
   import BulkAdd from './BulkAdd.svelte';
   import Sheet from './Sheet.svelte';
-  import { hostOf } from '../lib/share';
+  import { hostOf, normalizeLink } from '../lib/share';
+  import { MAX_TASK_DEPTH } from '../lib/schema';
+  import { describeTaskRepeat, type TaskRepeat } from '../lib/recurtask';
+  const today = $derived(app.today());
+  let linkText = $state('');
+  let linkError = $state('');
+  function addLink(ev: SubmitEvent): void {
+    ev.preventDefault();
+    const typed = linkText.trim();
+    const url = normalizeLink(typed);
+    if (!url) {
+      linkError = 'That does not look like a web address. Paste the whole link, starting with https://';
+      return;
+    }
+    linkError = '';
+    app.run(() => e().setUrl(task.id, url));
+    linkText = '';
+  }
+  const people = $derived.by(() => {
+    app.version;
+    return e().assignable(task.listId);
+  });
+  function setRepeat(r: TaskRepeat, every: number, days: number[]): void {
+    app.run(() => e().setRepeat(task.id, r, every, days, app.today()));
+  }
+  function toggleRepeatDay(d: number): void {
+    const days = task.repeatDays.includes(d) ? task.repeatDays.filter((x) => x !== d) : [...task.repeatDays, d].sort((a, b) => a - b);
+    setRepeat(task.repeat, task.repeatEvery, days);
+  }
 
   let { task, subs, canEdit, hideDoneSubs = false, onclose }: { task: Task; subs: Task[]; canEdit: boolean; hideDoneSubs?: boolean; onclose: () => void } = $props();
 
@@ -51,9 +79,26 @@
     return e().taskWho(task.id);
   });
   const isSub = $derived(task.parentId !== null);
-  const parent = $derived.by(() => {
+  /** The tasks above this one, outermost first (empty for a task in the list itself). */
+  const trail = $derived.by(() => {
     app.version;
-    return task.parentId ? e().task(task.parentId) : undefined;
+    return e().ancestors(task.id);
+  });
+  /** 1 for a task in the list itself; a task can have subtasks only until this reaches MAX_TASK_DEPTH. */
+  const level = $derived.by(() => {
+    app.version;
+    return e().depth(task.id);
+  });
+  const canNest = $derived(level < MAX_TASK_DEPTH);
+  /** Everything nested under this task at every level, not only its own subtasks. */
+  const everything = $derived.by(() => {
+    app.version;
+    return e().progress(task.id);
+  });
+  /** How much is nested under each subtask, shown beside it. */
+  const subProgress = $derived.by(() => {
+    app.version;
+    return new Map(subs.map((s) => [s.id, e().progress(s.id)] as const));
   });
   // Each subtask's own due date and reminder, shown beside it.
   const subMeta = $derived.by(() => {
@@ -104,10 +149,12 @@
     // Take the id now: once the task is deleted this sheet's `task` goes away with
     // it, and Undo (pressed later) must not read it again.
     const id = task.id;
+    const title = task.title;
+    const below = e().descendants(id).length; // they go out of sight with it, and come back with Undo
     app.run(() => {
       e().deleteTask(id);
       onclose();
-      app.say('Task deleted', () => app.run(() => e().restoreTask(id)));
+      app.say(below > 0 ? `Deleted “${title}” and ${below} subtask${below === 1 ? '' : 's'}` : 'Task deleted', () => app.run(() => e().restoreTask(id)));
     });
   }
 
@@ -122,7 +169,7 @@
 
   function bulk(done: boolean): void {
     app.run(() => {
-      const n = subs.filter((s) => s.completed !== done).length;
+      const n = e().descendants(task.id).filter((s) => s.completed !== done).length; // at every level
       if (n === 0) return;
       const undo = e().setAllSubtasks(task.id, done);
       app.say(`${done ? 'Checked' : 'Unchecked'} ${n} subtask${n === 1 ? '' : 's'}`, () => app.run(undo));
@@ -142,9 +189,15 @@
   }
 </script>
 
-<Sheet title={task.title} {onclose}>
-  {#if isSub}
-    <button class="link-btn parent-link" onclick={() => app.openTask(task.listId, task.parentId!)}>‹ Part of “{parent?.title ?? 'a task'}”</button>
+<Sheet title={task.title} {onclose} dock>
+  {#if trail.length > 0}
+    <nav class="crumbs" aria-label="Where this task is">
+      <span class="crumbs-label">Part of</span>
+      {#each trail as a, i (a.id)}
+        {#if i > 0}<span class="crumb-sep" aria-hidden="true">›</span>{/if}
+        <button class="link-btn crumb" class:parent-link={i === trail.length - 1} onclick={() => app.openTask(task.listId, a.id)} title={a.title}>{a.title}</button>
+      {/each}
+    </nav>
   {/if}
   <div class="sheet-title-row">
     <input
@@ -153,7 +206,7 @@
       checked={task.completed}
       disabled={!canEdit}
       aria-label={task.completed ? 'Mark not done' : 'Mark done'}
-      onchange={(ev) => app.run(() => e().setCompleted(task.id, ev.currentTarget.checked))}
+      onchange={(ev) => app.toggleDone(task.id, ev.currentTarget.checked)}
     />
     <input class="sheet-title" value={task.title} disabled={!canEdit} aria-label="Task title" maxlength="500" onchange={saveTitle} onkeydown={(ev) => ev.key === 'Enter' && (ev.currentTarget as HTMLInputElement).blur()} />
     <button
@@ -176,7 +229,41 @@
     </div>
   {/if}
 
+  {#if !task.url && canEdit}
+    <form class="link-add" onsubmit={addLink}>
+      <span aria-hidden="true">🔗</span>
+      <input type="text" inputmode="url" bind:value={linkText} placeholder="Add a link" aria-label="Add a link" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      {#if linkText.trim()}<button type="submit" class="btn small">Add</button>{/if}
+    </form>
+    {#if linkError}<p class="dim small link-error" role="alert">{linkError}</p>{/if}
+  {/if}
+
+  {#if canEdit}
+    <div class="due-quick">
+      <span class="due-quick-label dim small">Due</span>
+      <div class="presets" role="group" aria-label="Due date shortcuts">
+        {#each dueChoices as c (c.id)}
+          <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
+        {/each}
+        {#if task.due}<button type="button" class="chip-btn" aria-label="Clear due date shortcut" onclick={() => app.run(() => e().setDue(task.id, null))}>No date</button>{/if}
+      </div>
+    </div>
+  {/if}
+
   <section class="when-section" aria-label="Due date and reminders">
+    {#if people.length > 0}
+    <div class="field-rows assign-rows">
+      <label class="field-row">
+        <span class="field-icon" aria-hidden="true">👤</span>
+        <span class="field-label">Assigned to</span>
+        <select value={task.assignee ?? ''} disabled={!canEdit} aria-label="Assigned to" onchange={(ev) => app.run(() => e().setAssignee(task.id, ev.currentTarget.value || null))}>
+          <option value="">Nobody</option>
+          {#each people as p (p.userId)}<option value={p.userId}>{p.userId === e().userId ? 'Me' : p.name}</option>{/each}
+          {#if task.assignee && !people.some((p) => p.userId === task.assignee)}<option value={task.assignee}>{e().personName(task.assignee)} (no longer on the list)</option>{/if}
+        </select>
+      </label>
+    </div>
+    {/if}
     <button type="button" class="when-head" aria-expanded={whenOpen} aria-controls="when-body" onclick={() => (whenOpen = !whenOpen)}>
       <span class="chev" class:open={whenOpen} aria-hidden="true">›</span>
       <span class="when-title">Due date &amp; reminders</span>
@@ -184,13 +271,6 @@
     </button>
     {#if whenOpen}
       <div id="when-body" class="when-body">
-        {#if canEdit}
-          <div class="presets" role="group" aria-label="Due date shortcuts">
-            {#each dueChoices as c (c.id)}
-              <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
-            {/each}
-          </div>
-        {/if}
   <div class="field-rows">
     <label class="field-row">
       <span class="field-icon" aria-hidden="true">📅</span>
@@ -198,6 +278,33 @@
       <input type="date" value={task.due ?? ''} disabled={!canEdit} aria-label="Due date" onchange={(ev) => app.run(() => e().setDue(task.id, ev.currentTarget.value || null))} />
       {#if task.due && canEdit}<button type="button" class="icon-btn small" aria-label="Clear due date" onclick={(ev) => { ev.preventDefault(); app.run(() => e().setDue(task.id, null)); }}>✕</button>{/if}
     </label>
+    <label class="field-row">
+      <span class="field-icon" aria-hidden="true">↻</span>
+      <span class="field-label">Repeat</span>
+      <select value={task.repeat} disabled={!canEdit} aria-label="Repeat" onchange={(ev) => setRepeat(ev.currentTarget.value as TaskRepeat, task.repeatEvery, task.repeatDays)}>
+        <option value="">Doesn’t repeat</option>
+        <option value="daily">Every day</option>
+        <option value="weekly">Every week</option>
+        <option value="monthly">Every month</option>
+        <option value="yearly">Every year</option>
+      </select>
+    </label>
+    {#if task.repeat}
+      <div class="repeat-more">
+        <label class="every">Every
+          <input type="number" min="1" max="99" value={task.repeatEvery} disabled={!canEdit} aria-label="Repeat every" onchange={(ev) => setRepeat(task.repeat, Math.min(99, Math.max(1, Math.floor(Number(ev.currentTarget.value)) || 1)), task.repeatDays)} />
+          {({ daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)', yearly: 'year(s)' } as Record<string, string>)[task.repeat]}
+        </label>
+        {#if task.repeat === 'weekly'}
+          <div class="weekdays" role="group" aria-label="Repeat on">
+            {#each WEEKDAYS as d, i (d)}
+              <button type="button" class="chip-btn" class:on={task.repeatDays.includes(i)} aria-pressed={task.repeatDays.includes(i)} disabled={!canEdit} onclick={() => toggleRepeatDay(i)}>{d}</button>
+            {/each}
+          </div>
+        {/if}
+        <p class="dim small">{describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays)}{task.lastDone ? ` · last done ${describeDay(task.lastDone, today)}` : ''}</p>
+      </div>
+    {/if}
   </div>
 
   <section class="rem-section" aria-label="Reminders">
@@ -265,29 +372,34 @@
       </div>
     {/if}
   </section>
-  {#if !isSub}
+  {#if canNest || subs.length > 0 || canEdit}
   <section class="subs-section" aria-label="Subtasks">
+    {#if canNest || subs.length > 0}
     <div class="section-head">
       <h2>Subtasks{subs.length > 0 ? ` · ${doneSubs}/${subs.length}` : ''}</h2>
       {#if canEdit && subs.length > 0}
         <span class="bulk">
-          <button class="link-btn" onclick={() => bulk(true)}>Check all</button>
-          <button class="link-btn" onclick={() => bulk(false)}>Uncheck all</button>
+          <button class="link-btn" title={everything.total > subs.length ? 'Includes everything nested below' : undefined} onclick={() => bulk(true)}>Check all</button>
+          <button class="link-btn" title={everything.total > subs.length ? 'Includes everything nested below' : undefined} onclick={() => bulk(false)}>Uncheck all</button>
         </span>
       {/if}
     </div>
+    {#if everything.total > subs.length}
+      <p class="dim small subs-total">{everything.done} of {everything.total} done, counting every level</p>
+    {/if}
     <ul class="sub-list">
       {#each shownSubs as s (s.id)}
         <li class="sub" class:done={s.completed}>
-          <input class="check" type="checkbox" checked={s.completed} disabled={!canEdit} aria-label={`Mark “${s.title}” ${s.completed ? 'not done' : 'done'}`} onchange={(ev) => app.run(() => e().setCompleted(s.id, ev.currentTarget.checked))} />
+          <input class="check" type="checkbox" checked={s.completed} disabled={!canEdit} aria-label={`Mark “${s.title}” ${s.completed ? 'not done' : 'done'}`} onchange={(ev) => app.toggleDone(s.id, ev.currentTarget.checked)} />
           {#if editingSub === s.id}
             <!-- svelte-ignore a11y_autofocus -->
             <input class="sub-edit" bind:value={subDraft} onblur={() => finishEditSub(s)} onkeydown={(ev) => ev.key === 'Enter' && (ev.currentTarget as HTMLInputElement).blur()} autofocus aria-label="Subtask title" maxlength="500" />
           {:else}
             <button class="sub-title" disabled={!canEdit} onclick={() => startEditSub(s)}>{s.title}</button>
           {/if}
-          {#if s.due || subMeta.get(s.id)}
+          {#if s.due || subMeta.get(s.id) || subProgress.get(s.id)?.total}
             <span class="chips">
+              {#if subProgress.get(s.id)?.total}<span class="chip-s" title="Done, counting everything nested under it">☑ {subProgress.get(s.id)!.done}/{subProgress.get(s.id)!.total}</span>{/if}
               {#if s.due}<span class="chip-s" class:bad={!s.completed && s.due < app.today()}>{describeDay(s.due, app.today())}</span>{/if}
               {#if subMeta.get(s.id)}<span class="chip-s">🔔 {describeWhen(subMeta.get(s.id)!, app.nowMs)}</span>{/if}
             </span>
@@ -299,14 +411,17 @@
         </li>
       {/each}
     </ul>
+    {/if}
     {#if hideDoneSubs && doneSubs > 0}
       <p class="dim small">{doneSubs} done {doneSubs === 1 ? 'subtask' : 'subtasks'} hidden (change in the list's List appearance)</p>
     {/if}
-    {#if canEdit}
+    {#if canEdit && canNest}
       <form class="inline-add" onsubmit={addSub}>
         <span aria-hidden="true">＋</span>
         <input bind:value={subTitle} onpaste={pasteSubs} placeholder="Add a subtask" aria-label="New subtask" maxlength="500" enterkeyhint="done" autocomplete="off" />
       </form>
+    {:else if canEdit}
+      <p class="dim small deepest">This is as deep as tasks go ({MAX_TASK_DEPTH} levels). Add the next one beside this task instead.</p>
     {/if}
   </section>
   {/if}
@@ -332,6 +447,7 @@
       {:else}
         <span></span>
       {/if}
+      <button type="button" class="link-btn" onclick={() => app.openActions(task.id)}>More…</button>
       <button type="button" class="trash-btn" aria-label={isSub ? 'Delete subtask' : 'Delete task'} title={isSub ? 'Delete subtask' : 'Delete task'} onclick={remove}>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
       </button>

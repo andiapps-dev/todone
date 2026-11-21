@@ -37,12 +37,19 @@ Each fix has a test that fails without it (the cap, the freshness window, the
 stream check, the error text and the HSTS header were each broken on purpose
 to confirm).
 
+## Assigning tasks
+
+A task's `assignee` is checked on the server on every push: it must be the list owner or an editor of that list, so a
+viewer, a stranger or a made-up id is refused; clearing it is always allowed. A link typed by hand is normalised on
+the device (https added, tracking dropped, anything but http(s) refused) and then validated by the same rule as a
+shared one.
+
 ## Saving links: connection codes
 
 Added later (see API.md). A connection code lets the browser extension add tasks.
 
-- **Scope.** A code works on `/api/capture/*` only: list the person's editable lists,
-  add a task. It cannot read tasks, manage codes, or reach anything else, and is never
+- **Scope.** A code works on `/api/capture/*` only: list the person's editable lists (and read where they chose
+  shared things to go), add a task. It cannot change that choice. It cannot read tasks, manage codes, or reach anything else, and is never
   an admin. Codes are made, listed and deleted from the signed-in app only.
 - **Storage.** 256 random bits, shown once; only a SHA-256 is kept (like sessions).
   At most 10 per person. Deleting one, blocking the person, or losing the LDAP group
@@ -56,6 +63,9 @@ Added later (see API.md). A connection code lets the browser extension add tasks
   `javascript:`, `data:`, `file:`, no embedded login, no spaces); links open in a new
   tab with `rel="noopener noreferrer"`. Page titles and descriptions are plain text,
   never HTML. Server and client validate the link identically (shared test vectors).
+- **The default list is checked on the server, twice.** Saving the choice refuses any list the person cannot add to, and
+  reading it leaves out a list they have since lost (removed, demoted to view-only, deleted), so nothing is ever saved
+  somewhere they cannot see. The capture itself re-checks permission regardless of what the extension was told.
 - **No server-side fetching.** The page description comes from the extension (which
   reads the page you are on) or from what the share sheet sent. The server never
   fetches a link on anyone's behalf, so there is no SSRF surface.

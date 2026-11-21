@@ -188,6 +188,22 @@ func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int,
 			}
 		}
 
+		if c.Type == merge.TypeTask {
+			if f, has := c.Fields["assignee"]; has && string(f.Value) != "null" { // a task can only be given to someone who can work on the list
+				who := mustString(f.Value)
+				var n int
+				if err := tx.QueryRowContext(ctx, `
+SELECT count(*) FROM (SELECT owner_id::text AS u FROM lists WHERE id=$1
+UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role='editor') m WHERE u=$2`, listID, who).Scan(&n); err != nil {
+					return err
+				}
+				if n == 0 {
+					reject(res, "that person is not an editor of this list")
+					continue
+				}
+			}
+		}
+
 		existing, entOwner, entList, err := loadEntity(ctx, tx, c.Type, c.ID)
 		if err != nil {
 			return err
@@ -291,11 +307,15 @@ func (s *Store) checkCreate(ctx context.Context, tx *sql.Tx, userID, listID stri
 			if err != nil {
 				return "", err
 			}
-			switch {
-			case parent == nil || pList != listID:
+			if parent == nil || pList != listID {
 				return "parent task not found in this list", nil
-			case !isTopLevel(parent):
-				return "subtasks cannot have subtasks (one level only)", nil
+			}
+			depth, err := taskDepth(ctx, tx, parent, listID)
+			if err != nil {
+				return "", err
+			}
+			if depth+1 > merge.MaxTaskDepth {
+				return fmt.Sprintf("tasks can be nested at most %d levels deep", merge.MaxTaskDepth), nil
 			}
 		}
 	case merge.TypeListPref:
@@ -357,9 +377,36 @@ func mustString(v json.RawMessage) string {
 	return s
 }
 
-func isTopLevel(r *merge.Row) bool {
+// parentOf returns a task row's parent id, or "" for a task directly in its list.
+func parentOf(r *merge.Row) string {
 	p, ok := r.Fields["parent_id"]
-	return !ok || string(p.Value) == "null"
+	if !ok || string(p.Value) == "null" {
+		return ""
+	}
+	return mustString(p.Value)
+}
+
+// taskDepth is how many levels down a task sits: 1 for a task directly in its list, 2 for its subtask, and so
+// on. It walks up through the parents (a task's parent never changes, so this cannot change under us). A parent
+// that is missing or in another list ends the walk there; a chain longer than any legal one (corrupt data) is
+// reported as deeper than allowed, so nothing more is ever hung under it.
+func taskDepth(ctx context.Context, tx *sql.Tx, row *merge.Row, listID string) (int, error) {
+	depth := 1
+	for p := parentOf(row); p != ""; p = parentOf(row) {
+		if depth > merge.MaxTaskDepth {
+			return depth, nil
+		}
+		next, _, pList, err := loadEntity(ctx, tx, merge.TypeTask, p)
+		if err != nil {
+			return 0, err
+		}
+		if next == nil || pList != listID {
+			return depth, nil
+		}
+		row = next
+		depth++
+	}
+	return depth, nil
 }
 
 func loadEntity(ctx context.Context, tx *sql.Tx, typ, id string) (row *merge.Row, owner, listID string, err error) {

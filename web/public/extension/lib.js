@@ -62,3 +62,17 @@ export function buildPayload(draft, choice) {
   else body.listId = choice.listId;
   return body;
 }
+
+/**
+ * What the popup should do once it knows the lists. `reply` is GET /api/capture/targets: the lists, and the person's
+ * choice for where saved things go (set in ToDone, under "Save links & connect apps"), which the phone's share
+ * sheet follows too. With a default list and no wish to be asked, the page is saved straight there; otherwise the
+ * person picks, with the default (or the list used last time) already chosen.
+ */
+export function planSave(reply, lastList) {
+  const lists = Array.isArray(reply?.lists) ? reply.lists : [];
+  const has = (id) => !!id && lists.some((l) => l.id === id);
+  const def = has(reply?.defaultList) ? reply.defaultList : '';
+  if (def && reply?.ask !== true) return { mode: 'quick', listId: def, selected: def };
+  return { mode: 'form', listId: '', selected: def || (has(lastList) ? lastList : '') };
+}

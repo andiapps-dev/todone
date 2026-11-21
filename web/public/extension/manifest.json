@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ToDone: save this page",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Save the page you are on, with its description, to a ToDone list such as Watch later.",
   "action": {
     "default_title": "Save this page to ToDone",

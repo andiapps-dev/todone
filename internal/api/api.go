@@ -117,6 +117,8 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/settings", s.settingsGet)
 	api("PUT /api/settings", s.settingsPut)
 	api("PUT /api/settings/zone", s.settingsZone)
+	api("GET /api/settings/share", s.shareSettingsGet)
+	api("PUT /api/settings/share", s.shareSettingsPut)
 	api("POST /api/reminders/{id}/snooze", s.reminderSnooze)
 	api("POST /api/reminders/{id}/done", s.reminderDone)
 	// Capture: save a link to a list. The one place a personal token works.

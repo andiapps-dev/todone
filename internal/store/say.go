@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -55,6 +56,7 @@ type SayRes struct {
 	Review       bool   `json:"review"`
 	ReviewTaskID string `json:"reviewTaskId,omitempty"`
 	Due          string `json:"due,omitempty"`      // "YYYY-MM-DD", set on every item when a date was said
+	Repeat       string `json:"repeat,omitempty"`   // daily, weekly, monthly or yearly, when a repeat was said
 	RemindAt     string `json:"remindAt,omitempty"` // RFC 3339, when a time was said
 }
 
@@ -405,6 +407,14 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 		if spoken.Due != "" {
 			fields["due_date"] = s.serverField(jsonString(spoken.Due))
 		}
+		if spoken.Repeat != "" { // "every tuesday": the task repeats when it is ticked
+			fields["repeat"] = s.serverField(jsonString(spoken.Repeat))
+			fields["repeat_every"] = s.serverField(json.RawMessage(strconv.Itoa(spoken.Every)))
+			if len(spoken.Days) > 0 {
+				days, _ := json.Marshal(spoken.Days)
+				fields["repeat_days"] = s.serverField(days)
+			}
+		}
 		changes = append(changes, merge.Change{Type: merge.TypeTask, ID: taskIDs[i], Fields: fields})
 		if spoken.Remind != nil { // the person's own reminder on each item (personal; nobody else sees it)
 			changes = append(changes, merge.Change{Type: merge.TypeReminder, ID: merge.ReminderID(userID, taskIDs[i]), Fields: map[string]merge.FieldState{
@@ -415,7 +425,7 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 			}})
 		}
 	}
-	res.Due = spoken.Due
+	res.Due, res.Repeat = spoken.Due, spoken.Repeat
 	if spoken.Remind != nil {
 		res.RemindAt = spoken.Remind.UTC().Format(time.RFC3339)
 	}

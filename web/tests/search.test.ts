@@ -5,7 +5,7 @@ const today = '2026-11-20';
 let n = 0;
 const item = (o: Partial<SearchItem>): SearchItem => ({
   id: `id${n++}`, listId: 'L1', listName: 'Groceries', title: 'Milk', description: '', completed: false, due: null,
-  parentId: null, parentTitle: '', shared: false, archived: false, ...o,
+  parentId: null, path: '', shared: false, archived: false, ...o,
 });
 const run = (items: SearchItem[], f: Partial<Filters>) => search(items, { ...DEFAULT_FILTERS, ...f }, today).map((i) => i.title);
 
@@ -17,7 +17,7 @@ describe('search', () => {
     item({ title: 'Eggs', description: 'free range, large', due: '2026-11-25' }),
     item({ title: 'Old bill', listId: 'L2', listName: 'Home', due: '2026-10-01', completed: true }),
     item({ title: 'Costco run', archived: true, listId: 'L3', listName: 'Old list' }),
-    item({ title: 'Butter', parentId: 'p', parentTitle: 'Costco trip' }),
+    item({ title: 'Butter', parentId: 'p', path: 'Costco trip' }),
   ];
 
   it('finds words in the title, notes, parent task and list name, case-insensitively, all words required', () => {

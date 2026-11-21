@@ -9,6 +9,74 @@ Without a database (`PGHOST` etc. unset) the Postgres-backed tests **skip**
 rather than fail. They refuse to run unless `PGDATABASE` contains `test`, and
 each package works in its own schema, so `go test ./...` is safe in parallel.
 
+## Coverage, and knowing that every path is covered
+
+```
+./coverage.sh         # both, print the report, fail if either is below its floor
+./coverage.sh go      # server only
+./coverage.sh web     # web client only
+```
+
+It prints statement coverage per package, writes click-through reports
+(`coverage/go.html`, `web/coverage/index.html`) and a list of every uncovered line
+(`coverage/go-uncovered.txt`), and compares the totals with `coverage.min`. That
+file is a **ratchet**: when coverage rises, raise the numbers in the same commit,
+so it can never quietly fall back.
+
+At the time of writing: server 94%, web client 95% of statements (web branches:
+components 80%, library 89%).
+
+**Coverage is necessary, not sufficient.** A line can run without anything checking
+its result, and a line can run while its other branch never does. So the numbers
+are only one of four layers:
+
+1. **Branches, not only lines.** The web report shows branch coverage per file;
+   look there for the `if` whose other side never ran.
+2. **Planted bugs.** Break the code on purpose and confirm a test fails. Done by
+   hand throughout (drag ordering, the 401 classification, the Important star,
+   every OIDC protection, the due-reminder query, and more). A test that cannot
+   fail is worthless. If a new test passes the first time, break the code it covers.
+3. **Fault injection.** Most uncovered code is "the query failed". Three tests
+   exercise it for real: every API route with the tables made unreachable (clean
+   `internal error`, nothing leaked), every store method with the connection
+   closed, and sign-in with each way the identity provider can misbehave.
+4. **The simulation and the browser suite**, which check whole behaviours across
+   many users and devices rather than lines (below).
+
+**What is deliberately not counted or not reachable**
+
+- `cmd/*`, `main.go`, `internal/sim` and `internal/vectors` are dev tools and
+  test harness; they are left out (the script says so).
+- The browser suite (`./e2e.sh`) drives the real app but is not instrumented, so
+  it adds confidence without adding to the percentages.
+- `web/src/main.ts` (the bootstrap and service-worker registration) is 0%: it is
+  only exercised by the browser suite.
+- A few Go branches are defensive and cannot be reached through the public API
+  (for example a list/task id mismatch that route resolution already prevents).
+  They remain in the uncovered list on purpose rather than being tested by
+  reaching into internals.
+- Many remaining uncovered Go statements are the *second* failure inside a
+  multi-step transaction. Covering each needs fault injection at a specific
+  statement; the cost is higher than the risk, since each is `return err`.
+
+**The next step, if you want more assurance**: mutation testing (a tool that
+makes hundreds of small breakages and reports which no test noticed), for example
+`gremlins` for Go and Stryker for TypeScript. It answers "would a test notice if
+this line were wrong?" directly, which no coverage percentage can.
+
+## Screen tests (`web/tests/ui/`)
+
+The Svelte screens are tested without a browser: `tests/ui/harness.ts` boots the
+**real** `App`, sync engine and app state in jsdom against a small in-memory
+server (and `fake-indexeddb`), so a test navigates by address, clicks and types
+like a person, and reads the page. Tests start with `// @vitest-environment jsdom`
+(the rest of the suite runs in plain Node). Handlers like
+`ui.server.on('/api/tokens', ...)` script what the server says; `ui.server.calls`
+records what the app asked for.
+
+Writing these found a real bug (Undo after deleting or archiving a list did
+nothing, because the Undo closure read a prop that no longer named the list).
+
 ## Layers
 
 | Package | What it proves | Needs Postgres |
@@ -16,7 +84,7 @@ each package works in its own schema, so `go test ./...` is safe in parallel.
 | `internal/hlc` | Clock stamps are monotonic, survive a clock going backwards, order correctly as strings, reject malformed or far-future stamps | no |
 | `internal/fracindex` | Ordering keys always fit between two neighbours, stay sorted and unique under thousands of random inserts | no |
 | `internal/merge` | Per-field last-writer-wins, conflict detection (both directions), idempotent retries, and **convergence**: 200 random seeds of three devices delivering changes in shuffled order with duplicates always end identical | no |
-| `internal/store` | Authorization (private by default, viewer/editor/owner), the three-level rule, cross-list write attempts, per-list version numbers with 25 truly concurrent writers, incremental pulls that never skip a change, migrations | yes |
+| `internal/store` | Authorization (private by default, viewer/editor/owner), the four-level nesting limit and the structure audit, cross-list write attempts, per-list version numbers with 25 truly concurrent writers, incremental pulls that never skip a change, migrations | yes |
 | `internal/api` | The HTTP layer: every route requires a session (clean 401 JSON, never a redirect), session expiry/sliding/logout, tokens stored hashed, cross-origin writes refused, body and batch limits, sharing rules, the conflict inbox, and the live-update stream (who is nudged, who is not, keepalives, cleanup, the per-user cap) | yes |
 | `internal/api` (OIDC) | The Authelia login against a **fake provider that really signs RS256 tokens and enforces PKCE**: login CSRF, replayed/forged callbacks, wrong audience/issuer/nonce/expiry/signing key, missing username, open redirects, Secure cookies over HTTPS. Each protection was removed in turn to confirm a test fails. | yes |
 | `internal/reminders` | The scheduler and sender: each due reminder is announced once to every device of its owner; late and edited reminders; closed tasks, deleted reminders/lists, removed members and ten-day-old reminders are skipped; dead devices are dropped; failures retry and then give up; Snooze and Done as the server performs them; the real sender produces a VAPID-signed, encrypted request and never follows a redirect; only genuine push services are accepted as endpoints (SSRF). Five planted bugs in the due-reminder query each fail a test. | yes |
@@ -37,9 +105,10 @@ the host.
 
 | Test | What it proves |
 |---|---|
-| `tests/conformance.test.ts` | The TypeScript clock, ordering keys, field validation and merge produce **exactly** what Go does, replaying 6,000+ Go-generated vectors (`web/testdata/vectors.json`; a Go test fails if they drift). Planting a bug in each module fails the suite. |
+| `tests/conformance.test.ts` | The TypeScript clock, ordering keys, field validation and merge produce **exactly** what Go does, replaying 14,000+ Go-generated vectors (including 5,500 next-due-date cases for repeating tasks and 8,800 sentences for the plain-words parser) (`web/testdata/vectors.json`; a Go test fails if they drift). Planting a bug in each module fails the suite. |
 | `tests/engine.test.ts` | The sync engine: offline work, restarts, retried pushes, sharing, concurrent edits, "use mine" conflict resolution, rejections and rebuilds, expired sessions, live nudges, and auto-sync after an edit. 12+ tests run against the real server. |
-| `e2e/` (`./e2e.sh`) | The whole app in Chrome (reminders included: set one, see it due, Snooze and Done from the Reminders list, offline, and a real push message turned into a notification with Done/Snooze by the service worker): signed-out state, creating lists/tasks/subtasks, bulk check with undo, drag-to-reorder, and the core promise: **go offline, reload, keep working, reconnect and watch it sync**, plus an offline edit surviving a reload; and, in **two separate browsers**, sharing (the list appearing live on the other person's phone, their edit arriving without a reload, view-only locking their screen, removal) and a real edit conflict resolved with "Use mine". |
+| `tests/ui/*.test.ts` | Every screen driven like a person (see above): lists and tasks, nested tasks (arrows, counts across levels, remembered open branches, breadcrumbs, the depth limit, importing a checklist), the task sheet, the list menu, search, Today, Important, Reminders, notifications, connection codes, sharing, the account menu, replaced edits, add-by-voice with a hand-driven speech recognizer, start-up states, the install banner, saving a shared link, quick actions and picking several tasks (with `tests/longpress.test.ts` for the hold gesture and `tests/relocate.test.ts` for move/duplicate), repeating tasks, plain-words add, assigning, the wide-screen sidebar and docked details, and long menus. |
+| `e2e/` (`./e2e.sh`) | The whole app in Chrome (reminders included: set one, see it due, Snooze and Done from the Reminders list, offline, and a real push message turned into a notification with Done/Snooze by the service worker): signed-out state, creating lists/tasks/subtasks, bulk check with undo, drag-to-reorder, and the core promise: **go offline, reload, keep working, reconnect and watch it sync**, plus an offline edit surviving a reload; and, in **two separate browsers**, sharing (the list appearing live on the other person's phone, their edit arriving without a reload, view-only locking their screen, removal) and a real edit conflict resolved with "Use mine"; also a plan four levels deep built through the details sheets, accepted by the server, reloaded, partly deleted with Undo, and a checklist imported into a list (`E2E_ONLY=nesting` runs just that). |
 
 Design work starts from `./shots.sh`, which seeds a realistic account (shared list,
 subtasks, overdue and finished items, a reminder) and writes PNGs of each screen
@@ -65,7 +134,7 @@ or subtask, retitle, tick, bulk-tick-then-undo, drag-reorder, set a due date or
 reminder, delete, rename a list; or sync; or go offline/online; or an owner
 shares, re-roles or unshares a list; or it **misbehaves** (edit as a read-only
 member, write to a list it has no access to, name another list's task while
-claiming its own, make a fourth level, send a stamp from the year 2027, set a
+claiming its own, hang a task under one already at the deepest level, send a stamp from the year 2027, set a
 field that does not exist, rename a list it does not own). The network can lose
 requests, and — worse — lose *responses* after the server already applied the
 change, so clients must retry safely.
@@ -83,7 +152,7 @@ nothing changes. Then these invariants are checked:
    push time who may do what, so an accepted forbidden write is a violation.
 4. **No legitimate work rejected.** A change a user is allowed to make must
    never be refused (that silently discards their work).
-5. **Structure.** At most three levels, parents exist in the same list, tasks
+5. **Structure.** Nested at most `merge.MaxTaskDepth` (4) levels deep, parents exist in the same list, tasks
    live in their own list.
 6. **No acknowledged create is lost** and none is duplicated.
 7. **No silent loss of an edit.** Every acknowledged write that did not survive

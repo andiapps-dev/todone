@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // The extension is plain JavaScript (no build step), so it is imported as is.
-import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft, tidy } from '../public/extension/lib.js';
+import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft, planSave, tidy } from '../public/extension/lib.js';
 
 describe('the extension: connecting', () => {
   it('turns whatever was typed into a server address', () => {
@@ -51,5 +51,35 @@ describe('the extension: what gets saved', () => {
     expect(buildPayload(draft, { listId: 'abc' })).toEqual({ url: 'https://example.com/', title: 'T', summary: 'S', listId: 'abc' });
     expect(buildPayload(draft, { newList: '  Watch later ' })).toEqual({ url: 'https://example.com/', title: 'T', summary: 'S', newList: 'Watch later' });
     expect('listId' in buildPayload(draft, { newList: 'X', listId: 'abc' })).toBe(false);
+  });
+});
+
+describe('the extension: save straight to the default list, or ask', () => {
+  const lists = [{ id: 'a', name: 'Reading' }, { id: 'b', name: 'Watch later' }];
+
+  it('saves straight to the default list when one is chosen and the person does not want to be asked', () => {
+    expect(planSave({ lists, defaultList: 'b', ask: false }, 'a')).toEqual({ mode: 'quick', listId: 'b', selected: 'b' });
+  });
+
+  it('asks when told to ask each time, with the default already picked', () => {
+    expect(planSave({ lists, defaultList: 'b', ask: true }, 'a')).toEqual({ mode: 'form', listId: '', selected: 'b' });
+  });
+
+  it('asks when no default is chosen, starting from the list used last time', () => {
+    expect(planSave({ lists, defaultList: '', ask: false }, 'a')).toEqual({ mode: 'form', listId: '', selected: 'a' });
+    expect(planSave({ lists, defaultList: '', ask: false }, 'gone')).toEqual({ mode: 'form', listId: '', selected: '' });
+    expect(planSave({ lists, defaultList: '', ask: false }, undefined)).toEqual({ mode: 'form', listId: '', selected: '' });
+  });
+
+  it('never saves to a list that is not among the places it can save to', () => {
+    // The server already leaves out a default the person has lost; this is the extension's own check.
+    expect(planSave({ lists, defaultList: 'zzz', ask: false }, 'a')).toEqual({ mode: 'form', listId: '', selected: 'a' });
+  });
+
+  it('copes with an older server that says nothing about a default', () => {
+    expect(planSave({ lists }, 'b')).toEqual({ mode: 'form', listId: '', selected: 'b' });
+    expect(planSave({}, 'b')).toEqual({ mode: 'form', listId: '', selected: '' });
+    expect(planSave(undefined, undefined)).toEqual({ mode: 'form', listId: '', selected: '' });
+    expect(planSave({ lists: 'nope' }, 'b').mode).toBe('form');
   });
 });

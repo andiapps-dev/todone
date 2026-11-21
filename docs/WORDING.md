@@ -13,6 +13,17 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **Needs review** / "to review" | | A sentence the voice pipeline was not sure about is filed as a "Review: …" task in the Needs review list. |
 | **Install ToDone** | Install app | The menu item, the sheet and the banner say the same. |
 | **Automatic** (Appearance: Automatic, Light, Dark) | Match my phone | The usual name; it follows the device, whichever device that is. |
+| **Subtask** for any task nested under another, at any depth; **task** for one directly in the list | step, sub-step, child | One word at every level. The trail at the top of a subtask's details says "Part of …" and names each task above it. |
+| **Show all subtasks / Hide all subtasks** (list menu) | Expand / Collapse | Matches the arrow's own label ("Show the 3 subtasks of …"). Only the relevant one is offered. |
+| **counting every level** | in all, total | "2 of 8 done, counting every level": says what the number covers. |
+| **Import a checklist…** (menu item) and **Import into “List”** (heading) | Import from Markdown, Paste outline | It takes Markdown or plain indented text, and only ever goes into an existing list. |
+| **Where shared things go** (the section heading), **Ask me which list each time**, **Save straight to a list** | Default list, Quick save, Auto-save | It is where a share goes, not a list's property. The phone and the extension use the same words. |
+| **Overdue**, **Today**, **Upcoming** (views), **Reschedule** (the menu that moves every overdue task to a day) | Late, Past due, Calendar | Overdue is a section of Today (counted with it on the home page); Upcoming is the next 7 days, day by day. |
+| **Repeat** (on a task: Every day / week / month / year; shown as ↻) | Recurring, Recurrence, Habit | A repeating task is never "finished": ticking it moves it to the next date and says "Done. Next: …". Distinct from a reminder's repeat. |
+| **Assigned to** / **Only my tasks** | Owner, Responsible, Delegate | Only on shared lists; people are the owner and editors. "Nobody" clears it. |
+| **Select several**, **Move under…**, **Duplicate** | Multi-select, Reparent, Clone | "Move under…" puts a task beneath another in the same list; "Move to another list…" is a different list. Duplicate copies it and everything under it, unticked. |
+| **Keep as typed** (the ✕ on the quick-add preview) | Undo parsing, Ignore | Leaves the sentence exactly as typed, with no date. |
+| **Reorder tasks** / **Done reordering** | Edit order, Sort mode | The drag handles are hidden until you ask for them. |
 | **Undo** | | Takes back the last action: a deletion, clearing done tasks, or what a spoken sentence added. |
 | **Delete** a task or list, **Remove** a reminder or link | | Delete is for things with a name; remove is for something attached to a thing. |
 
