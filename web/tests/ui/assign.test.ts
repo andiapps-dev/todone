@@ -66,13 +66,13 @@ describe('giving a task to someone', () => {
     const e = ui.app.engine!;
     expect(e.assignable(e.listIds()[0])).toEqual([]);
     await ui.add('New task', 'Solo');
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.openDetails(ui.$('li.task'));
     expect(ui.$('select[aria-label="Assigned to"]')).toBeNull();
   });
 
   it('is chosen in the task details and shown on the row', async () => {
     const e = await shared();
-    await ui.click(rowOf('Dishes').querySelector('.task-main'));
+    await ui.openDetails(rowOf('Dishes'));
     const sel = ui.$<HTMLSelectElement>('select[aria-label="Assigned to"]')!;
     expect([...sel.options].map((o) => o.textContent)).toEqual(['Nobody', 'Me', 'Kim', 'Olga']);
     sel.value = KIM;
@@ -92,7 +92,7 @@ describe('giving a task to someone', () => {
 
   it('says so when the person it was given to has left the list', async () => {
     const e = await shared({ assignee: GONE });
-    await ui.click(rowOf('Dishes').querySelector('.task-main'));
+    await ui.openDetails(rowOf('Dishes'));
     expect(e.task(t1)!.assignee).toBe(GONE);
     expect(e.task(t1)!.assignee).toBe(GONE);
   });

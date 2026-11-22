@@ -22,7 +22,7 @@ func nestingScenarios() {
 	check(waitJS(sam, `!document.querySelector('.zoom-go')`, 1*time.Second), "a plain list has no › and nothing extra")
 
 	// Build Party > Day of > At home > Pies, each step from the details of the one above.
-	click(sam, `document.querySelector('li.task .task-main')`)
+	openTask(sam, `document.querySelector('li.task .task-main')`)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open Party")
 	for _, step := range []struct{ title, next string }{{"Day of", "Day of"}, {"At home", "At home"}, {"Pies", "Pies"}} {
 		typeInto(sam, `input[aria-label="New subtask"]`, step.title)

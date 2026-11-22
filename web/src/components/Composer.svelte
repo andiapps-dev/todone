@@ -69,6 +69,15 @@
     }
   }
 
+  /** Escape leaves the add bar for the list above it (the first task, or the first list card), so the keyboard can get out. */
+  function leave(ev: KeyboardEvent): void {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    input?.blur();
+    document.querySelector<HTMLElement>('ul.tasks > li.task .task-main, a.list-card')?.focus();
+  }
+
   function submit(ev: SubmitEvent): void {
     ev.preventDefault();
     const t = text.trim();
@@ -84,7 +93,7 @@
 <form class="composer" onsubmit={submit}>
   {#if said}<QuickPreview {said} onkeep={() => (literal = true)} />{/if}
   <span class="composer-plus" aria-hidden="true">＋</span>
-  <input bind:this={input} bind:value={text} oninput={() => text === '' && (literal = false)} onpaste={paste} {placeholder} aria-label={label} maxlength="500" enterkeyhint="done" autocomplete="off" />
+  <input bind:this={input} bind:value={text} onkeydown={leave} oninput={() => text === '' && (literal = false)} onpaste={paste} {placeholder} aria-label={label} maxlength="500" enterkeyhint="done" autocomplete="off" />
   {#if voice !== undefined}
     <button type="button" class="icon-btn" aria-label="Add by voice" onclick={() => (listening = true)}>
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></svg>

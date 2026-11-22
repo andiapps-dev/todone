@@ -27,7 +27,7 @@ describe('adding a link to a task that has none', () => {
     ui = await boot();
     await ui.add('New list name', 'Tech projects');
     await ui.add('New task', 'www.reddit.com');
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.openDetails(ui.$('li.task'));
     const e = ui.app.engine!;
     return { e, id: e.tasks(e.listIds()[0], null)[0].id };
   }

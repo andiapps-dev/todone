@@ -1,10 +1,14 @@
 <script lang="ts">
   import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
+  import { tick } from 'svelte';
+  import { usingKeyboard } from '../lib/focusmode';
   import { loadHideDone, saveHideDone } from '../lib/hidedone';
+  import { rowKeyAction } from '../lib/rowkeys';
   import { MAX_TASK_DEPTH } from '../lib/schema';
   import type { SortMode, Task } from '../lib/engine';
   import Bell from './Bell.svelte';
+  import Icon from './Icon.svelte';
   import BulkAdd from './BulkAdd.svelte';
   import ImportOutline from './ImportOutline.svelte';
   import Composer from './Composer.svelte';
@@ -85,6 +89,101 @@
       document.scrollingElement?.scrollTo?.({ top: 0 });
     }
   });
+
+  // The rows on screen, in order, and the row (or add bar) that keys move between.
+  const rowEls = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('ul.tasks > li.task')];
+  const mainOf = (row: Element | null | undefined): HTMLElement | null => row?.querySelector<HTMLElement>('.task-main') ?? null;
+  const rowOfTask = (taskId: string): HTMLElement | undefined => rowEls().find((r) => r.dataset.id === taskId);
+  const addBar = (): HTMLInputElement | null => document.querySelector<HTMLInputElement>('form.composer input');
+  async function focusTask(taskId: string): Promise<void> {
+    await tick();
+    mainOf(rowOfTask(taskId))?.focus();
+  }
+
+  // Arriving at a level by keyboard (going in, going up, opening a list), the focus goes where you would look next: the
+  // row you came out of when going up, otherwise the first row, otherwise the add bar. After a tap nothing moves.
+  let focusedLevel: string | null | undefined;
+  $effect(() => {
+    const level = zoom?.id ?? null;
+    if (level === focusedLevel) return;
+    focusedLevel = level;
+    if (!usingKeyboard()) return;
+    const back = app.focusAfter;
+    app.focusAfter = null;
+    void tick().then(() => {
+      if (active()) return; // something inside the page (the add bar, a sheet) already has the focus
+      const target = (back ? mainOf(rowOfTask(back)) : null) ?? mainOf(rowEls()[0]) ?? addBar();
+      target?.focus({ preventScroll: true });
+    });
+  });
+  const active = (): boolean => !!document.activeElement && document.activeElement !== document.body && !!document.activeElement.closest('.composer, .sheet, [role="menu"]');
+
+  /** Keys on the row that has the focus (see lib/rowkeys.ts). */
+  function onRowKey(ev: KeyboardEvent): void {
+    const row = (ev.target as Element | null)?.closest<HTMLElement>('li.task');
+    const taskId = row?.dataset.id;
+    if (!row || !taskId || app.selecting) return;
+    const act = rowKeyAction(ev);
+    if (!act) return;
+    const e = app.engine!;
+    const t = e.task(taskId);
+    if (!t) return;
+    const rows = rowEls();
+    const at = rows.indexOf(row);
+    ev.preventDefault();
+    switch (act.kind) {
+      case 'move': {
+        const to = act.to === 'next' ? at + 1 : act.to === 'prev' ? at - 1 : act.to === 'first' ? 0 : rows.length - 1;
+        if (to >= rows.length && act.to === 'next') addBar()?.focus(); // down past the last task is the add bar
+        else mainOf(rows[Math.max(0, Math.min(rows.length - 1, to))])?.focus();
+        break;
+      }
+      case 'into':
+        app.zoomInto(t.listId, taskId);
+        break;
+      case 'up':
+        app.goUp();
+        break;
+      case 'tick':
+        if (!view?.canEdit) break;
+        app.toggleDone(taskId, !t.completed);
+        app.announce(`${t.title}: ${t.completed ? 'not done' : 'done'}`);
+        void focusTask(taskId);
+        break;
+      case 'star':
+        if (!view?.canEdit) break;
+        app.run(() => e.setImportant(taskId, !t.important));
+        app.announce(`${t.title}: ${t.important ? 'not important' : 'important'}`);
+        break;
+      case 'details':
+        app.openTask(t.listId, taskId);
+        break;
+      case 'menu':
+        if (view?.canEdit) app.openActions(taskId);
+        else app.openTask(t.listId, taskId);
+        break;
+      case 'delete': {
+        if (!view?.canEdit) break;
+        const next = rows[at + 1] ?? rows[at - 1]; // the focus goes to a neighbour, not to nowhere
+        const nextId = next?.dataset.id;
+        app.deleteTask(taskId);
+        if (nextId) void focusTask(nextId);
+        else void tick().then(() => addBar()?.focus());
+        break;
+      }
+      case 'reorder': {
+        if (!view?.canEdit || view.sort !== 'manual' || hideDone) break; // only where what is on screen is every task, in your own order
+        const to = at + act.by;
+        if (to < 0 || to >= rows.length) break;
+        app.run(() => {
+          if (!e.reorder(taskId, to)) app.say("Couldn't move that task; try again.");
+        });
+        app.announce(`${t.title}: moved ${act.by < 0 ? 'up' : 'down'}, now ${to + 1} of ${rows.length}`);
+        void focusTask(taskId);
+        break;
+      }
+    }
+  }
 
   const view = $derived.by(() => {
     app.version;
@@ -220,7 +319,7 @@
 {:else}
   <TopBar title={view.name} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
     {#snippet actions()}
-      <SearchButton listId={id} /><Bell /><SyncStatus />
+      {#if zoom}<a class="icon-btn" href="#/" aria-label="All lists" title="All lists"><Icon name="home" size={22} /></a>{/if}<SearchButton listId={id} /><Bell /><SyncStatus />
       <Menu label="List options">
         {#snippet children(close)}
           <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
@@ -305,7 +404,9 @@
   {/if}
 
   {#if shown.length > 0}
-    <ul class="tasks" use:dragSort={{ enabled: reordering && view.canEdit && view.sort === 'manual', onDrop: dropped }}>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <!-- The keys are pressed on the focusable controls inside the rows and bubble up to here, one handler for the whole list. -->
+    <ul class="tasks" onkeydown={onRowKey} use:dragSort={{ enabled: reordering && view.canEdit && view.sort === 'manual', onDrop: dropped }}>
       {#each shown as row (row.task.id)}
         <TaskRow task={row.task} canEdit={view.canEdit} draggable={reordering && view.canEdit && view.sort === 'manual'} />
       {/each}

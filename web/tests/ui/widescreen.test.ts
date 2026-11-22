@@ -123,7 +123,7 @@ describe('a task\'s details on a wide screen', () => {
   it('sit beside the list, which stays usable, and tell the layout to make room', async () => {
     await twoLists();
     screen(true);
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.openDetails(ui.$('li.task'));
     expect(ui.$('.sheet.docked')).not.toBeNull();
     expect(ui.$('.sheet-backdrop')).toBeNull();
     expect(document.body.classList.contains('docked')).toBe(true);
@@ -137,7 +137,7 @@ describe('a task\'s details on a wide screen', () => {
   it('are the usual sheet over a dimmed page on a narrow one', async () => {
     await twoLists();
     screen(false);
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.openDetails(ui.$('li.task'));
     expect(ui.$('.sheet.docked')).toBeNull();
     expect(ui.$('.sheet-backdrop')).not.toBeNull();
     expect(document.body.style.overflow).toBe('hidden');

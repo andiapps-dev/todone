@@ -102,8 +102,10 @@ hidden by a deleted ancestor). It never changes data.
 blurred together once several branches were open, and gave nothing to focus on). A task with things under it shows a
 count of how much is done across every level and a ›; tapping it *goes into it*. The page becomes that task: a trail
 back up ("All tasks › Party › Day of"), its title with a **Details** button, a progress bar ("3 of 6 done, counting
-every level"), and only its direct subtasks as rows, with the add bar adding under it. A task without subtasks opens
-its details as before. While a task still has open subtasks its checkbox is a **progress ring** (`ProgressRing`: the count
+every level"), and only its direct subtasks as rows, with the add bar adding under it. **Every task is a page**, including one with nothing under it: tapping it
+opens an empty page with the add bar ready (so the first subtask is one tap away), and its details are behind the
+**Details** button, ⋯ → Open details, or the `e` key. Inside any task a **home** button joins the top bar and goes
+straight to the lists, since ‹ steps up one level at a time. While a task still has open subtasks its checkbox is a **progress ring** (`ProgressRing`: the count
 of everything under it, with an arc): it is finished by finishing what is under it, so there is nothing to tick by
 accident, and tapping the ring goes into the task like the rest of the row. Finishing it early is ⋯ → *Mark done*; a task
 that is done is an ordinary checked box again, so a tap reopens it. The level is in the address (`#/l/<list>/z/<task>`, with `/t/<task>` on top when details are
@@ -392,3 +394,26 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
    simulated `Client` (`internal/sim/client.go`) is the reference for what it
    must do (base stamps, cursor rules, rebuilding after a rejection).
 6. Reminders, in-app view, sharing UI, statistics, polish.
+
+## Keyboard
+
+The mouse and the keyboard share one idea of "the current task": the row that has the focus (`li.task:has(:focus-visible)`
+is tinted, and the control inside it has the usual focus ring), so nothing is stored or synced for it. `lib/rowkeys.ts`
+maps keys to actions as a pure function (no Ctrl/Cmd/Alt, nothing in a text box, a capital letter is not a shortcut) and
+`ListView` runs them on the row the key was pressed in:
+
+- **Move** with ↑ ↓ or j k, Home and End; ↓ past the last task goes to the add bar; the Lists screen's cards work the same.
+- **Go in** with → (Enter on a task is its button's own action), **up** with ← or Backspace (at the top of a list they do
+  nothing, so they cannot take someone out of the list by accident), and **Esc** goes up a level, but only when nothing
+  else is open (a sheet, a menu, picking several, or the add bar each take the Esc first; in the add bar it leaves for the
+  first task).
+- **Act**: `x` tick, `s` star, `e` details, `m` the task's menu (a view-only member gets the details), Delete (with an Undo),
+  and Shift+↑/↓ move the task, which is the keyboard way to reorder. Reordering is refused where a position would mean the
+  wrong place: a sorted list, or with done tasks hidden. What these do that does not otherwise show (a tick, a move) is
+  spoken through a polite live region (`app.announce`).
+- **Focus is only moved after a key press** (`lib/focusmode.ts`), never after a tap or click: arriving at a level puts it on
+  the row you came out of, else the first task, else the add bar; a sheet gives it back to what opened it when it closes.
+  Something that already has the focus (the add bar, a sheet) is never robbed of it.
+
+Not built yet: a quick switcher (Ctrl/Cmd+K), multi-select from the keyboard, inline rename.
+

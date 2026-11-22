@@ -13,10 +13,12 @@ async function openFirst(tasks: string[] = ['Eggs'], list = 'Groceries') {
   ui = await boot();
   await ui.add('New list name', list);
   for (const t of [...tasks].reverse()) await ui.add('New task', t); // new tasks go to the top: add last-first to read in order
-  await ui.click(ui.$('li.task .task-main'));
+  await ui.openDetails(ui.$('li.task'));
   expect(ui.$('.sheet')).not.toBeNull();
   return ui;
 }
+/** The address of the list itself (the details of a task open over its own page; closing them by address lands on the list). */
+const listTop = (): string => /^#\/l\/[0-9a-f-]{36}/.exec(location.hash)![0];
 const sheet = () => ui.$('.sheet')!;
 const subs = () => ui.$$('.sheet li.sub .sub-title').map((s) => s.textContent!.trim());
 const setField = async (sel: string, value: string, event = 'change') => {
@@ -34,7 +36,7 @@ describe('opening a task', () => {
     await openFirst(['Eggs', 'Milk']);
     expect(location.hash).toContain('/t/');
     expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Eggs');
-    await ui.go(location.hash.replace(/\/t\/.*/, ''));
+    await ui.go(listTop());
     expect(ui.$('.sheet')).toBeNull();
     expect(ui.titles()).toEqual(['Eggs', 'Milk']);
   });
@@ -42,7 +44,7 @@ describe('opening a task', () => {
   it('renames the task', async () => {
     await openFirst();
     await setField('.sheet .sheet-title', '  Free-range eggs ');
-    await ui.go(location.hash.replace(/\/t\/.*/, ''));
+    await ui.go(listTop());
     expect(ui.titles()).toEqual(['Free-range eggs']);
   });
 
@@ -66,7 +68,7 @@ describe('opening a task', () => {
     expect(ui.$('.sheet .star-btn')!.getAttribute('aria-pressed')).toBe('false');
     await ui.click(ui.$('.sheet .star-btn'));
     expect(ui.$('.sheet .star-btn')!.getAttribute('aria-pressed')).toBe('true');
-    await ui.go(location.hash.replace(/\/t\/.*/, ''));
+    await ui.go(listTop());
     expect(ui.$('li.task .star-btn.on')).not.toBeNull();
     await ui.click(ui.$('li.task .star-btn.on')); // and off again from the row, without opening the task
     expect(ui.$('li.task .star-btn.on')).toBeNull();
@@ -76,8 +78,8 @@ describe('opening a task', () => {
   it('keeps notes, and they are still there when the task is opened again', async () => {
     await openFirst();
     await setField('.sheet textarea.notes', 'Free range, dozen');
-    await ui.go(location.hash.replace(/\/t\/.*/, ''));
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.go(listTop());
+    await ui.openDetails(ui.$('li.task'));
     expect(ui.$<HTMLTextAreaElement>('.sheet textarea.notes')!.value).toBe('Free range, dozen');
   });
 
@@ -179,7 +181,7 @@ describe('due date', () => {
     await whenBody();
     await setField('input[aria-label="Due date"]', '2031-05-04');
     expect(ui.$('.when-summary')!.textContent).toMatch(/May 4|2031/);
-    await ui.go(location.hash.replace(/\/t\/.*/, ''));
+    await ui.go(listTop());
     expect(ui.$('li.task')!.textContent).toMatch(/May|2031/);
   });
 });
@@ -240,13 +242,14 @@ describe('moving and deleting', () => {
     await ui.click(ui.$('a.back-btn'));
     await ui.add('New list name', 'Groceries');
     await ui.add('New task', 'Salsa');
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.openDetails(ui.$('li.task'));
     await ui.click(ui.$('.move-btn'));
     expect(ui.$$('.move-target').map((b) => b.textContent!.trim())).toEqual(['Finished']);
     await ui.click(ui.$('.move-target'));
     expect(ui.$('.toast')!.textContent).toContain('Moved to Finished');
     expect(ui.titles()).toEqual([]);
-    await ui.click(ui.$('.toast .link'));
+    await ui.click(ui.$('.toast .link')); // Undo puts the task back, and you are inside its page again
+    await ui.go(listTop());
     expect(ui.titles()).toEqual(['Salsa']);
   });
 
@@ -255,7 +258,8 @@ describe('moving and deleting', () => {
     await ui.click(ui.$('.trash-btn'));
     expect(ui.$('.sheet')).toBeNull();
     expect(ui.titles()).toEqual(['Milk']);
-    await ui.click(ui.$('.toast .link'));
+    await ui.click(ui.$('.toast .link')); // Undo puts it back, and you are inside its page again
+    await ui.go(listTop());
     expect(ui.titles().sort()).toEqual(['Eggs', 'Milk']);
   });
 });

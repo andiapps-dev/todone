@@ -5,6 +5,22 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.4.0] — 2026-11-22 — every task is a page, a home button, and keyboard navigation
+
+- **Every task is a page.** Tapping a task that has nothing under it used to open its details while tapping one with
+  subtasks went into it. Now every task goes into its own page: its subtasks (if it has any), an add bar ready for the
+  first one, and its details behind the **Details** button (or ⋯ → *Open details*, or `e`). Adding the first subtask is
+  one tap, and the same tap does the same thing on every row.
+- **A home button** joins the top bar once you are inside a task, and goes straight to the lists (‹ still steps up one
+  level at a time).
+- **Keyboard.** Move between tasks with ↑ ↓ (or `j` `k`), Home and End; → goes into a task and ← or Backspace goes up;
+  `x` ticks, `s` stars, `e` opens the details, `m` opens its menu, Delete deletes (with Undo), and Shift+↑/↓ moves the
+  task, which also gives the drag handles a keyboard equivalent. Esc backs out one step: a sheet, a menu or picking
+  several close first, otherwise it goes up a level. After a key press the focus goes where you would look next (the
+  row you came out of, the first task, or the add bar), and a sheet gives it back to what opened it. Screen readers are
+  told what a key did that does not show elsewhere. The Lists screen's cards work with the arrow keys too, and `?`
+  lists every key.
+
 ## [1.3.0] — 2026-11-22 — zoom into nested tasks, progress rings, finished tasks stay in place, new tasks on top, and a cleaner layout
 
 - **Nested tasks: go into a task, one level at a time.** Tasks no longer open in place with a tint and a rail per

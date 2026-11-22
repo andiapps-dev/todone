@@ -124,14 +124,41 @@ describe('seeing the tree in a list', () => {
     expect(ui.$('.back-btn')!.getAttribute('href')).toBe('#/');
   });
 
-  it('a task with nothing under it opens its details instead, and the level stays behind it', async () => {
+  it('a task with nothing under it is a page too: empty, with the add bar ready, and its details one tap away', async () => {
+    const t = await plan();
+    await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
+    await goInto('At place'); // level 3, nothing under it
+    expect(location.hash).toBe(`#/l/${t.list}/z/${t.atPlace}`);
+    expect(heading()).toBe('At place');
+    expect(top()).toEqual([]);
+    expect(ui.$('.empty-state')!.textContent).toContain('Nothing under this yet');
+    expect(ui.$<HTMLInputElement>('input[aria-label="New task under “At place”"]')).not.toBeNull(); // add the first subtask right away
+    expect(ui.$('.sheet')).toBeNull(); // the details are not in the way
+    await ui.click(ui.$('.zoom-details'));
+    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('At place');
+    expect(location.hash).toBe(`#/l/${t.list}/z/${t.atPlace}/t/${t.atPlace}`);
+  });
+
+  it('adding the first subtask from its page turns a plain task into a parent, with a ring and a ›', async () => {
+    const t = await plan();
+    await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
+    expect(ring('At place')).toBeNull(); // nothing under it yet
+    await goInto('At place');
+    await ui.add('New task under “At place”', 'Tables');
+    expect(top()).toEqual(['Tables']);
+    await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
+    expect(ring('At place')).toBe('0/1');
+    expect(arrow('At place')).not.toBeNull();
+  });
+
+  it('a task at the deepest level is a page as well: its details are one tap away and nothing can be added', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.atHome}`);
     await goInto('Pies');
-    expect(location.hash).toBe(`#/l/${t.list}/z/${t.atHome}/t/${t.pies}`);
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Pies');
-    expect(heading()).toBe('At home'); // the level behind it did not move
-    expect(top()).toEqual(['Pies', 'Napkins']);
+    expect(heading()).toBe('Pies');
+    expect(ui.$('input[aria-label^="New task"]')).toBeNull();
+    expect(ui.$('.empty-state')!.textContent).toContain('this is the deepest');
+    expect(ui.$('.zoom-details')).not.toBeNull();
   });
 
   it('the Details button opens the task you are in, without leaving its level', async () => {

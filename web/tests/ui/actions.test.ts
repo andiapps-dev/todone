@@ -130,7 +130,7 @@ describe('quick actions on a row', () => {
 
   it('are reached from the task details too', async () => {
     await list(['Dishes']);
-    await ui.click(rowOf('Dishes').querySelector('.task-main'));
+    await ui.openDetails(rowOf('Dishes'));
     await ui.clickText('.sheet-foot .link-btn', 'More');
     expect(ui.$('.actions-title')!.textContent).toBe('Dishes');
   });

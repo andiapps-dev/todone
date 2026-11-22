@@ -613,3 +613,13 @@ li.task.selected > .task-line { background: color-mix(in srgb, var(--accent) 14%
 .stat-table { width: 100%; justify-self: stretch; border-collapse: collapse; font-size: 0.9rem; margin-top: 6px; }
 .stat-table th, .stat-table td { text-align: right; padding: 6px 4px; border-bottom: 1px solid rgba(127, 127, 127, 0.2); }
 .stat-table th:first-child, .stat-table td:first-child { text-align: left; }
+
+/* Keyboard: the row you are on is plain to see (and so is the control inside it that has the focus). */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@supports selector(:has(*)) {
+  li.task:has(:focus-visible) { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+}
+.task-main:focus-visible { outline-offset: -3px; border-radius: 10px; }
+.shortcuts + h3 { margin: 18px 0 0; font-size: 0.95rem; }
+a.list-card:focus-visible, a.view-card:focus-visible { outline-offset: 2px; }
+

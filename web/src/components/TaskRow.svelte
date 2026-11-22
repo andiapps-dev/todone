@@ -60,11 +60,10 @@
     app.toggleDone(task.id, done);
   }
 
-  /** Tapping the row: pick it when selecting, go into it when it has things under it, otherwise open its details. */
+  /** Tapping the row: pick it when selecting, otherwise go into it. Every task is a page: its subtasks (if it has any), an add bar, and its details behind the Details button. */
   function activate(): void {
     if (selecting) app.toggleSelect(task.id);
-    else if (kidCount > 0) app.zoomInto(task.listId, task.id);
-    else app.openTask(task.listId, task.id);
+    else app.zoomInto(task.listId, task.id);
   }
 </script>
 
