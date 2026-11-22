@@ -313,6 +313,38 @@ class App {
     location.hash = listHash(listId, { zoom: taskId });
   }
 
+  /** The task whose row should get the focus when the page next shows its level (set when going up with the keyboard). */
+  focusAfter: string | null = $state(null);
+
+  /** A short message for screen readers, spoken without moving anything (an arrow key moved a task, a task was ticked). */
+  live = $state('');
+  announce(message: string): void {
+    // The same words twice in a row would not be spoken again, so the repeat is told apart by an invisible suffix.
+    this.live = this.live === message ? `${message}\u200b` : message;
+  }
+
+  /** Up one level from the task being looked at (to its parent, or to the top of the list). False when already at the top. */
+  goUp(): boolean {
+    const r = this.route;
+    if (r.name !== 'list' || !r.zoom || !this.engine) return false;
+    const here = this.engine.task(r.zoom);
+    this.focusAfter = r.zoom;
+    location.hash = listHash(r.id, { zoom: here?.parentId ?? null });
+    return true;
+  }
+
+  /** Delete a task (and what is under it), with an Undo in the message. */
+  deleteTask(taskId: string): void {
+    const e = this.engine;
+    const t = e?.task(taskId);
+    if (!e || !t) return;
+    const below = e.descendants(taskId).length;
+    this.run(() => {
+      e.deleteTask(taskId);
+      this.say(below > 0 ? `Deleted “${t.title}” and ${below} subtask${below === 1 ? '' : 's'}` : `Deleted “${t.title}”`, () => this.run(() => e.restoreTask(taskId)));
+    });
+  }
+
   /** Open a task's details. It is a real history entry, so the Back button closes it. The zoom level stays. */
   openTask(listId: string, taskId: string): void {
     this.sheetDepth++;

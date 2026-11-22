@@ -19,7 +19,7 @@ async function oneTask() {
 describe('a repeating task', () => {
   it('is set from the details, and gets a date to count from', async () => {
     const { e, id } = await oneTask();
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.openDetails(ui.$('li.task'));
     await ui.click(ui.$('.when-head'));
     const sel = ui.$<HTMLSelectElement>('select[aria-label="Repeat"]')!;
     sel.value = 'weekly';

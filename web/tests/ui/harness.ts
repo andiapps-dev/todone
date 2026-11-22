@@ -122,6 +122,11 @@ export async function boot(opts: { user?: { id: string; username: string; displa
       input.form!.requestSubmit();
       await settle();
     },
+    /** Open a task's details: tapping a task goes into it, and its details are behind the Details button. */
+    async openDetails(row: Element | null | undefined) {
+      await ui.click(row?.querySelector('.task-main') ?? null);
+      await ui.click(root.querySelector('.zoom-details'));
+    },
     /** Titles of the open tasks on screen, in order. */
     titles: () => [...root.querySelectorAll('li.task .title')].map((t) => t.textContent!.trim()),
     async go(hash: string) {

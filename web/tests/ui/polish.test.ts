@@ -67,7 +67,7 @@ describe('a long list name', () => {
 describe('setting a due date', () => {
   it('has Today, Tomorrow, This weekend and Next week right on the details, without opening anything', async () => {
     await listWith(['Pay vet bill']);
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.openDetails(ui.$('li.task'));
     expect(ui.$('.when-body')).toBeNull(); // the Due date & reminders section is still closed
     const chips = ui.$$('.due-quick .chip-btn').map((b) => b.textContent);
     expect(chips).toEqual(['Today', 'Tomorrow', 'This weekend', 'Next week']);
@@ -80,7 +80,7 @@ describe('setting a due date', () => {
 
   it('offers No date once there is one, and clears it', async () => {
     await listWith(['Pay vet bill']);
-    await ui.click(ui.$('li.task .task-main'));
+    await ui.openDetails(ui.$('li.task'));
     expect(ui.find('.due-quick .chip-btn', 'No date')).toBeNull();
     await ui.clickText('.due-quick .chip-btn', 'Today');
     await ui.clickText('.due-quick .chip-btn', 'No date');

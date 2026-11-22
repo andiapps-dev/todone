@@ -3,6 +3,7 @@
   import AccountMenu from './AccountMenu.svelte';
   import Bell from './Bell.svelte';
   import Composer from './Composer.svelte';
+  import { isTextEntry } from '../lib/rowkeys';
   import InstallBanner from './InstallBanner.svelte';
   import SearchButton from './SearchButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
@@ -64,6 +65,22 @@
       }
     });
     return ok;
+  }
+
+  // The keyboard moves between the cards (Today, Upcoming, Important, then each list) with the arrow keys or j and k;
+  // Enter opens the one that has the focus.
+  function onCardKey(ev: KeyboardEvent): void {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || isTextEntry(ev.target)) return;
+    if (!(ev.target instanceof Element)) return; // a key can come from the window itself, which has nothing to move from
+    const here = ev.target.closest('a.view-card, a.review-card, a.list-card');
+    if (!here) return;
+    const cards = [...document.querySelectorAll<HTMLElement>('a.view-card, a.review-card, a.list-card')];
+    const i = cards.indexOf(here as HTMLElement);
+    const to = { ArrowDown: i + 1, ArrowRight: i + 1, j: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, k: i - 1, Home: 0, End: cards.length - 1 }[ev.key];
+    if (to === undefined) return;
+    ev.preventDefault();
+    if (to >= cards.length) document.querySelector<HTMLInputElement>('form.composer input')?.focus(); // down past the last card is the add bar
+    else cards[Math.max(0, to)]?.focus();
   }
 </script>
 
@@ -144,3 +161,5 @@
 {/if}
 
 <Composer label="New list name" placeholder="New list" voice="Inbox" onsubmit={create} />
+
+<svelte:window onkeydown={onCardKey} />

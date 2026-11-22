@@ -15,7 +15,10 @@
   import Toast from './components/Toast.svelte';
   import Sheet from './components/Sheet.svelte';
   import Sidebar from './components/Sidebar.svelte';
-  import { Shortcuts, SHORTCUTS } from './lib/shortcuts';
+  import { onMount } from 'svelte';
+  import { trackInput } from './lib/focusmode';
+  import { ROW_SHORTCUTS } from './lib/rowkeys';
+  import { isTyping, Shortcuts, SHORTCUTS } from './lib/shortcuts';
 
   // Desktop keyboard shortcuts (see lib/shortcuts.ts). They never fire while typing, or with a menu or dialog open.
   const keys = new Shortcuts();
@@ -23,8 +26,22 @@
   // loading screens are centred on the whole window).
   const withSidebar = $derived(app.phase === 'ready' && !!app.user);
   let help = $state(false);
+  // Whether the keyboard is in use decides if moving focus for the person helps (see lib/focusmode.ts).
+  onMount(() => trackInput());
+
+  /** Escape backs out one step: a sheet, a menu or selecting close themselves; with none of those open it goes up a level. */
+  function escapeUp(ev: KeyboardEvent): boolean {
+    if (ev.key !== 'Escape' || ev.defaultPrevented) return false;
+    if (document.querySelector('.sheet, [role="dialog"], [role="menu"]') || app.selecting || app.actionsFor) return false;
+    return app.goUp();
+  }
+
   function onKey(ev: KeyboardEvent): void {
     if (app.phase !== 'ready') return;
+    if (!isTyping(ev.target) && !ev.ctrlKey && !ev.metaKey && !ev.altKey && escapeUp(ev)) {
+      ev.preventDefault();
+      return;
+    }
     const action = keys.press(ev, Date.now());
     if (!action) return;
     ev.preventDefault();
@@ -114,8 +131,14 @@
         <dl class="shortcuts">
           {#each SHORTCUTS as s (s.keys)}<dt><kbd>{s.keys}</kbd></dt><dd>{s.what}</dd>{/each}
         </dl>
+        <h3>On the task you are on</h3>
+        <dl class="shortcuts">
+          {#each ROW_SHORTCUTS as s (s.keys)}<dt><kbd>{s.keys}</kbd></dt><dd>{s.what}</dd>{/each}
+        </dl>
       </div>
     </Sheet>
   {/if}
   <Toast />
+  <!-- Spoken by screen readers, never shown: what a key did that does not show anywhere else. -->
+  <div class="sr-only" role="status" aria-live="polite">{app.live}</div>
 </div>

@@ -15,7 +15,7 @@ export const SHORTCUTS: { keys: string; what: string }[] = [
   { keys: 'g then i', what: 'Go to Important' },
   { keys: 'g then h', what: 'Go to all lists' },
   { keys: '?', what: 'Show these shortcuts' },
-  { keys: 'Esc', what: 'Close what is open' },
+  { keys: 'Esc', what: 'Close what is open, or go up a level' },
 ];
 
 const GO: Record<string, string> = { t: '#/today', u: '#/upcoming', i: '#/important', h: '#/' };

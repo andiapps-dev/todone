@@ -21,7 +21,7 @@ func setReminder(ctx context.Context, idx, minutes int) {
 // setReminderOn does the same for the task whose row is found by the given script (a task can be asked for by its
 // title, which does not depend on where new tasks are put).
 func setReminderOn(ctx context.Context, taskMain string, minutes int) {
-	click(ctx, taskMain)
+	openTask(ctx, taskMain)
 	expandWhen(ctx)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="Reminder time"]`, chromedp.ByQuery)), "reminder box")
 	eval(ctx, fmt.Sprintf(`(() => {
@@ -102,7 +102,7 @@ func reminderScenarios() {
 	fmt.Println("advanced reminders")
 	eval(sam, fmt.Sprintf(`location.hash = %q`, listHash), nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`li.task`, chromedp.ByQuery)), "back to the list for presets")
-	click(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Pay bill'))`)
+	openTask(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Pay bill'))`)
 	check(waitJS(sam, `document.querySelector('.when-head')?.getAttribute('aria-expanded') === 'false' && !document.querySelector('.rem-section')`, 3*time.Second), "the due date and reminders section starts collapsed")
 	check(waitJS(sam, `document.querySelector('.when-summary')?.innerText.includes('1 reminder')`, 3*time.Second), "and its summary says what is set")
 	expandWhen(sam)
@@ -149,7 +149,7 @@ func reminderScenarios() {
 	must(chromedp.Run(sam, chromedp.WaitVisible(`li.task`, chromedp.ByQuery)), "list again")
 	typeInto(sam, `input[aria-label="New task"]`, "Water plants")
 	check(waitJS(sam, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Water plants')`, 3*time.Second), "a new task")
-	click(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Water plants'))`)
+	openTask(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Water plants'))`)
 	expandWhen(sam)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="Reminder time"]`, chromedp.ByQuery)), "reminder box for Water plants")
 	eval(sam, `(() => { const el = document.querySelector('input[aria-label="Reminder time"]'); const d = new Date(Date.now() - 3 * 60000), p = n => String(n).padStart(2, '0'); el.value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); el.dispatchEvent(new Event('change', {bubbles: true})); })()`, nil)

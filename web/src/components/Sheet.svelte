@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
+  import { usingKeyboard } from '../lib/focusmode';
 
   // `dock`: on a wide screen the sheet sits beside the page, on the right, instead of covering it (the list stays
   // visible and usable). On a phone, or when not docked, it is the usual bottom sheet over a dimmed page.
@@ -26,6 +27,15 @@
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prev;
+    };
+  });
+
+  // A person on the keyboard gets the focus back where they were when the sheet closes (the row, or the button that
+  // opened it), instead of it falling to the top of the page.
+  onMount(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    return () => {
+      if (usingKeyboard() && opener && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
     };
   });
 

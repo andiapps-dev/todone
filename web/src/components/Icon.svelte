@@ -13,6 +13,7 @@
     indent: 'M5 6h14M5 18h14M11 12h8M5 9l3 3-3 3',
     info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.8h.01',
     undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+    home: 'M4 11l8-7 8 7M6 9.5V19a1 1 0 0 0 1 1h3.5v-5h3v5H17a1 1 0 0 0 1-1V9.5',
   } as const;
 
   type IconName = keyof typeof PATHS;

@@ -107,6 +107,13 @@ func backToLists(ctx context.Context) {
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "back on the lists screen")
 }
 
+// openTask opens a task's details the way a link does, so the list stays behind them. Tapping a task goes into its own
+// page (the nesting scenario covers that); the other scenarios are about what is in the details, and about the list
+// that is still there when they close. `taskMain` is a script that finds the task's .task-main button.
+func openTask(ctx context.Context, taskMain string) {
+	eval(ctx, `(() => { const b = `+taskMain+`; const id = b.closest('li.task').dataset.id; const list = location.hash.match(/#\/l\/([0-9a-f-]{36})/)[1]; location.hash = '#/l/' + list + '/t/' + id; })()`, nil)
+}
+
 func eval(ctx context.Context, js string, res any) {
 	must(chromedp.Run(ctx, chromedp.Evaluate(js, res)), "evaluate "+js[:min(len(js), 50)])
 }
@@ -143,10 +150,12 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" {
+	if only := os.Getenv("E2E_ONLY"); only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
+		case "keyboard":
+			keyboardScenarios()
 		case "voice":
 			voiceScenarios()
 		case "sharedefault":
@@ -201,7 +210,8 @@ func main() {
 	check(waitJS(ctx, `document.querySelectorAll('li.task').length === 3`, 4*time.Second), "three tasks were added without leaving the screen")
 
 	// subtasks under Shoprite
-	must(chromedp.Run(ctx, chromedp.Click(`li.task .task-main`, chromedp.ByQuery), chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open the task")
+	openTask(ctx, `document.querySelector('li.task .task-main')`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open the task")
 	check(waitJS(ctx, `location.hash.includes('/t/')`, 2*time.Second), "tapping a task opens its details (and the address changes, so Back closes it)")
 	for _, s := range []string{"Banana", "Milk", "Eggs"} {
 		typeInto(ctx, `input[aria-label="New subtask"]`, s)
@@ -360,7 +370,7 @@ func main() {
 	fmt.Println("subtask details")
 	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Groceries'))`)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open Groceries again")
-	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Eggs'))`)
+	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Eggs'))`)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open a task's details")
 	typeInto(ctx, `input[aria-label="New subtask"]`, "Free range")
 	check(waitJS(ctx, `[...document.querySelectorAll('li.sub .sub-title')].some(t => t.textContent === 'Free range')`, 3*time.Second), "a subtask is added")
@@ -430,7 +440,7 @@ func main() {
 	check(waitJS(ctx, `['Rice', 'Beans'].every(n => [...document.querySelectorAll('ul.tasks li.task.done .title')].some(t => t.textContent === n))`, 3*time.Second), "and Undo brings them back, still done, where they were")
 
 	// Quick due date.
-	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
+	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
 	expandWhen(ctx)
 	click(ctx, `[...document.querySelectorAll('[aria-label="Due date shortcuts"] .chip-btn')].find(b => b.innerText === 'Tomorrow')`)
 	check(waitJS(ctx, `document.querySelector('.when-summary')?.innerText.includes('Due Tomorrow') && document.querySelector('input[aria-label="Due date"]').value !== ''`, 3*time.Second), "a due-date shortcut sets the date")
@@ -438,7 +448,7 @@ func main() {
 	check(waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second), "sheet closed")
 
 	// Move a task to another list.
-	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
+	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
 	click(ctx, `[...document.querySelectorAll('.sheet .move-btn')].find(b => b.innerText.startsWith('Move to another list'))`)
 	check(waitJS(ctx, `!![...document.querySelectorAll('.move-target')].find(b => b.innerText.includes('Finished'))`, 3*time.Second), "the other lists are offered as destinations")
 	check(waitJS(ctx, `![...document.querySelectorAll('.move-target')].some(b => b.innerText.includes('Groceries'))`, 1*time.Second), "but not the list it is already in")
@@ -449,7 +459,7 @@ func main() {
 
 	// -------------------------------------------- notes, star, Today, Important
 	fmt.Println("notes, important, today")
-	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
+	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
 	check(waitJS(ctx, `!!document.querySelector('.sheet .notes-section textarea.notes')`, 3*time.Second), "the task has a notes field")
 	check(waitJS(ctx, `(() => { const n = document.querySelector('.sheet .notes-section'), t = document.querySelector('.sheet .sheet-title-row'), s = document.querySelector('.sheet .inline-add');
 	   return !!(t.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) && (!s || !!(s.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) })()`, 2*time.Second), "and it sits at the bottom, below the title and subtasks")
@@ -495,7 +505,7 @@ func main() {
 	var after string
 	eval(ctx, `location.hash`, &after)
 	check(after == listHash, "relaunching returns to the list you were in (%s)", after)
-	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Costco'))`)
+	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Costco'))`)
 	check(waitJS(ctx, `location.hash.includes('/t/') && !!document.querySelector('.sheet')`, 3*time.Second), "open a task")
 	must(chromedp.Run(ctx, chromedp.Navigate(base+"/"), chromedp.WaitVisible(`.sheet`, chromedp.ByQuery)), "relaunch with a task open")
 	check(waitJS(ctx, `location.hash.includes('/t/') && document.querySelector('.sheet .sheet-title')?.value === 'Costco'`, 3*time.Second), "relaunching returns to the open task")
@@ -525,13 +535,13 @@ func main() {
 	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Groceries'))`)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open Groceries")
 	typeInto(ctx, `input[aria-label="New task"]`, "Temp to delete")
-	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Temp to delete'))`)
+	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Temp to delete'))`)
 	check(waitJS(ctx, `!!document.querySelector('.sheet button.trash-btn[aria-label="Delete task"] svg') && ![...document.querySelectorAll('.sheet button')].some(b => b.textContent.trim() === 'Delete task')`, 3*time.Second), "Delete task is an icon button, not a text button")
 	click(ctx, `document.querySelector('.sheet .trash-btn')`)
 	check(waitJS(ctx, `!document.querySelector('.sheet') && ![...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete') && document.body.innerText.includes('Task deleted')`, 4*time.Second), "pressing it deletes the task and closes the sheet")
 	click(ctx, `document.querySelector('.toast button')`)
 	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete')`, 4*time.Second), "and Undo brings it back")
-	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Temp to delete'))`)
+	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Temp to delete'))`)
 	click(ctx, `document.querySelector('.sheet .trash-btn')`)
 	check(waitJS(ctx, `![...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete')`, 4*time.Second), "deleted again, for good")
 
@@ -591,6 +601,7 @@ func main() {
 	linkScenarios()
 	shareDefaultScenarios()
 	nestingScenarios()
+	keyboardScenarios()
 	voiceScenarios()
 	installScenarios()
 
