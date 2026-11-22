@@ -398,9 +398,14 @@ func (s *Server) shareWith(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "you already own this list")
 		return
 	}
-	if err := s.store.SetMember(r.Context(), me.ID, r.PathValue("id"), target.ID, req.Role); err != nil {
+	listID := r.PathValue("id")
+	was, _ := s.store.MemberRole(r.Context(), listID, target.ID) // "" when this is a new person on the list
+	if err := s.store.SetMember(r.Context(), me.ID, listID, target.ID, req.Role); err != nil {
 		storeErr(w, err)
 		return
+	}
+	if was == "" {
+		go s.notifyShared(me, target, listID, req.Role) // after the answer: a slow push service must not slow sharing
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

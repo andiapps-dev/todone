@@ -57,15 +57,20 @@ func nestingScenarios() {
 	check(waitJS(sam, `[...document.querySelectorAll('li.task')].map(li => li.dataset.depth).join('') === '1234'`, 3*time.Second), "opened a level at a time, all four levels show, each one level in")
 	check(waitJS(sam, `(() => { const r = document.querySelector('li.task[data-depth="4"] .title').getBoundingClientRect(); return r.width > 120 && r.right <= window.innerWidth; })()`, 2*time.Second), "even the fourth level leaves room to read the title on a phone")
 
-	// Checking the deepest task updates every count above it.
+	// Checking the only open task at the bottom finishes every task above it, and says so.
 	click(sam, `document.querySelector('li.task[data-depth="4"] .check')`)
-	check(waitJS(sam, `document.querySelector('li.task[data-depth="1"] > .task-line .chips')?.innerText.includes('☑ 1/3')`, 3*time.Second), "checking the deepest task moves the count on the task at the top")
+	check(waitJS(sam, `/also done/.test(document.querySelector('.toast')?.innerText ?? '')`, 3*time.Second), "checking the last open task finishes the tasks above it, and says so")
+	check(waitJS(sam, `document.querySelectorAll('li.task').length === 0`, 3*time.Second), "the finished plan leaves the open tasks")
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "everything synced: the server accepted all four levels")
 
-	// It is all still there after a reload, with the branches still open on this device.
+	// It is still finished after a reload, under Done.
 	eval(sam, `location.reload()`, nil)
-	check(waitJS(sam, `document.querySelectorAll('li.task').length === 4`, 8*time.Second), "after a reload all four levels are still there, still open")
-	check(waitJS(sam, `document.querySelector('li.task[data-depth="4"]')?.classList.contains('done')`, 3*time.Second), "and the checked one is still checked")
+	check(waitJS(sam, `[...document.querySelectorAll('.group-head')].some(b => /Done/.test(b.innerText) && b.innerText.includes('1'))`, 8*time.Second), "after a reload the finished plan is still there, under Done")
+
+	// Unticking the top task opens everything under it again.
+	click(sam, `[...document.querySelectorAll('.group-head')].find(b => /Done/.test(b.innerText))`)
+	click(sam, `document.querySelector('ul.completed li.task[data-depth="1"] > .task-line .check')`)
+	check(waitJS(sam, `document.querySelectorAll('li.task').length === 4 && document.querySelector('li.task[data-depth="1"] > .task-line .chips')?.innerText.includes('☑ 0/3')`, 4*time.Second), "unticking the top task opens every task under it again")
 
 	// Deleting the middle of the tree takes what is under it out of sight, and Undo brings it back.
 	click(sam, `document.querySelector('ul.subtree > li.task > .task-line .task-main')`)
@@ -74,7 +79,7 @@ func nestingScenarios() {
 	check(waitJS(sam, `/Deleted “Day of” and 2 subtasks/.test(document.querySelector('.toast')?.innerText ?? '')`, 3*time.Second), "deleting says how many go with it")
 	check(waitJS(sam, `document.querySelector('li.task > .task-line .chips') === null`, 3*time.Second), "Party has nothing under it now")
 	click(sam, `document.querySelector('.toast .link')`)
-	check(waitJS(sam, `document.querySelector('li.task > .task-line .chips')?.innerText.includes('☑ 1/3')`, 3*time.Second), "Undo brings the whole branch back, with its counts")
+	check(waitJS(sam, `document.querySelector('li.task > .task-line .chips')?.innerText.includes('☑ 0/3')`, 3*time.Second), "Undo brings the whole branch back, with its counts")
 
 	// Import a checklist into this list.
 	fmt.Println("importing a checklist into a list")

@@ -3,6 +3,7 @@
   // an Undo, and finishing one ends the selection.
   import { app } from '../app.svelte';
   import { duePresets } from '../lib/when';
+  import { describeCompletion } from '../lib/completion';
   import Menu from './Menu.svelte';
 
   const e = () => app.engine!;
@@ -34,13 +35,17 @@
   function done(): void {
     act(() => {
       const undos: (() => void)[] = [];
+      const parents = new Set<string>(); // tasks that were finished because their last subtask was
       let count = 0;
       for (const t of tasks) {
         if (t!.completed) continue;
-        undos.push(e().complete(t!.id, true, app.today()).undo);
+        const r = e().complete(t!.id, true, app.today());
+        r.also.forEach((p) => parents.add(p));
+        undos.push(r.undo);
         count++;
       }
-      return count === 0 ? null : { message: `Marked ${plural(count, 'task', 'tasks')} done`, undo: () => undos.reverse().forEach((u) => u()) };
+      const extra = parents.size > 0 ? `. ${describeCompletion({ next: null, also: [...parents], reopened: [] }, app.today())}` : '';
+      return count === 0 ? null : { message: `Marked ${plural(count, 'task', 'tasks')} done${extra}`, undo: () => undos.reverse().forEach((u) => u()) };
     });
   }
   function schedule(date: string | null): void {

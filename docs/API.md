@@ -37,7 +37,8 @@ they have signed in once.
 | `POST /api/sync/pull` | `{cursors:{listId:version}}` → `{lists, entities, removed}` |
 | `GET /api/events` | Server-sent events: `hello`, `sync` (`{"type":"list"|"access","list":id,"version":n}`), `: ping` every 20 s |
 | `GET /api/lists/{id}/members` | `{members:[{userId,username,displayName,role}]}` (404 if you cannot see the list) |
-| `PUT /api/lists/{id}/members/{username}` | `{"role":"editor"|"viewer"}` → 204. Owner only. 404 if that user has never signed in. |
+| `PUT /api/lists/{id}/members/{username}` | `{"role":"editor"|"viewer"}` → 204. Owner only. 404 if that user has never signed in. A person newly added to the list gets a push notification ("Sam shared a list with you", the list name and whether they can edit); a role change to someone already on it is not announced, and nothing is sent if they have notifications off, are in quiet hours, or have no device registered. Sharing never waits on, or fails because of, the push. |
+| *(push, sync)* | A `POST /api/sync/push` that gives a task to someone other than the caller (sets `assignee` to them, or creates the task with them on it) sends that person a push notification, one per person per request ("Kim gave you a task" / "Kim gave you 5 tasks"), under the same rules as the sharing notice. Only a change that wins the merge counts; self-assignment, clearing, and repeating the same person announce nothing. The sync never waits on, or fails because of, the push. |
 | `DELETE /api/lists/{id}/members/{userId}` | 204. Owner removes anyone; a member may remove themselves. |
 | `GET /api/conflicts` | `{conflicts:[{id,listId,entityType,entityId,field,yourValue,keptValue,…}]}` |
 | `POST /api/conflicts/{id}/dismiss` | 204 |
@@ -45,7 +46,7 @@ they have signed in once.
 | `POST /api/push/subscribe` | `{endpoint, keys:{p256dh,auth}, label}` → 204. The endpoint must be a real push service over HTTPS (Google, Mozilla, Apple, Windows); anything else is 400, because the server POSTs to it. Registering a device someone else used moves it to you. |
 | `POST /api/push/unsubscribe` | `{endpoint}` → 204 (your own devices only) |
 | `POST /api/push/test` | Sends a test notification to your devices → `{devices, sent, failed}`; dead devices are dropped |
-| `GET /api/settings`, `PUT /api/settings` | Your notification preferences `{pushEnabled, quietStart, quietEnd, tz, snoozeMinutes}` (quiet times `"HH:MM"` or empty for none; snooze 1-1440). Invalid values are 400. |
+| `GET /api/settings`, `PUT /api/settings` | Your notification preferences `{pushEnabled, quietStart, quietEnd, tz, snoozeMinutes, digestEnabled, digestTime}` (quiet times and `digestTime` are `"HH:MM"`, quiet times may be empty for none; snooze 1-1440; the morning summary defaults to on at `07:00`). A `PUT` that leaves a field out keeps its saved value, so an older copy of the app cannot switch the summary off by accident. Invalid values are 400. |
 | `PUT /api/settings/zone` | `{tz}` an IANA zone name → `{changed}`. The app sends its device's zone; a change re-times the caller's following reminders and moves quiet hours. Unknown zone is 400. |
 | `POST /api/reminders/{id}/snooze` | `{minutes?}` (1-1440, default 10; body optional) → 204. Used by the notification's Snooze button |
 | `POST /api/reminders/{id}/done` | → 204. Completes the reminder's task; 403 for a view-only member. Used by the Done button |
@@ -90,10 +91,11 @@ following reminders), `acked_for`,
 `last_due`, `deleted`) owned by the person who set it: other members of the list
 never receive it. A task can have any number (ids are random; older reminders
 keep their derived id). The server moves a repeating reminder on after it fires
-(writing `remind_at` and `last_due`). A person's list settings are a similar
-personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `color`,
-`icon`, `done_mode`, `hide_done_subtasks`), with the derived id UUIDv5 of
-`pref|userId|listId`. A scheduler on the server announces each reminder time
+(writing `remind_at` and `last_due`). A person's own list settings (pinned, archived) are a similar
+personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`; it still accepts the old `color`, `icon`,
+`done_mode`, `hide_done_subtasks`, which are ignored), with the derived id UUIDv5 of
+`pref|userId|listId`. A list's look is set on the list entity itself (`color`, `icon`, `done_mode`,
+`hide_done_subtasks`) and, like any change to a list, only its owner may write it. A scheduler on the server announces each reminder time
 once, by Web Push, when it falls due; a reminder set offline and synced after its
 time fires at once; ones more than seven days overdue are not announced (the
 in-app list still shows them). Snooze and Done from a notification are ordinary

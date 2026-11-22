@@ -196,6 +196,19 @@ The server checks membership on every push that sets it; clearing it is always a
 list stays named on the task ("Someone"), and the picker says they are no longer on the list. Moving a task to another
 list keeps the assignee only if that person can work on the destination.
 
+**Parents and subtasks stay in step.** `Engine.complete` is the one place a person ticks or unticks a task. It first
+changes the task itself (a repeating task moves to its next date and starts its subtasks again instead). Then, going
+down, every live task under it takes the same state (`subsTicked` / `subsUnticked` count the ones that changed).
+Then, going up, ticking walks the parents: an open parent whose children are now all ticked is ticked too (a repeating
+one moves on and the walk stops there), an already-ticked parent is passed over, and the walk stops at a parent that
+still has something open; unticking walks all the way up and reopens every ticked parent, even past an open one (older
+data can have a ticked grandparent over an open parent). `addTask` reopens ticked parents above a new open subtask in
+the same way. It returns the titles it changed (`also`, `reopened`) and one combined `undo`; `lib/completion.ts` words the toast, which stays silent for a plain tick. These are
+ordinary edits, so nothing about sync changes: if two devices disagree (a child added while the last one is ticked) the
+per-field merge decides and the next tick or add corrects it. Done lists, completed groups and counts stay derived
+from tasks; a list is never marked complete itself. Check all / Uncheck all are deliberately left as bulk edits that do
+not cascade.
+
 **Moving, copying and re-parenting are one routine.** A task's list and parent are fixed at creation, so moving it
 to another list, putting it under another task (`moveUnder`, which also brings a subtask back to the top level), and
 duplicating it (`duplicate`) all go through `Engine.relocate`: write a copy of the branch at the new place, then (for a
@@ -215,7 +228,8 @@ compares all task fields before and after so a new field cannot be forgotten.
 ## Wide screens
 
 From 960px a sidebar (views and lists, width 200-480px, remembered on the device) sits on the left and the page is
-centred in the rest. A task's details dock as a right column (`Sheet dock`) instead of covering the list; other sheets
+centred in the rest. The page only makes room for it (`.shell.with-sidebar`) when the sidebar exists, that is for a
+signed-in person, so the sign-in and loading screens stay centred on the whole window. A task's details dock as a right column (`Sheet dock`) instead of covering the list; other sheets
 stay modal. Below 960px nothing changes. Dropdown menus are capped to the room under their button and scroll.
 
 ## Everyday shortcuts
@@ -241,10 +255,17 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
 
 ## Organising, finding and following
 
-- **List settings are personal.** Pinned, archived, colour, icon and how finished
-  tasks show are one record per person per list (`listpref`, derived id), synced
-  like a reminder and never sent to the other members. Even a view-only member has
-  their own.
+- **A list's look is the owner's; pinning and archiving are personal.** Color, icon, how finished tasks show and
+  whether finished subtasks show (everything on the List appearance screen) are fields of the list itself
+  (`color`, `icon`, `done_mode`, `hide_done_subtasks`). The server already lets only the owner change a list, so only
+  the owner can restyle it, and everyone on the list sees the same. Members see the appearance screen read-only,
+  with "Set by Olga". Pinned and archived stay one record per person per list (`listpref`, derived id), synced like
+  a reminder and never sent to the other members, so even a view-only member has their own.
+  Migration: before this, the look lived in the owner's own `listpref`. `Engine.adoptOwnLook` copies it onto the
+  list once, after a sync, for each field the list does not have yet, so a look chosen since is never overwritten and
+  nothing is copied twice; until then the owner keeps seeing their own settings. A member's older personal color or
+  icon is simply no longer used (the `listpref` fields stay valid but are ignored for everyone but an owner who has
+  not been migrated yet).
 - **Search and filters** run over the local database (works offline): words must
   all match a task's title, notes, parent or list name; filters for done/open,
   due date (overdue, today, 7 days, has/no date) and shared/private lists.
@@ -281,6 +302,34 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
 - **Preferences** (`/api/settings`): notifications on/off (reminders still show in
   the app and repeats still advance, nothing is replayed later), quiet hours
   (held until they end, overnight windows work) and snooze length.
+- **Morning summary** (`internal/reminders/digest.go`, in the same pass as reminders). For each person with a device
+  it works out their local day and time of day from the zone their device last reported, and sends one notification
+  (no id, so no Done/Snooze, tag `daily-summary`, opens Today) once that time has come, if they have it on. The local
+  day last handled is kept in `digest_state`, so it goes out at most once a day even across restarts, and a day with
+  nothing due is recorded as handled rather than re-checked all morning. Rules: only tasks the person can see (owner
+  or member, live list, no deleted task above), not completed, due today or earlier, and not assigned to someone else
+  (`DigestTasks`); quiet hours hold it until they end; it is dropped once `digestWindow` (3 hours) after its time, so a
+  server that was down at 07:00 does not announce "today" at lunchtime; a busy push service is retried on the next pass.
+  Limit: like quiet hours it depends on the app having reported the zone, and a task that becomes due later in the day
+  is not announced (it is a morning summary, not a reminder).
+- **Telling people about shared lists.** Two small things, neither a reminder. (1) When the owner adds someone new, the
+  server (`notifyShared`, after answering the request, via `reminders.Deliver`, the same delivery code as reminders)
+  sends that person one push if they have notifications on, are not in quiet hours (skipped, not held: it would be stale)
+  and have a device. A role change is not announced. (2) In the app, `Engine.ingest` notices when a task we already had
+  becomes done by a field whose author (`by`, stamped by the server) is someone else, and calls `onOthersDone` once per
+  arrival; the app (`announceOthersDone`) turns that into one plain toast, unless the device turned it off (a
+  localStorage switch on the Notifications screen) or the toast area is showing something with an Undo. It stays silent
+  for the person's own edits coming back, a list's first fetch, and tasks that arrive already done.
+  There is deliberately
+  no push for completions: a busy shared grocery list would mean a notification per tick.
+- **Telling someone a task is theirs.** `Store.Push` notes every task whose winning `assignee` is now a different
+  person than before and not the person pushing (so a change that loses the merge, a repeat, a clear, and a
+  self-assignment announce nothing), and after commit hands the list to a handler once per push. The API's
+  `notifyAssigned` sends each person one notification (one task: names it and opens it; several: the first three titles),
+  with the same rules as the share notice (notifications on, not quiet hours, a device). Batching is per push request,
+  which is how the app sends a bulk assignment; there is no delay timer. In the app, `Engine.ingest` raises
+  `onAssignedToMe` for the same event (also for a new task arriving with the person on it, but not for a list's first
+  fetch), shown with the same toast rules and the same per-device switch.
 - Screens: Due now (Done / Got it / snooze / remove), Upcoming (by day) and
   Overdue (tasks past their due date).
 

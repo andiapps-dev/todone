@@ -649,7 +649,7 @@ func TestSettingsAreValidatedAndDefaulted(t *testing.T) {
 			t.Errorf("%s: err = %v, want a bad-request error", name, err)
 		}
 	}
-	want := store.Settings{PushEnabled: false, QuietStart: "21:30", QuietEnd: "06:45", TZ: "America/New_York", SnoozeMinutes: 30}
+	want := store.Settings{PushEnabled: false, QuietStart: "21:30", QuietEnd: "06:45", TZ: "America/New_York", SnoozeMinutes: 30, DigestEnabled: false, DigestTime: "07:00"}
 	if err := st.SaveSettings(ctx, w.sam.ID, want); err != nil {
 		t.Fatal(err)
 	}

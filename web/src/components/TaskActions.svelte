@@ -3,6 +3,7 @@
   // it, tick it, copy it, put it under another task, move it to another list, or delete it, without opening it first.
   import { app } from '../app.svelte';
   import { duePresets } from '../lib/when';
+  import { describeCompletion } from '../lib/completion';
   import Sheet from './Sheet.svelte';
 
   let { taskId, onclose }: { taskId: string; onclose: () => void } = $props();
@@ -55,8 +56,8 @@
     const id = taskId;
     const want = !task!.completed;
     act(() => {
-      const { next, undo } = e().complete(id, want, app.today());
-      return { message: next ? 'Done. Next date set' : want ? 'Marked done' : 'Marked not done', undo };
+      const r = e().complete(id, want, app.today());
+      return { message: describeCompletion(r, app.today()) ?? (want ? 'Marked done' : 'Marked not done'), undo: r.undo };
     });
   }
   function copy(): void {

@@ -40,6 +40,8 @@ type Store struct {
 	db     *sql.DB
 	now    func() time.Time
 	notify func(Event)
+	// onAssigned is told about tasks just given to someone else (see SetAssignHandler).
+	onAssigned func([]Assignment)
 	// srv stamps edits the server makes on a person's behalf (the notification
 	// buttons). Its node id never collides with a device's.
 	srv *hlc.Clock
@@ -253,6 +255,16 @@ DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE sub=$1)`, sub)
 func (s *Store) UserByUsername(ctx context.Context, username string) (User, error) {
 	var u User
 	err := s.db.QueryRowContext(ctx, `SELECT id, username, display_name FROM users WHERE username=$1`, strings.ToLower(username)).Scan(&u.ID, &u.Username, &u.DisplayName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return u, ErrNotFound
+	}
+	return u, err
+}
+
+// UserByID finds a person by their id.
+func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
+	var u User
+	err := s.db.QueryRowContext(ctx, `SELECT id, username, display_name FROM users WHERE id=$1`, id).Scan(&u.ID, &u.Username, &u.DisplayName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return u, ErrNotFound
 	}

@@ -132,6 +132,11 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
   [TYPE_LIST]: {
     name: { required: true, validate: str(1, 200) },
     deleted: { validate: boolean },
+    // How the list looks, set by its owner and the same for everyone on it.
+    color: { validate: oneOf(LIST_COLORS) },
+    icon: { validate: str(0, 8) },
+    done_mode: { validate: oneOf(DONE_MODES) },
+    hide_done_subtasks: { validate: boolean },
   },
   [TYPE_TASK]: {
     list_id: { immutable: true, required: true, validate: uuid },

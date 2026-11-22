@@ -7,6 +7,7 @@ import { Api, NetworkError } from '../src/lib/api';
 import { Db } from '../src/lib/db';
 import { Engine, SCHEMA_EPOCH, startLive } from '../src/lib/engine';
 import { MAX_TASK_DEPTH } from '../src/lib/schema';
+import { listPrefId } from '../src/lib/uuid5';
 
 let n = 0;
 const live: Engine[] = [];
@@ -787,13 +788,13 @@ live_('against the real server', () => {
     expect(sam.e.reminders()).toHaveLength(1);
   });
 
-  it('list settings are personal: they follow me across devices, never to the person I share with', async () => {
+  it('pinned and archived are personal; the look is the owner\'s and everyone sees it', async () => {
     const sam = await device('sam');
     const samPhone = await device('sam');
     const kim = await device('kim');
     const list = sam.e.createList('Shared');
     await sam.e.sync();
-    await sam.api.share(list, 'kim', 'viewer'); // even a view-only member keeps their own settings
+    await sam.api.share(list, 'kim', 'viewer'); // even a view-only member keeps their own pin and archive
     await kim.e.sync();
 
     sam.e.setPrefs(list, { pinned: true, color: 'red', icon: '🛒', doneMode: 'hide', hideDoneSubtasks: true });
@@ -802,10 +803,69 @@ live_('against the real server', () => {
     await kim.e.sync();
     await samPhone.e.sync();
 
-    expect(samPhone.e.prefs(list)).toMatchObject({ pinned: true, color: 'red', icon: '🛒', doneMode: 'hide', hideDoneSubtasks: true, archived: false });
-    expect(kim.e.prefs(list)).toMatchObject({ archived: true, pinned: false, color: '', doneMode: 'group' });
+    const look = { color: 'red', icon: '🛒', doneMode: 'hide', hideDoneSubtasks: true };
+    expect(samPhone.e.prefs(list)).toMatchObject({ pinned: true, archived: false, ...look }); // the owner's other device
+    expect(kim.e.prefs(list)).toMatchObject({ archived: true, pinned: false, ...look }); // Kim: her own pin/archive, Sam's look
     expect(sam.e.status.pending).toBe(0);
-    expect(kim.e.status.pending).toBe(0); // the server accepted a viewer's settings
+    expect(kim.e.status.pending).toBe(0); // the server accepted a viewer's own settings
+  });
+
+  it('only the owner can change the look, and a change reaches everyone', async () => {
+    const sam = await device('sam');
+    const kim = await device('kim');
+    const lee = await device('lee');
+    const list = sam.e.createList('Shared');
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'editor');
+    await sam.api.share(list, 'lee', 'viewer');
+    await kim.e.sync();
+    await lee.e.sync();
+    for (const who of [kim, lee]) {
+      for (const change of [{ color: 'blue' }, { icon: '🏠' }, { doneMode: 'hide' }, { hideDoneSubtasks: true }] as const) {
+        expect(() => who.e.setPrefs(list, change), `${JSON.stringify(change)}`).toThrow(/Only the list's owner/);
+      }
+    }
+    expect(kim.e.prefs(list).color).toBe('');
+    sam.e.setPrefs(list, { color: 'teal', icon: '🎁' });
+    await sam.e.sync();
+    await kim.e.sync();
+    await lee.e.sync();
+    expect(kim.e.prefs(list)).toMatchObject({ color: 'teal', icon: '🎁' });
+    expect(lee.e.prefs(list)).toMatchObject({ color: 'teal', icon: '🎁' });
+    sam.e.setPrefs(list, { color: '' }); // clearing it is a choice too, and also shared
+    await sam.e.sync();
+    await kim.e.sync();
+    expect(kim.e.prefs(list)).toMatchObject({ color: '', icon: '🎁' });
+  });
+
+  it('the look an owner set before it was shared is copied onto the list, once', async () => {
+    const sam = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Old');
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'editor');
+    await kim.e.sync();
+
+    // The old way: the look lived in Sam's own settings, and Kim's own settings had a color too.
+    const raw = (e: typeof sam.e, userId: string, fields: [string, unknown][]) => {
+      const x = e as unknown as { commit: (c: unknown[], l: string) => void; mk: (t: string, id: string, kv: [string, unknown][]) => unknown };
+      x.commit([x.mk('listpref', listPrefId(userId, list), [['list_id', list], ...fields])], list);
+    };
+    raw(sam.e, USERS.sam.id, [['color', 'red'], ['icon', '🛒'], ['done_mode', 'bottom']]);
+    raw(kim.e, USERS.kim.id, [['color', 'green']]);
+    expect(sam.e.prefs(list)).toMatchObject({ color: 'red', icon: '🛒', doneMode: 'bottom' }); // the owner still sees theirs at once
+    await sam.e.sync();
+    await sam.e.sync(); // the copy is made after a sync and sent by the next
+    await kim.e.sync();
+    expect(kim.e.prefs(list)).toMatchObject({ color: 'red', icon: '🛒', doneMode: 'bottom' }); // Kim sees Sam's, not her own old green
+
+    // A look chosen since is never overwritten by the old settings, and nothing is copied again.
+    sam.e.setPrefs(list, { color: 'blue' });
+    await sam.e.sync();
+    await sam.e.sync();
+    await kim.e.sync();
+    expect(kim.e.prefs(list).color).toBe('blue');
+    expect(sam.e.status.pending).toBe(0);
   });
 
   it('shows who last changed and who completed a task, and a recent-activity list', async () => {

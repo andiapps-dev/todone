@@ -2,6 +2,9 @@
   import { onMount } from 'svelte';
   import { app } from '../app.svelte';
   import type { NotificationSettings } from '../lib/api';
+  import { setShowOthersDone, showOthersDone } from '../lib/othersdone';
+
+  let othersDone = $state(showOthersDone());
 
   let s = $state<NotificationSettings | null>(null);
   let quiet = $state(false);
@@ -64,13 +67,27 @@
       </div>
     {/if}
 
+    <label class="switch-row">
+      <input type="checkbox" checked={s.digestEnabled} onchange={(ev) => { s!.digestEnabled = ev.currentTarget.checked; void save(); }} />
+      <span>Morning summary <span class="dim small">(what is due today, once a day)</span></span>
+    </label>
+    {#if s.digestEnabled}
+      <div class="quiet-times">
+        <label>Send it at <input type="time" value={s.digestTime || '07:00'} aria-label="Morning summary time" onchange={(ev) => { s!.digestTime = ev.currentTarget.value || '07:00'; void save(); }} /></label>
+      </div>
+    {/if}
+
     <label class="stack-left">
       <span class="dim small">Snooze length (notification button)</span>
       <select aria-label="Snooze length" value={s.snoozeMinutes} onchange={(ev) => { s!.snoozeMinutes = Number(ev.currentTarget.value); void save(); }}>
         {#each SNOOZES as m (m)}<option value={m}>{m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`}</option>{/each}
       </select>
     </label>
-    <p class="dim small">Time zone: <b>{s.tz || 'not reported yet'}</b>. Quiet hours and reminders set to “follow my time zone” use it, and it updates when you open ToDone somewhere new.</p>
+    <label class="switch-row">
+      <input type="checkbox" checked={othersDone} onchange={(ev) => { othersDone = ev.currentTarget.checked; setShowOthersDone(othersDone); }} />
+      <span>Tell me when others finish tasks, or give me one, on a shared list <span class="dim small">(a short message while the app is open, on this device)</span></span>
+    </label>
+    <p class="dim small">Time zone: <b>{s.tz || 'not reported yet'}</b>. Quiet hours, the morning summary, and reminders set to “follow my time zone” use it, and it updates when you open ToDone somewhere new.</p>
     {#if saved}<p class="dim small" role="status">{saved}</p>{/if}
   {:else if !error}
     <p class="dim">Loading…</p>

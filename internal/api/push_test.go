@@ -8,19 +8,24 @@ import (
 	"testing"
 	"time"
 
+	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
 )
 
 type spySender struct {
-	mu    sync.Mutex
-	sent  []store.Subscription
-	state int
+	mu       sync.Mutex
+	sent     []store.Subscription
+	payloads []reminders.Payload
+	state    int
 }
 
-func (s *spySender) Send(_ context.Context, sub store.Subscription, _ []byte) (int, error) {
+func (s *spySender) Send(_ context.Context, sub store.Subscription, payload []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sent = append(s.sent, sub)
+	var p reminders.Payload
+	_ = json.Unmarshal(payload, &p)
+	s.payloads = append(s.payloads, p)
 	if s.state != 0 {
 		return s.state, nil
 	}
@@ -255,7 +260,7 @@ func TestNotificationSettingsAreKeptPerPersonAndValidated(t *testing.T) {
 		t.Fatalf("defaults = %+v", def)
 	}
 
-	mine := store.Settings{PushEnabled: false, QuietStart: "22:00", QuietEnd: "07:00", TZ: "America/New_York", SnoozeMinutes: 30}
+	mine := store.Settings{PushEnabled: false, QuietStart: "22:00", QuietEnd: "07:00", TZ: "America/New_York", SnoozeMinutes: 30, DigestEnabled: true, DigestTime: "06:30"}
 	if r := sam.do("PUT", "/api/settings", mine); r.code != 200 {
 		t.Fatalf("put: %d %s", r.code, r.body)
 	}
@@ -267,6 +272,25 @@ func TestNotificationSettingsAreKeptPerPersonAndValidated(t *testing.T) {
 	}
 	if kims != store.DefaultSettings {
 		t.Fatalf("Sam's settings leaked to Kim: %+v", kims)
+	}
+
+	// The daily summary: defaults on at 07:00, can be moved, refuses a bad time, and an older copy of the app that
+	// does not know the field leaves it alone instead of switching it off.
+	if !def.DigestEnabled || def.DigestTime != "07:00" {
+		t.Fatalf("the daily summary default is %+v", def)
+	}
+	bad := map[string]any{"pushEnabled": true, "snoozeMinutes": 10, "digestEnabled": true, "digestTime": "7am"}
+	if r := sam.do("PUT", "/api/settings", bad); r.code != 400 {
+		t.Fatalf("a bad summary time was accepted: %d %s", r.code, r.body)
+	}
+	old := map[string]any{"pushEnabled": true, "quietStart": "", "quietEnd": "", "tz": "America/New_York", "snoozeMinutes": 15}
+	if r := sam.do("PUT", "/api/settings", old); r.code != 200 {
+		t.Fatalf("old client put: %d %s", r.code, r.body)
+	}
+	var kept store.Settings
+	sam.do("GET", "/api/settings", nil).json(t, &kept)
+	if !kept.DigestEnabled || kept.DigestTime != "06:30" || kept.SnoozeMinutes != 15 {
+		t.Fatalf("an old client changed the summary: %+v", kept)
 	}
 
 	for name, bad := range map[string]any{

@@ -14,7 +14,7 @@ it is shown in the web app's account menu, the phone app's home and Admin screen
 ## What it does
 
 **Lists and tasks**
-- Lists with tasks and subtasks **four levels deep** (open a branch to see it, with how much is done across every level); pin, archive, colour and icon; finished-task views; Today and Important views.
+- Lists with tasks and subtasks **four levels deep** (open a branch to see it, with how much is done across every level); pin and archive (your own); colour, icon and finished-task views (set by the list's owner, the same for everyone on it); Today and Important views.
 - Share a link from your phone or Chrome: choose a default list and it is saved there and you are returned to the app you were in, or have it ask which list each time.
 - **Today** shows what is overdue (with one-tap *Reschedule*) above what is due today; **Upcoming** shows the next 7 days day by day; due dates are one tap from the task (Today, Tomorrow, This weekend, Next week).
 - **Repeating tasks**: a task can repeat every N days, weeks (on chosen weekdays), months or years. Ticking it moves it to its next date (shown with ↻), unticks its subtasks and offers Undo. The next date is the first one after both the old due date and today, so a missed week does not leave it overdue forever; month ends and leap years are clamped, and the TypeScript app and the Go server are checked against the same 5,500 generated cases.
@@ -35,6 +35,8 @@ it is shown in the web app's account menu, the phone app's home and Admin screen
 
 **Reminders**
 - Web push notifications with working *Done* and *Snooze* buttons.
+- **Shared lists tell you things**: when someone gives you a task you get a notification ("Kim gave you a task"; several at once are one message); when someone shares a list with you, you get a notification (if notifications are on and it isn't quiet hours); while the app is open, a short message says when someone else finishes a task on a shared list, in one line even if they finish many (switch it off on the Notifications screen).
+- **Morning summary**: at 7am (changeable, or off) in your own time zone, one notification listing what is due today, plus how many are overdue; tapping it opens Today. Nothing due, no notification. It skips tasks given to someone else, respects quiet hours, and is not sent late if the server was down.
 - Repeats (weekdays, days of the month), quiet hours, acknowledge, and time zones (follow me, or stay on one).
 
 **Adding by voice** (web app, phone app, watch)

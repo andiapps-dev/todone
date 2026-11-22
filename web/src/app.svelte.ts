@@ -8,7 +8,9 @@ import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
 import { parseShare, type SharePayload } from './lib/share';
 import { flushSays, SayQueue, takeVoiceResume } from './lib/say';
 import { saveSharePref } from './lib/sharepref';
-import { describeDay } from './lib/when';
+import { describeCompletion } from './lib/completion';
+import { describeAssignedToMe, describeOthersDone, showOthersDone } from './lib/othersdone';
+import type { OthersDone } from './lib/engine';
 import type { Spoken } from './lib/spoken';
 
 export type Phase = 'loading' | 'signedOut' | 'needsNetwork' | 'ready' | 'error';
@@ -31,6 +33,7 @@ export type Route =
   | { name: 'connect' }
   | { name: 'reminders'; tab: 'due' | 'upcoming' | 'overdue' }
   | { name: 'notifications' }
+  | { name: 'stats' }
   | { name: 'search'; list?: string };
 
 const SEARCH_ROUTE = /^#\/search(?:\/([0-9a-f-]{36}))?$/;
@@ -46,6 +49,7 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/reminders/upcoming') return { name: 'reminders', tab: 'upcoming' };
   if (hash === '#/reminders/overdue') return { name: 'reminders', tab: 'overdue' };
   if (hash === '#/notifications') return { name: 'notifications' };
+  if (hash === '#/stats') return { name: 'stats' };
   const sm = SEARCH_ROUTE.exec(hash);
   if (sm) return { name: 'search', list: sm[1] };
   const m = LIST_ROUTE.exec(hash);
@@ -154,6 +158,8 @@ class App {
           void this.loadConflicts();
         }
       });
+      engine.onOthersDone = (events) => this.announceOthersDone(events);
+      engine.onAssignedToMe = (events) => this.announceAssigned(events);
       this.engine = engine;
       this.phase = 'ready';
       const resumeList = takeVoiceResume(); // Safari: the page was reloaded to revive the microphone
@@ -335,11 +341,29 @@ class App {
     return ok;
   }
 
+  /**
+   * Someone else finished tasks on a list we share. Say so briefly, unless this device turned that off, and never
+   * over a message that offers Undo (that is the person's own last action, and Undo is only there for a few seconds).
+   */
+  announceOthersDone(events: OthersDone[]): void {
+    const e = this.engine;
+    if (!e || events.length === 0 || !showOthersDone() || this.toast?.undo) return;
+    this.say(describeOthersDone(events, (u) => e.personName(u), (l) => e.listName(l)));
+  }
+
+  /** Someone gave this person tasks on a shared list. Same rules as announceOthersDone. */
+  announceAssigned(events: OthersDone[]): void {
+    const e = this.engine;
+    if (!e || events.length === 0 || !showOthersDone() || this.toast?.undo) return;
+    this.say(describeAssignedToMe(events, (u) => e.personName(u), (l) => e.listName(l)));
+  }
+
   /** Tick or untick a task; a repeating one moves to its next date instead, and says so (with Undo). */
   toggleDone(id: string, done: boolean): void {
     this.run(() => {
-      const { next, undo } = this.engine!.complete(id, done, this.today());
-      if (next !== null) this.say(`Done. Next: ${describeDay(next, this.today())}`, () => this.run(undo));
+      const r = this.engine!.complete(id, done, this.today());
+      const message = describeCompletion(r, this.today());
+      if (message) this.say(message, () => this.run(r.undo));
     });
   }
 

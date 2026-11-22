@@ -34,6 +34,9 @@ export interface NotificationSettings {
   quietEnd: string;
   tz: string;
   snoozeMinutes: number;
+  /** The morning summary of what is due today, sent at digestTime ("HH:MM") in the person's zone. */
+  digestEnabled: boolean;
+  digestTime: string;
 }
 
 export interface Person {
