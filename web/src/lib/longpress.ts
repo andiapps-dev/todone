@@ -23,7 +23,7 @@ export function longpress(node: HTMLElement, initial: LongPressOptions) {
   };
   function down(e: PointerEvent): void {
     if (!opts.enabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    if ((e.target as HTMLElement).closest('input, a, [data-handle], .expander, .star-btn')) return; // their own taps
+    if ((e.target as HTMLElement).closest('input, a, [data-handle], .zoom-go, .star-btn')) return; // their own taps
     fired = false;
     start = { x: e.clientX, y: e.clientY };
     timer = setTimeout(() => {

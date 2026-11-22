@@ -143,8 +143,6 @@ export interface ListPrefs {
   color: string; // '' = none, else one of LIST_COLORS
   icon: string; // '' = none, else a short emoji
   /** How finished tasks show: 'group' (collapsible, the default), 'bottom' (inline, last) or 'hide'. */
-  doneMode: 'group' | 'bottom' | 'hide';
-  hideDoneSubtasks: boolean;
 }
 
 export type Repeat = '' | 'daily' | 'weekly' | 'monthly';
@@ -750,6 +748,7 @@ export class Engine {
     const sib = this.tasks(listId, parent, 'manual').filter((t) => t.id !== exclude);
     const i = idx < 0 || idx > sib.length ? sib.length : idx;
     try {
+      if (i === 0 && sib.length > 0) return frac.before(sib[0].position); // the top: the slow-growing way (see before)
       return frac.between(i > 0 ? sib[i - 1].position : '', i < sib.length ? sib[i].position : '');
     } catch {
       return null; // equal neighbours (two devices inserted into the same gap): no room here
@@ -781,7 +780,9 @@ export class Engine {
       if (!this.task(parent)) throw new Error('unknown task');
       if (this.depth(parent) + 1 > MAX_TASK_DEPTH) throw new Error(`tasks can be nested at most ${MAX_TASK_DEPTH} levels deep`);
     }
-    const pos = this.positionAt(listId, parent, opts.index ?? -1);
+    // A task added at the top level of a list goes to the top (newest first); one added under a task goes to the bottom
+    // (subtasks are steps, which keep the order they were entered in).
+    const pos = this.positionAt(listId, parent, opts.index ?? (parent === null ? 0 : -1));
     if (pos === null) return null;
     const id = crypto.randomUUID();
     this.reopenAbove(parent); // a ticked task that gets a new open subtask is no longer finished
@@ -801,21 +802,24 @@ export class Engine {
   }
 
   /**
-   * Add several tasks (or subtasks, with `parent`) at the end, in order. Returns
-   * the ids created; any that could not be placed are skipped.
+   * Add several tasks (or subtasks, with `parent`) in the order given: as a block at the top of the list, or at the
+   * end of the subtasks of `parent`. Returns the ids created, in that order; any that could not be placed are skipped.
    */
   addMany(listId: string, titles: string[], opts: { parent?: string | null } = {}): string[] {
+    const parent = opts.parent ?? null;
+    // Each new top-level task goes above the last, so adding them last-first leaves the block in the order given.
+    const order = parent === null ? [...titles].reverse() : titles;
     const ids: string[] = [];
-    for (const t of titles) {
-      const id = this.addTask(listId, t, { parent: opts.parent ?? null });
+    for (const t of order) {
+      const id = this.addTask(listId, t, { parent });
       if (id) ids.push(id);
     }
-    return ids;
+    return parent === null ? ids.reverse() : ids;
   }
 
   /**
-   * Add an outline (see lib/outline.ts) at the end of a list: each task with everything nested under it, and which
-   * are already done. Returns every id created, at every level, so the whole import can be undone at once.
+   * Add an outline (see lib/outline.ts) as a block at the top of a list, in its own order: each task with everything
+   * nested under it, and which are already done. Returns every id created, at every level, so the whole import can be undone at once.
    */
   addOutline(listId: string, nodes: OutlineNode[]): string[] {
     this.requireEditable(listId);
@@ -827,7 +831,7 @@ export class Engine {
       for (const child of node.children) add(child, id);
       if (node.done) this.setCompleted(id, true); // after its children: adding one under a ticked task would reopen it
     };
-    for (const node of nodes) add(node, null);
+    for (const node of [...nodes].reverse()) add(node, null); // last first, so the block keeps its order at the top
     return ids;
   }
 
@@ -953,7 +957,7 @@ export class Engine {
       creates.push(this.mk(TYPE_TASK, id, kv));
       return id;
     };
-    let index = -1; // the end of the new place...
+    let index = toParent === null ? 0 : -1; // the top of a list, or the end of a task's subtasks...
     if (mode === 'copy') index = this.tasks(src.listId, src.parentId, 'manual').findIndex((t) => t.id === src.id) + 1; // ...or right after the original
     const pos = this.positionAt(toListId, toParent, index);
     if (pos === null) throw new Error("Couldn't place the task there; try again.");
@@ -1000,28 +1004,34 @@ export class Engine {
   }
 
   /** The finished top-level tasks of a list that "Clear finished" would remove. */
-  finishedCount(listId: string): number {
-    return this.tasks(listId, null, 'manual').filter((t) => t.completed).length;
+  finishedCount(listId: string, parent: string | null = null): number {
+    return this.tasks(listId, parent, 'manual').filter((t) => t.completed).length;
   }
 
   /**
-   * Remove every finished top-level task from a list (their subtasks go with
-   * them). Returns how many, and an undo that brings them back.
+   * Remove every finished task at one level of a list (the top, or the subtasks of `parent`); what is under them goes
+   * with them. Returns how many, and an undo that brings them back.
    */
-  clearFinished(listId: string): { count: number; undo: () => void } {
+  clearFinished(listId: string, parent: string | null = null): { count: number; undo: () => void } {
     this.requireEditable(listId);
-    const ids = this.tasks(listId, null, 'manual').filter((t) => t.completed).map((t) => t.id);
+    const ids = this.tasks(listId, parent, 'manual').filter((t) => t.completed).map((t) => t.id);
     return { count: ids.length, undo: this.deleteMany(ids) };
   }
 
   /**
-   * Untick every finished task and subtask in a list: a shopping list is ready
-   * to use again. Returns how many were unticked, and an undo.
+   * Untick every finished task and subtask in a list (or, with `parent`, in that task and under it): a shopping list is
+   * ready to use again. Returns how many were unticked, and an undo.
    */
-  uncheckAll(listId: string): { count: number; undo: () => void } {
+  uncheckAll(listId: string, parent: string | null = null): { count: number; undo: () => void } {
     this.requireEditable(listId);
-    const tree = this.tree(listId);
-    const ids = [...tree.byId.values()].filter((t) => t.completed && tree.visible.get(t.id)).map((t) => t.id);
+    let ids: string[];
+    if (parent) {
+      const p = this.task(parent);
+      ids = [...(p ? [p] : []), ...this.descendants(parent)].filter((t) => t.completed).map((t) => t.id);
+    } else {
+      const tree = this.tree(listId);
+      ids = [...tree.byId.values()].filter((t) => t.completed && tree.visible.get(t.id)).map((t) => t.id);
+    }
     if (ids.length === 0) return { count: 0, undo: () => {} };
     this.commit(ids.map((id) => this.mk(TYPE_TASK, id, [['completed', false]])), listId);
     return {
@@ -1029,6 +1039,37 @@ export class Engine {
       undo: () => {
         const back = ids.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, [['completed', true]]));
         if (back.length) this.commit(back, listId);
+      },
+    };
+  }
+
+  /** Whether some finished task at this level has an unfinished one after it, so moving them down would change something. */
+  hasDoneAbove(listId: string, parent: string | null = null): boolean {
+    const done = this.tasks(listId, parent, 'manual').map((t) => t.completed);
+    return done.lastIndexOf(false) > done.indexOf(true) && done.indexOf(true) !== -1;
+  }
+
+  /**
+   * Put the finished tasks of one level after the unfinished ones, keeping their order among themselves. Finished
+   * tasks otherwise stay exactly where they were ticked, so this is the explicit way to tidy a list. Returns how many
+   * moved, and an undo that puts each back.
+   */
+  moveDoneToBottom(listId: string, parent: string | null = null): { count: number; undo: () => void } {
+    this.requireEditable(listId);
+    const sib = this.tasks(listId, parent, 'manual');
+    const lastOpen = sib.map((t) => t.completed).lastIndexOf(false);
+    const stray = sib.filter((t, i) => t.completed && i < lastOpen);
+    const moved: { id: string; was: string }[] = [];
+    for (const t of stray) {
+      const pos = this.positionAt(listId, parent, -1, t.id); // the end, after what has already been moved
+      if (pos === null) break; // no room between equal neighbours: leave the rest
+      this.edit(t.id, [['position', pos]]);
+      moved.push({ id: t.id, was: t.position });
+    }
+    return {
+      count: moved.length,
+      undo: () => {
+        for (const m of moved) if (this.task(m.id)) this.edit(m.id, [['position', m.was]]);
       },
     };
   }
@@ -1257,34 +1298,30 @@ export class Engine {
     const r = this.userId ? this.rows.get(this.prefKey(listId)) : undefined;
     const l = this.rows.get(key(TYPE_LIST, listId));
     const owner = this.lists.get(listId)?.role === 'owner';
-    // The look (color, icon, how done tasks show) is the owner's and is the same for everyone. Until the owner's own
+    // The look (color and icon) is the owner's and is the same for everyone. Until the owner's own
     // device has copied their older personal settings onto the list (adoptOwnLook), the owner keeps seeing those.
     const look = <T>(field: string, fallback: T): T => (l?.fields[field] !== undefined ? val<T>(l, field, fallback) : owner ? val<T>(r, field, fallback) : fallback);
-    const mode = look<string>('done_mode', '');
     return {
       pinned: val(r, 'pinned', false),
       archived: val(r, 'archived', false),
       color: look('color', ''),
       icon: look('icon', ''),
-      doneMode: mode === 'bottom' || mode === 'hide' ? mode : 'group',
-      hideDoneSubtasks: look('hide_done_subtasks', false),
     };
   }
 
   /**
    * Change a list's settings. Pinned and archived are this person's own, and anyone who can see the list may change
-   * them, even a view-only member. The look (color, icon, how done tasks show, whether finished subtasks show) belongs
-   * to the list: only its owner can change it, and everyone on the list sees it.
+   * them, even a view-only member. The look (color and icon) belongs to the list: only its owner can change it, and
+   * everyone on the list sees it. (Lists once also carried a done-task display choice; finished tasks now always stay
+   * where they are, and the old fields are left alone and ignored.)
    */
   setPrefs(listId: string, p: Partial<ListPrefs>): void {
     if (!this.lists.has(listId)) throw new Error('unknown list');
     const look: [string, unknown][] = [];
     if (p.color !== undefined) look.push(['color', p.color]);
     if (p.icon !== undefined) look.push(['icon', p.icon]);
-    if (p.doneMode !== undefined) look.push(['done_mode', p.doneMode]);
-    if (p.hideDoneSubtasks !== undefined) look.push(['hide_done_subtasks', p.hideDoneSubtasks]);
     if (look.length > 0 && this.lists.get(listId)?.role !== 'owner') {
-      throw new Error("Only the list's owner can change how it looks: its color, icon and how done tasks show are the same for everyone.");
+      throw new Error("Only the list's owner can change how it looks: its color and icon are the same for everyone.");
     }
     const k = this.prefKey(listId);
     const id = k.slice(TYPE_LISTPREF.length + 1);
@@ -1311,7 +1348,7 @@ export class Engine {
       const r = this.rows.get(this.prefKey(listId));
       if (!l || !r || val<boolean>(l, 'deleted', false)) continue;
       const kv: [string, unknown][] = [];
-      for (const field of ['color', 'icon', 'done_mode', 'hide_done_subtasks']) {
+      for (const field of ['color', 'icon']) {
         if (l.fields[field] === undefined && r.fields[field] !== undefined) kv.push([field, r.fields[field].value]);
       }
       if (kv.length > 0) this.commit([this.mk(TYPE_LIST, listId, kv)], listId);

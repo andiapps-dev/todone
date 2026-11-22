@@ -15,7 +15,13 @@ import (
 // setReminder sets the reminder of the idx-th open task to `minutes` from now
 // (negative = already due) by opening the task and driving the real input.
 func setReminder(ctx context.Context, idx, minutes int) {
-	click(ctx, fmt.Sprintf(`document.querySelectorAll('li.task .task-main')[%d]`, idx))
+	setReminderOn(ctx, fmt.Sprintf(`document.querySelectorAll('li.task .task-main')[%d]`, idx), minutes)
+}
+
+// setReminderOn does the same for the task whose row is found by the given script (a task can be asked for by its
+// title, which does not depend on where new tasks are put).
+func setReminderOn(ctx context.Context, taskMain string, minutes int) {
+	click(ctx, taskMain)
 	expandWhen(ctx)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="Reminder time"]`, chromedp.ByQuery)), "reminder box")
 	eval(ctx, fmt.Sprintf(`(() => {
@@ -48,8 +54,9 @@ func reminderScenarios() {
 	fmt.Println("reminders")
 	typeInto(sam, `input[aria-label="New list name"]`, "Chores")
 	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter Chores")
-	typeInto(sam, `input[aria-label="New task"]`, "Pay bill")
+	// New tasks go to the top, so Call mom first leaves the list reading Pay bill, Call mom.
 	typeInto(sam, `input[aria-label="New task"]`, "Call mom")
+	typeInto(sam, `input[aria-label="New task"]`, "Pay bill")
 	check(waitJS(sam, `document.querySelectorAll('li.task').length === 2`, 4*time.Second), "a list with two tasks")
 	var listHash string
 	eval(sam, `location.hash`, &listHash)
@@ -172,7 +179,7 @@ func reminderScenarios() {
 	eval(sam, fmt.Sprintf(`location.hash = %q`, listHash), nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`li.task`, chromedp.ByQuery)), "list")
 	offline(sam, true)
-	setReminder(sam, 0, -1)
+	setReminderOn(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Pay bill'))`, -1)
 	click(sam, `document.querySelector('a.bell')`)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`ul.reminders li`, chromedp.ByQuery)), "Reminders offline")
 	check(strings.Contains(pageText(sam), "Pay bill") && waitJS(sam, `!!document.querySelector('li.reminder.due')`, 2*time.Second), "a reminder set with no connection shows as due in the app")

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../app.svelte';
-  import { describeDay, describeWhen, duePresets } from '../lib/when';
+  import { describeDay, describeDayLong, describeWhen, duePresets } from '../lib/when';
   import { importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
   import type { SearchItem } from '../lib/search';
   import Menu from './Menu.svelte';
@@ -94,7 +94,7 @@
   {/if}
 
   {#each groups as g (g.date)}
-    <h2 class="section">{describeDay(g.date, today)} <span class="count">{g.items.length}</span></h2>
+    <h2 class="section">{describeDayLong(g.date, today)} <span class="count">{g.items.length}</span></h2>
     <ul class="tasks results">{#each g.items as it (it.id)}{@render row(it)}{/each}</ul>
   {/each}
 {/if}

@@ -4,6 +4,7 @@
   import { app } from '../app.svelte';
   import { duePresets } from '../lib/when';
   import { describeCompletion } from '../lib/completion';
+  import Icon from './Icon.svelte';
   import Sheet from './Sheet.svelte';
 
   let { taskId, onclose }: { taskId: string; onclose: () => void } = $props();
@@ -111,17 +112,17 @@
             {#if task.due}<button type="button" class="chip-btn" onclick={() => setDue(null)}>No date</button>{/if}
           </div>
           <div class="action-list">
-            <button type="button" onclick={done}>{task.completed ? '☐ Mark not done' : '✓ Mark done'}</button>
-            <button type="button" onclick={star}>{task.important ? '☆ Remove from Important' : '★ Mark as important'}</button>
-            <button type="button" onclick={select}>☑ Select several</button>
-            <button type="button" onclick={copy}>⧉ Duplicate</button>
-            {#if canGoUnder}<button type="button" onclick={() => (view = 'under')}>↳ Move under…</button>{/if}
-            {#if lists.length > 0}<button type="button" onclick={() => (view = 'list')}>⇄ Move to another list…</button>{/if}
-            <button type="button" onclick={open}>Open details</button>
-            <button type="button" class="danger" onclick={remove}>🗑 Delete</button>
+            <button type="button" onclick={done}><Icon name={task.completed ? 'undo' : 'check'} /><span>{task.completed ? 'Mark not done' : 'Mark done'}</span></button>
+            <button type="button" onclick={star}><Icon name="star" /><span>{task.important ? 'Remove from Important' : 'Mark as important'}</span></button>
+            <button type="button" onclick={select}><Icon name="checksquare" /><span>Select several</span></button>
+            <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
+            {#if canGoUnder}<button type="button" onclick={() => (view = 'under')}><Icon name="indent" /><span>Move under…</span></button>{/if}
+            {#if lists.length > 0}<button type="button" onclick={() => (view = 'list')}><Icon name="move" /><span>Move to another list…</span></button>{/if}
+            <button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>
+            <button type="button" class="danger" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
           </div>
         {:else}
-          <div class="action-list"><button type="button" onclick={open}>Open details</button></div>
+          <div class="action-list"><button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button></div>
         {/if}
       {:else if view === 'under'}
         <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>

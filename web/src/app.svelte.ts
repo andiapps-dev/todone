@@ -24,7 +24,8 @@ export interface Toast {
 
 export type Route =
   | { name: 'lists' }
-  | { name: 'list'; id: string; task?: string }
+  /** `zoom` is the task whose subtasks the list is showing, in place of the list's own top level. */
+  | { name: 'list'; id: string; task?: string; zoom?: string }
   | { name: 'review' }
   | { name: 'today' }
   | { name: 'upcoming' }
@@ -37,7 +38,12 @@ export type Route =
   | { name: 'search'; list?: string };
 
 const SEARCH_ROUTE = /^#\/search(?:\/([0-9a-f-]{36}))?$/;
-const LIST_ROUTE = /^#\/l\/([0-9a-f-]{36})(?:\/t\/([0-9a-f-]{36}))?$/;
+const LIST_ROUTE = /^#\/l\/([0-9a-f-]{36})(?:\/z\/([0-9a-f-]{36}))?(?:\/t\/([0-9a-f-]{36}))?$/;
+
+/** The address of a list, optionally zoomed into one of its tasks and/or with a task's details open. */
+export function listHash(listId: string, o: { zoom?: string | null; task?: string | null } = {}): string {
+  return `#/l/${listId}${o.zoom ? `/z/${o.zoom}` : ''}${o.task ? `/t/${o.task}` : ''}`;
+}
 
 export function parseRoute(hash: string): Route {
   if (hash === '#/review') return { name: 'review' };
@@ -53,7 +59,7 @@ export function parseRoute(hash: string): Route {
   const sm = SEARCH_ROUTE.exec(hash);
   if (sm) return { name: 'search', list: sm[1] };
   const m = LIST_ROUTE.exec(hash);
-  return m ? { name: 'list', id: m[1], task: m[2] } : { name: 'lists' };
+  return m ? { name: 'list', id: m[1], zoom: m[2], task: m[3] } : { name: 'lists' };
 }
 
 const USER_KEY = 'todone.user';
@@ -116,6 +122,8 @@ class App {
     window.addEventListener('hashchange', () => {
       if (this.share && !location.hash) return; // still on the share screen
       this.route = parseRoute(location.hash);
+      // Whatever sheet was open is closed by now (Back, or a link): the next one starts afresh.
+      if (this.route.name !== 'list' || !this.route.task) this.sheetDepth = 0;
       this.rememberPlace();
     });
     setInterval(() => (this.nowMs = Date.now()), 30_000);
@@ -268,7 +276,7 @@ class App {
       },
     });
     for (const h of steps) {
-      if (h === steps[steps.length - 1] && /\/t\//.test(h)) this.sheetPushed = true; // Back closes the sheet
+      if (h === steps[steps.length - 1] && /\/t\//.test(h)) this.sheetDepth = 1; // Back closes the sheet
       location.hash = h;
     }
     this.route = parseRoute(location.hash);
@@ -286,21 +294,39 @@ class App {
     }
   }
 
-  private sheetPushed = false;
+  /**
+   * How many task details were opened from inside the app (each is a history entry, so Back closes one) rather than by
+   * arriving on a link. While there are any, the list behind them stays at the level it was showing; only a link
+   * lands on a task's own level.
+   */
+  sheetDepth = $state(0);
+  /** The level the open list is showing (set by ListView), so details opened from it keep it. */
+  shownZoom: string | null = $state(null);
 
-  /** Open a task's details. It is a real history entry, so the Back button closes it. */
-  openTask(listId: string, taskId: string): void {
-    this.sheetPushed = true;
-    location.hash = `#/l/${listId}/t/${taskId}`;
+  /** The zoom level being looked at in this list right now, if any (so details opened from it keep it). */
+  private zoomHere(listId: string): string | undefined {
+    return this.route.name === 'list' && this.route.id === listId ? (this.shownZoom ?? undefined) : undefined;
   }
 
-  closeTask(listId: string): void {
-    if (this.sheetPushed) {
-      this.sheetPushed = false;
+  /** Go into a task: its subtasks become the page. A real history entry, so Back goes up a level. */
+  zoomInto(listId: string, taskId: string): void {
+    location.hash = listHash(listId, { zoom: taskId });
+  }
+
+  /** Open a task's details. It is a real history entry, so the Back button closes it. The zoom level stays. */
+  openTask(listId: string, taskId: string): void {
+    this.sheetDepth++;
+    location.hash = listHash(listId, { zoom: this.zoomHere(listId), task: taskId });
+  }
+
+  /** Close the details. `zoom` is the level to land on when there is no history entry to go back to. */
+  closeTask(listId: string, zoom?: string | null): void {
+    if (this.sheetDepth > 0) {
+      this.sheetDepth--;
       history.back();
     } else {
       // Opened from a link: there is no entry to go back to, so replace this one.
-      history.replaceState(null, '', `#/l/${listId}`);
+      history.replaceState(null, '', listHash(listId, { zoom }));
       this.route = parseRoute(location.hash);
     }
   }
@@ -323,11 +349,11 @@ class App {
   }
 
   /** Add a task typed as a sentence; `said` carries the date, time and repeat found in it (see lib/spoken.ts). */
-  addTyped(listId: string, text: string, said: Spoken | null): boolean {
+  addTyped(listId: string, text: string, said: Spoken | null, parent?: string | null): boolean {
     let ok = true;
     this.run(() => {
       try {
-        const made = this.engine!.addTask(listId, said ? said.text : text, said ? { due: said.due || null, repeat: said.repeat, repeatEvery: said.every, repeatDays: said.days } : {});
+        const made = this.engine!.addTask(listId, said ? said.text : text, { ...(parent ? { parent } : {}), ...(said ? { due: said.due || null, repeat: said.repeat, repeatEvery: said.every, repeatDays: said.days } : {}) });
         if (made && said?.remind) this.engine!.addReminder(made, said.remind.toISOString());
         if (made === null) {
           this.say("Couldn't place that task; try again.");

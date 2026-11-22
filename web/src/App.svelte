@@ -77,7 +77,7 @@
     {:else if app.route.name === 'review'}
       <Conflicts />
     {:else if app.route.name === 'list'}
-      {#key app.route.id}<ListView id={app.route.id} taskId={app.route.task} />{/key}
+      {#key app.route.id}<ListView id={app.route.id} taskId={app.route.task} zoomId={app.route.zoom} />{/key}
     {:else}
       <Lists />
     {/if}

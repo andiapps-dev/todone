@@ -123,6 +123,15 @@ describe('and when it should stay quiet', () => {
     expect(toast()).toBe('');
   });
 
+  it('says nothing about a change the server made on its own, with no author (such as the repair of finished parents)', async () => {
+    const s = await shared([task(1, 'Dishes', false), task(2, 'Party', false)]);
+    const repaired = task(2, 'Party', { by: KIM }, later());
+    delete (repaired.fields as Record<string, { by?: string }>).completed.by; // the server's own change carries no author
+    await s.arrives([task(1, 'Dishes', false), repaired]);
+    expect(s.e.task(T(2))!.completed).toBe(true); // it did arrive...
+    expect(toast()).toBe(''); // ...without telling anyone someone finished it
+  });
+
   it('says nothing for a task that was already finished, or that is unticked', async () => {
     const s = await shared([task(1, 'Dishes', { by: OLGA }, OLD), task(2, 'Bins', false)]);
     await s.arrives([task(1, 'Dishes', { by: KIM }, later()), task(2, 'Bins', false)]); // a later tick of a done task

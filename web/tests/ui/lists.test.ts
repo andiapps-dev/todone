@@ -9,7 +9,7 @@ afterEach(() => ui?.close());
 async function listWith(name: string, tasks: string[]) {
   ui = await boot();
   await ui.add('New list name', name);
-  for (const t of tasks) await ui.add('New task', t);
+  for (const t of [...tasks].reverse()) await ui.add('New task', t); // new tasks go to the top: add last-first to read in order
   return ui;
 }
 
@@ -30,16 +30,15 @@ describe('lists', () => {
     expect(ui.text()).toContain('3 left');
   });
 
-  it('keep tasks in the order they were added, and a task can be ticked off into Done', async () => {
-    await listWith('Groceries', ['Milk', 'Eggs', 'Bread']);
+  it('put a new task at the top, and a task ticked off stays where it is', async () => {
+    ui = await boot();
+    await ui.add('New list name', 'Groceries');
+    for (const t of ['Bread', 'Eggs', 'Milk']) await ui.add('New task', t); // each new one goes above the last
     expect(ui.titles()).toEqual(['Milk', 'Eggs', 'Bread']);
     await ui.click(ui.$('li.task .check'));
-    expect(ui.titles()).toEqual(['Eggs', 'Bread']);
-    const head = ui.find('.group-head', 'Done');
-    expect(head).not.toBeNull();
-    expect(ui.$('ul.tasks.completed')).toBeNull(); // collapsed by default
-    await ui.click(head);
-    expect(ui.$$('ul.tasks.completed li.task .title').map((t) => t.textContent!.trim())).toEqual(['Milk']);
+    expect(ui.titles()).toEqual(['Milk', 'Eggs', 'Bread']); // not moved anywhere
+    expect(ui.$$('ul.tasks li.task.done .title').map((t) => t.textContent!.trim())).toEqual(['Milk']);
+    expect(ui.$('.group-head')).toBeNull(); // there is no separate Done section
   });
 
   it('ignore an empty task and trim a padded one', async () => {
@@ -58,8 +57,7 @@ describe('lists', () => {
     await ui.click(ui.find('.group-head', 'Completed'));
     expect(ui.$('ul.lists.completed')!.textContent).toContain('All 1 done');
     await ui.click(ui.$('ul.lists.completed a.list-card'));
-    await ui.click(ui.find('.group-head', 'Done'));
-    await ui.click(ui.$('ul.tasks.completed li.task .check'));
+    await ui.click(ui.$('ul.tasks li.task.done .check'));
     await ui.click(ui.$('a.back-btn'));
     expect(ui.$$('ul.lists:not(.completed) .list-name').map((n) => n.textContent)).toContain('Finished');
     expect(ui.$('.group-head')).toBeNull();

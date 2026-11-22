@@ -57,6 +57,7 @@ func linkScenarios() {
 	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter Reading")
 	typeInto(sam, `input[aria-label="New task"]`, "Something older")
 	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1`, 3*time.Second), "a list with one task")
+	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "and it has reached the server (a person cannot open another page within a few milliseconds of typing)")
 
 	must(chromedp.Run(sam, chromedp.Navigate(shareURL(map[string]string{"title": "A great video", "text": "https://example.com/v?id=1#t=30"})), chromedp.WaitVisible(`.share-card`, chromedp.ByQuery)), "open the share screen")
 	check(waitJS(sam, `document.querySelector('#share-title').value === 'A great video'`, 3*time.Second), "the shared title is pre-filled (the link came in `text`, as Chrome does)")

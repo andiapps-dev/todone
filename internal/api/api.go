@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"todone-web-api/internal/auth"
+	"todone-web-api/internal/devskin"
 	"todone-web-api/internal/merge"
 	"todone-web-api/internal/store"
 	"todone-web-api/internal/version"
@@ -43,6 +44,8 @@ type Server struct {
 	pcfg   *pushState
 	// httpsSite: the public URL is https, so browsers are told never to use http.
 	httpsSite bool
+	// dev: this is the dev instance, so the app is served with its own name and red icons (see devskin).
+	dev bool
 }
 
 func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
@@ -56,6 +59,10 @@ func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
 }
 
 func (s *Server) Hub() *Hub { return s.hub }
+
+// SetDev serves the app as the dev instance: its own name and a red tick in the icons, so it is never mistaken
+// for the real one. Everything else about it is identical.
+func (s *Server) SetDev(dev bool) { s.dev = dev }
 
 // SetApp supplies the built PWA (index.html, assets/, sw.js, manifest...). When
 // it contains an index.html it is served at the site root.
@@ -227,6 +234,9 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 	if name == "" || name == "share" { // /share is the app opened by the phone's share sheet
 		name = "index.html"
 	}
+	if s.dev {
+		name = devskin.Icon(name, func(n string) bool { st, err := fs.Stat(s.app, n); return err == nil && !st.IsDir() })
+	}
 	st, err := fs.Stat(s.app, name)
 	if err != nil || st.IsDir() {
 		http.NotFound(w, r)
@@ -251,6 +261,22 @@ func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "application/manifest+json")
 	}
 	h.Set("Content-Security-Policy", appCSP)
+	if s.dev && (name == "index.html" || name == "manifest.webmanifest") {
+		if b, err := fs.ReadFile(s.app, name); err == nil {
+			if name == "index.html" {
+				b = devskin.Index(b)
+			} else if b, err = devskin.Manifest(b); err != nil {
+				http.Error(w, "bad manifest", http.StatusInternalServerError)
+				return
+			}
+			h.Set("Content-Length", strconv.Itoa(len(b)))
+			if name == "index.html" {
+				h.Set("Content-Type", "text/html; charset=utf-8")
+			}
+			_, _ = w.Write(b)
+			return
+		}
+	}
 	http.ServeFileFS(w, r, s.app, name)
 }
 

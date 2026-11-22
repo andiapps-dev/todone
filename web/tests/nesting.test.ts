@@ -225,7 +225,8 @@ describe('nested import', () => {
     ]);
     expect(ids).toHaveLength(5);
     expect(e.tasks(list, null).map((x) => x.title)).toEqual(['Prep', 'After']);
-    const pies = [...e.descendants(ids[0])].find((d) => d.title === 'Pies')!;
+    const prep = e.tasks(list, null).find((x) => x.title === 'Prep')!; // the block keeps the order it was given, at the top
+    const pies = [...e.descendants(prep.id)].find((d) => d.title === 'Pies')!;
     expect([e.depth(pies.id), pies.completed]).toEqual([4, true]);
     e.deleteMany(ids)();
     expect(e.tasks(list, null)).toHaveLength(2);

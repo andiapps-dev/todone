@@ -38,7 +38,7 @@
     setRepeat(task.repeat, task.repeatEvery, days);
   }
 
-  let { task, subs, canEdit, hideDoneSubs = false, onclose }: { task: Task; subs: Task[]; canEdit: boolean; hideDoneSubs?: boolean; onclose: () => void } = $props();
+  let { task, subs, canEdit, onclose }: { task: Task; subs: Task[]; canEdit: boolean; onclose: () => void } = $props();
 
   const e = () => app.engine!;
   const entries = $derived.by(() => {
@@ -72,7 +72,6 @@
     days = []; // weekdays and days of the month do not carry over
   }
   const doneSubs = $derived(subs.filter((s) => s.completed).length);
-  const shownSubs = $derived(hideDoneSubs ? subs.filter((s) => !s.completed) : subs);
 
   const who = $derived.by(() => {
     app.version;
@@ -103,7 +102,7 @@
   // Each subtask's own due date and reminder, shown beside it.
   const subMeta = $derived.by(() => {
     app.version;
-    return new Map(shownSubs.map((s) => [s.id, e().reminderAt(s.id)] as const));
+    return new Map(subs.map((s) => [s.id, e().reminderAt(s.id)] as const));
   });
 
   let subTitle = $state('');
@@ -193,9 +192,13 @@
   {#if trail.length > 0}
     <nav class="crumbs" aria-label="Where this task is">
       <span class="crumbs-label">Part of</span>
-      {#each trail as a, i (a.id)}
+      <!-- The last two ancestors; anything above them is folded into a "…" (the page behind shows the whole path). -->
+      {#if trail.length > 2}
+        <span class="crumb-more" title={trail.slice(0, -2).map((a) => a.title).join(' › ')}>…</span><span class="crumb-sep" aria-hidden="true">›</span>
+      {/if}
+      {#each trail.slice(-2) as a, i (a.id)}
         {#if i > 0}<span class="crumb-sep" aria-hidden="true">›</span>{/if}
-        <button class="link-btn crumb" class:parent-link={i === trail.length - 1} onclick={() => app.openTask(task.listId, a.id)} title={a.title}>{a.title}</button>
+        <button class="link-btn crumb" class:parent-link={a.id === trail[trail.length - 1].id} onclick={() => app.openTask(task.listId, a.id)} title={a.title}>{a.title}</button>
       {/each}
     </nav>
   {/if}
@@ -388,7 +391,7 @@
       <p class="dim small subs-total">{everything.done} of {everything.total} done, counting every level</p>
     {/if}
     <ul class="sub-list">
-      {#each shownSubs as s (s.id)}
+      {#each subs as s (s.id)}
         <li class="sub" class:done={s.completed}>
           <input class="check" type="checkbox" checked={s.completed} disabled={!canEdit} aria-label={`Mark “${s.title}” ${s.completed ? 'not done' : 'done'}`} onchange={(ev) => app.toggleDone(s.id, ev.currentTarget.checked)} />
           {#if editingSub === s.id}
@@ -411,9 +414,6 @@
         </li>
       {/each}
     </ul>
-    {/if}
-    {#if hideDoneSubs && doneSubs > 0}
-      <p class="dim small">{doneSubs} done {doneSubs === 1 ? 'subtask' : 'subtasks'} hidden (change in the list's List appearance)</p>
     {/if}
     {#if canEdit && canNest}
       <form class="inline-add" onsubmit={addSub}>

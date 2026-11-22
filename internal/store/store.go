@@ -137,8 +137,28 @@ func openRaw(dsn string) (*sql.DB, error) { return sql.Open("postgres", dsn) }
 // migrate applies embedded migrations in filename order, once each. An
 // advisory lock keeps two starting pods from racing.
 func (s *Store) migrate() error {
-	ctx := context.Background()
-	conn, err := s.db.Conn(ctx)
+	return MigrateOnly(context.Background(), s.db, nil)
+}
+
+// MigrationNames lists the embedded migrations, in the order they apply.
+func MigrationNames() ([]string, error) {
+	entries, err := migrationsFS.ReadDir("migrations")
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// MigrateOnly applies the embedded migrations that `only` allows (nil allows all), once each. Open uses it to apply
+// everything; the dev seeding tool uses it to rebuild a database exactly as production's is, so that starting the
+// newer server on it then runs the new migrations over a copy of real data.
+func MigrateOnly(ctx context.Context, db *sql.DB, only func(name string) bool) error {
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
@@ -151,16 +171,14 @@ func (s *Store) migrate() error {
 	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 		return err
 	}
-	entries, err := migrationsFS.ReadDir("migrations")
+	names, err := MigrationNames()
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	sort.Strings(names)
 	for _, name := range names {
+		if only != nil && !only(name) {
+			continue
+		}
 		var done bool
 		if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name=$1)`, name).Scan(&done); err != nil {
 			return err

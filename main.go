@@ -17,6 +17,7 @@ import (
 
 	"todone-web-api/internal/api"
 	"todone-web-api/internal/auth"
+	"todone-web-api/internal/envguard"
 	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
 	"todone-web-api/internal/version"
@@ -41,8 +42,36 @@ func env(key, def string) string {
 	return def
 }
 
+// handler keeps the dev instance out of search engines (it is reachable from the internet so it can be tried on
+// a phone away from home, but it is nobody's to find).
+func handler(next http.Handler, dev bool) http.Handler {
+	if !dev {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
+
+	// Which environment this is (the family's real one, or the dev copy) must agree with every setting that ties
+	// it to data and people; a manifest copy-and-paste slip stops the server here rather than reaching real data.
+	appEnv := os.Getenv("APP_ENV")
+	if err := envguard.Check(envguard.Settings{
+		Env:         appEnv,
+		Database:    need("PGDATABASE"),
+		BaseURL:     need("BASE_URL"),
+		ClientID:    env("OIDC_CLIENT_ID", "todone"),
+		AccessGroup: env("ACCESS_GROUP", "App-ToDone"),
+		AdminGroup:  env("ADMIN_GROUP", "App-ToDone-Admin"),
+	}); err != nil {
+		slog.Error("environment check failed", "err", err)
+		os.Exit(1)
+	}
+	isDev := envguard.IsDev(appEnv)
 
 	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
 		need("PGHOST"), env("PGPORT", "5432"), need("PGUSER"), need("PGPASSWORD"), need("PGDATABASE"), env("PGSSLMODE", "disable"))
@@ -94,6 +123,7 @@ func main() {
 		os.Exit(1)
 	}
 
+	srv.SetDev(isDev)
 	pages, _ := fs.Sub(staticFS, "static")
 	srv.SetPages(pages)
 	// The built PWA (npm run build writes static/app). Absent on a fresh clone;
@@ -133,7 +163,7 @@ func main() {
 
 	hs := &http.Server{
 		Addr:              env("LISTEN", ":8110"),
-		Handler:           srv.Handler(),
+		Handler:           handler(srv.Handler(), isDev),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -145,7 +175,7 @@ func main() {
 		defer cancel()
 		_ = hs.Shutdown(sc)
 	}()
-	slog.Info("listening", "addr", hs.Addr, "base", baseURL, "version", version.Version)
+	slog.Info("listening", "addr", hs.Addr, "base", baseURL, "version", version.Version, "environment", envguard.Name(appEnv))
 	if err := hs.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("server", "err", err)
 		os.Exit(1)

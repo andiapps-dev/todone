@@ -5,6 +5,63 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.3.0] — 2026-11-22 — zoom into nested tasks, progress rings, finished tasks stay in place, new tasks on top, and a cleaner layout
+
+- **Nested tasks: go into a task, one level at a time.** Tasks no longer open in place with a tint and a rail per
+  level, which blurred together once several branches were open and gave you nothing to focus on. A task that has
+  things under it now shows how much is done across every level and a ›; tapping it takes you *into* it. The page
+  becomes that task: a trail back up (“All tasks › Party › Day of”), its title with a **Details** button, a progress bar
+  (“3 of 6 done, counting every level”) and only its own subtasks, with the add bar adding under it (“Add under
+  ‘Day of’”). Tapping a task with nothing under it opens its details as before. Back goes up one level, and a reload,
+  a link, or reopening the app puts you back on the level you were on. Opening a nested task from search, a reminder
+  or a notification lands on the level it is in, so closing its details leaves it in view. The list menu loses
+  *Show all subtasks / Hide all subtasks* (nothing expands any more) and *Import a checklist* is offered only at the top
+  of a list. Rows at every level now show the star, since a level has the whole width. Nothing about the data changed.
+- **A progress ring instead of a checkbox on a task with subtasks still to do.** The ring shows how much of everything
+  under the task is done (“3/9”, with the arc growing), and tapping it goes into the task, so a task like that is
+  finished by finishing what is under it and can no longer be ticked by accident. It finishes by itself when the last
+  subtask is done; to finish it early on purpose use ⋯ → *Mark done*. A task that is already done is an ordinary checked
+  box again, so tapping it still reopens it.
+
+- **Finished tasks stay where you ticked them.** There is no separate Done section any more, and no setting for how
+  done tasks show: a ticked task stays in its place, struck through, and unticking it is one tap there. Tidying up is
+  explicit, under **Done tasks** in the list menu, and acts on the level you are looking at: **Hide done** (only on
+  this device, remembered for that list, and it says how many are hidden with a *Show* link), **Move done to the
+  bottom** (when a done task has an open one after it; Undo puts them back), **Uncheck all** and **Clear done**. When
+  everything at a level is done it says “All done”. The two done options in *List appearance* are gone, which leaves
+  color and icon; lists keep the old fields untouched and the app ignores them. Nothing changed on the server.
+
+- **New tasks go to the top of a list.** Typing a task, saying one, adding several, importing a checklist, or moving a
+  task in from another list puts it at the top (several together keep the order you gave them), so the newest thing is
+  always in view and shared links, which already landed at the top, no longer differ from typed tasks. Subtasks are
+  different: a task added under another goes to the bottom, since subtasks are steps and keep the order you entered
+  them in. There is no setting for this; it depends on the level, not on the list. Sorted lists (A to Z, due date) are
+  unaffected, and your existing lists keep their order.
+- **Tasks whose subtasks were all done before 1.2.0 are finished now.** Before 1.2.0 finishing the last subtask left
+  its parent open, so some parents still showed a full progress ring but were not finished. A one-time repair when the
+  server next starts finishes every such task (not repeating ones, which move to their next date instead, and not
+  deleted ones), working up through the levels, in every list at once. It is recorded as a change by the server rather
+  than by a person, so nobody gets a “someone finished a task” message about it.
+- **A tidier right-hand side of each row.** The star now has its own column and the › that goes into a task sits at
+  the far right, on every row, so they line up whether a task is open, done, a plain task or has subtasks (done tasks
+  used to lose the star and pull the › out of line). A done task with subtasks no longer carries a second “☑ 2/2”
+  line, so rows are all the same height.
+- **Layout and consistency polish across the app.**
+  - The list menu no longer runs behind the add bar: it stops above it and scrolls.
+  - The microphone moved from the top bar into the add bar, beside the send button, which gives titles room (“Weekend
+    plans” no longer breaks onto two lines on a phone).
+  - **Select several** is a two-row bar with a word under every icon (Done, Date, Star, Move, Delete), drawn icons
+    instead of emoji, menus that open upwards and stay on screen, and no stars on the rows while you pick.
+  - Quick actions use one set of drawn icons in one column, including *Open details*.
+  - The Notifications screen lines every preference up the same way (what it does, then a quieter line about it) and
+    styles its time and choice boxes like the rest of the app.
+  - A task's details show the last two tasks above it in the trail, with earlier ones folded into “…”, on one line.
+  - The Connect page's headings no longer clash with its numbered steps.
+- **Upcoming says which day of the week.** The day headings read “Friday Nov 27” instead of just “Nov 27” (Tomorrow
+  keeps its name). Dates on task rows and chips are unchanged.
+- The list menu's *Done tasks* items now read as one group: *Hide done* / *Show done*, *Move done to bottom*, *Uncheck
+  all*, *Clear done*.
+
 ## [1.2.0] — 2026-11-21 — a Stats screen, shared-list notifications, a morning summary, and subtasks that follow their parent
 
 - **A Stats screen** (account menu → *Stats & storage*). It counts your lists (yours, shared by you, shared with you,

@@ -66,7 +66,7 @@
 
   <ShareDefault />
 
-  <h2 class="connect-h">1. Install the extension</h2>
+  <h2 class="connect-h">First, install the extension</h2>
   <ol class="connect-steps">
     <li><a class="btn small primary" href="/extension.zip" download>Download the extension</a> and unzip it somewhere it can stay.</li>
     <li>In Chrome (or Edge, Brave) open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li>
@@ -74,7 +74,7 @@
     <li>Pin the ToDone button from the puzzle-piece menu.</li>
   </ol>
 
-  <h2 class="connect-h">2. Make a connection code</h2>
+  <h2 class="connect-h">Then make a connection code</h2>
   <form class="inline-add" onsubmit={create}>
     <input bind:value={label} placeholder="Name, e.g. Chrome on my laptop" aria-label="Name for the connection code" maxlength="60" autocomplete="off" />
     <button class="btn small primary" type="submit" disabled={!label.trim()}>Create</button>

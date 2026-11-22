@@ -4,6 +4,7 @@
   import { app } from '../app.svelte';
   import { duePresets } from '../lib/when';
   import { describeCompletion } from '../lib/completion';
+  import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
 
   const e = () => app.engine!;
@@ -62,9 +63,17 @@
       return changed.length === 0 ? null : { message: `${want ? 'Starred' : 'Unstarred'} ${plural(changed.length, 'task', 'tasks')}`, undo: () => changed.forEach((id) => e().setImportant(id, !want)) };
     });
   }
+  /** The ids in the order they have on the page they were picked from (as given when they do not share a level). */
+  function inListOrder(list: string[]): string[] {
+    const first = list.length ? e().task(list[0]) : undefined;
+    if (!first) return list;
+    const order = new Map(e().tasks(first.listId, first.parentId, 'manual').map((t, i) => [t.id, i] as const));
+    return [...list].sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
+  }
   function move(listId: string, name: string): void {
     act(() => {
-      const undos = ids().map((id) => e().moveTask(id, listId).undo);
+      // Each task lands at the top of the other list, so move them last-first: they arrive in the order they had here.
+      const undos = inListOrder(ids()).reverse().map((id) => e().moveTask(id, listId).undo);
       return { message: `Moved ${plural(undos.length, 'task', 'tasks')} to ${name}`, undo: () => undos.reverse().forEach((u) => u()) };
     });
   }
@@ -83,22 +92,28 @@
 <svelte:window onkeydown={key} />
 
 <div class="select-bar" role="toolbar" aria-label="Actions for the selected tasks">
-  <button type="button" class="btn small" aria-label="Cancel selecting" onclick={() => app.endSelect()}>✕</button>
-  <span class="count" aria-live="polite">{n === 0 ? 'Pick tasks' : `${n} selected`}</span>
-  <button type="button" class="btn small" disabled={n === 0} aria-label="Mark the selected done" title="Mark done" onclick={done}>✓</button>
-  <Menu label="Schedule the selected tasks" icon="📅" triggerClass="btn small">
-    {#snippet children(close)}
-      {#each choices as c (c.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(c.date); }}>{c.label}</button>{/each}
-      <button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(null); }}>No date</button>
-    {/snippet}
-  </Menu>
-  <button type="button" class="btn small" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Remove the selected from Important' : 'Mark the selected as important'} onclick={star}>{allStarred ? '☆' : '★'}</button>
-  {#if lists.length > 0}
-    <Menu label="Move the selected tasks to another list" icon="⇄" triggerClass="btn small">
+  <div class="sb-top">
+    <button type="button" class="icon-btn" aria-label="Cancel selecting" onclick={() => app.endSelect()}><Icon name="x" /></button>
+    <span class="count" aria-live="polite">{n === 0 ? 'Pick tasks' : `${n} selected`}</span>
+  </div>
+  <div class="sb-actions">
+    <button type="button" class="sb-btn" disabled={n === 0} aria-label="Mark the selected done" title="Mark done" onclick={done}><Icon name="check" /><span>Done</span></button>
+    <Menu label="Schedule the selected tasks" triggerClass="sb-btn" up align="left">
+      {#snippet trigger()}<Icon name="calendar" /><span>Date</span>{/snippet}
       {#snippet children(close)}
-        {#each lists as l (l.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); move(l.id, l.name); }}>{l.icon} {l.name}</button>{/each}
+        {#each choices as c (c.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(c.date); }}>{c.label}</button>{/each}
+        <button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(null); }}>No date</button>
       {/snippet}
     </Menu>
-  {/if}
-  <button type="button" class="btn small danger" disabled={n === 0} aria-label="Delete the selected tasks" onclick={remove}>🗑</button>
+    <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Remove the selected from Important' : 'Mark the selected as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Unstar' : 'Star'}</span></button>
+    {#if lists.length > 0}
+      <Menu label="Move the selected tasks to another list" triggerClass="sb-btn" up>
+        {#snippet trigger()}<Icon name="move" /><span>Move</span>{/snippet}
+        {#snippet children(close)}
+          {#each lists as l (l.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); move(l.id, l.name); }}>{l.icon} {l.name}</button>{/each}
+        {/snippet}
+      </Menu>
+    {/if}
+    <button type="button" class="sb-btn danger" disabled={n === 0} aria-label="Delete the selected tasks" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
+  </div>
 </div>

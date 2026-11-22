@@ -4,49 +4,35 @@
   import { describeDay, describeWhen } from '../lib/when';
   import { hostOf } from '../lib/share';
   import { longpress } from '../lib/longpress';
-  import TaskRow from './TaskRow.svelte';
+  import ProgressRing from './ProgressRing.svelte';
 
   /**
-   * One task in a list, and (when expanded) everything nested under it. `depth` is 1 for a task in the list itself.
-   * `gutter` reserves the space for the expand arrow on rows that have nothing under them, so a list that has some
-   * nesting lines up; a list with none keeps its rows exactly as they were.
+   * One task in a list, or in the level of a task that has been zoomed into (see ListView). A task with things under
+   * it shows how much of that is done and a › that takes you into it; a task without goes to its details.
    */
   let {
     task,
     canEdit,
     draggable,
-    depth = 1,
-    gutter = false,
-    open,
-    ontoggle,
   }: {
     task: Task;
     canEdit: boolean;
     draggable: boolean;
-    depth?: number;
-    gutter?: boolean;
-    open: (id: string) => boolean;
-    ontoggle: (id: string) => void;
   } = $props();
 
   const today = $derived(app.today());
   const selecting = $derived(app.selecting && canEdit);
   const selected = $derived(app.selected.includes(task.id));
-  const kids = $derived.by(() => {
+  /** How many tasks are directly under this one (a task can be zoomed into when there is at least one). */
+  const kidCount = $derived.by(() => {
     app.version;
-    return app.engine!.tasks(task.listId, task.id);
+    return app.engine!.tasks(task.listId, task.id).length;
   });
   /** How much of everything nested under this task (at every level) is done. */
   const progress = $derived.by(() => {
     app.version;
     return app.engine!.progress(task.id);
   });
-  /** Whether any of the subtasks has something under it, so they should leave room for the arrow to line up. */
-  const kidsGutter = $derived.by(() => {
-    app.version;
-    return kids.some((k) => app.engine!.tasks(k.listId, k.id).length > 0);
-  });
-  const expanded = $derived(kids.length > 0 && open(task.id));
   const overdue = $derived(!task.completed && task.due !== null && task.due < today);
   const remindAt = $derived.by(() => {
     app.version;
@@ -61,33 +47,37 @@
     app.version;
     return task.assignee ? app.engine!.personName(task.assignee) : '';
   });
-  const hasMeta = $derived(assignee !== '' || progress.total > 0 || task.due !== null || remindAt !== null || task.url !== null);
+  /**
+   * A task that still has open subtasks shows a ring of how much is done instead of a checkbox: it is finished by
+   * finishing what is under it, so there is nothing to tick by accident, and tapping the ring goes into the task.
+   * Once it is done it is an ordinary checked box again, so a tap reopens it.
+   */
+  const ring = $derived(kidCount > 0 && !task.completed);
+  const hasMeta = $derived(assignee !== '' || task.due !== null || remindAt !== null || task.url !== null);
   const site = $derived(task.url ? hostOf(task.url) : '');
 
   function toggle(done: boolean): void {
     app.toggleDone(task.id, done);
   }
+
+  /** Tapping the row: pick it when selecting, go into it when it has things under it, otherwise open its details. */
+  function activate(): void {
+    if (selecting) app.toggleSelect(task.id);
+    else if (kidCount > 0) app.zoomInto(task.listId, task.id);
+    else app.openTask(task.listId, task.id);
+  }
 </script>
 
-<li class="task tree" class:selectable={selecting} class:selected={selecting && selected} class:done={task.completed} class:nested={depth > 1} class:parent={kids.length > 0} data-id={task.id} data-depth={depth}>
+<li class="task tree" class:selectable={selecting} class:selected={selecting && selected} class:done={task.completed} class:parent={kidCount > 0} data-id={task.id}>
   <div class="task-line" use:longpress={{ enabled: canEdit && !app.selecting && !draggable, onpress: () => app.openActions(task.id) }}>
     {#if draggable}
       <span class="handle" data-handle aria-label="Drag to reorder" title="Drag to reorder">⠿</span>
     {/if}
-    {#if kids.length > 0}
-      <button
-        type="button"
-        class="expander"
-        class:open={expanded}
-        aria-expanded={expanded}
-        aria-label={`${expanded ? 'Hide' : 'Show'} the ${kids.length} ${kids.length === 1 ? 'subtask' : 'subtasks'} of “${task.title}”`}
-        onclick={() => ontoggle(task.id)}><span aria-hidden="true">›</span></button
-      >
-    {:else if gutter}
-      <span class="expander-gap" aria-hidden="true"></span>
-    {/if}
     {#if selecting}
       <input class="check select" type="checkbox" checked={selected} aria-label={`Select “${task.title}”`} onchange={() => app.toggleSelect(task.id)} />
+    {:else if ring}
+      <!-- The row itself announces the progress and does the same thing, so this is only a bigger place to tap. -->
+      <button type="button" class="ring-btn" tabindex="-1" aria-hidden="true" onclick={activate}><ProgressRing done={progress.done} total={progress.total} /></button>
     {:else}
       <input
         class="check"
@@ -98,13 +88,12 @@
         onchange={(ev) => toggle(ev.currentTarget.checked)}
       />
     {/if}
-    <button class="task-main" onclick={() => (selecting ? app.toggleSelect(task.id) : app.openTask(task.listId, task.id))} aria-label={selecting ? `Select “${task.title}”` : `Open “${task.title}”`}>
+    <button class="task-main" onclick={activate} aria-label={selecting ? `Select “${task.title}”` : kidCount > 0 ? `Go into “${task.title}”, ${kidCount} ${kidCount === 1 ? 'subtask' : 'subtasks'}, ${progress.done} of ${progress.total} done` : `Open “${task.title}”`}>
       <span class="title">{task.title}</span>
       {#if hasMeta}
         <span class="chips">
           {#if assignee}<span class="chip-s" class:mine={task.assignee === app.engine!.userId} title="Assigned to {assignee}">👤 {assignee}</span>{/if}
           {#if task.url}<span class="chip-s">🔗 {site}</span>{/if}
-          {#if progress.total > 0}<span class="chip-s" title="Done, counting everything nested under it">☑ {progress.done}/{progress.total}</span>{/if}
           {#if task.due}<span class="chip-s" class:bad={overdue}>{task.repeat ? '↻ ' : ''}{describeDay(task.due, today)}</span>{/if}
           {#if remindAt}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}{remindExtra > 0 ? ` +${remindExtra}` : ''}</span>{/if}
         </span>
@@ -116,7 +105,7 @@
     {#if canEdit && !selecting}
       <button type="button" class="row-more" aria-label={`Actions for “${task.title}”`} title="Actions" onclick={() => app.openActions(task.id)}>⋯</button>
     {/if}
-    {#if task.important || (canEdit && !task.completed && depth === 1)}
+    {#if !selecting && (task.important || (canEdit && !task.completed))}
       <button
         class="star-btn small"
         class:on={task.important}
@@ -125,13 +114,14 @@
         aria-label={task.important ? `Important: “${task.title}”. Tap to remove` : `Mark “${task.title}” as important`}
         title={task.important ? 'Important' : 'Mark as important'}
         onclick={() => app.run(() => app.engine!.setImportant(task.id, !task.important))}>{task.important ? '★' : '☆'}</button>
+    {:else}
+      <!-- Nothing to show (a done task, a view-only list, or picking several), but the space stays, so the stars and the › after them line up from row to row. -->
+      <span class="star-gap" aria-hidden="true"></span>
+    {/if}
+    {#if kidCount > 0 && !selecting}
+      <button type="button" class="zoom-go" tabindex="-1" aria-hidden="true" onclick={activate}>›</button>
+    {:else}
+      <span class="zoom-gap" aria-hidden="true"></span>
     {/if}
   </div>
-  {#if expanded}
-    <ul class="subtree" role="group" aria-label={`Subtasks of “${task.title}”`}>
-      {#each kids as kid (kid.id)}
-        <TaskRow task={kid} {canEdit} draggable={false} depth={depth + 1} gutter={kidsGutter} {open} {ontoggle} />
-      {/each}
-    </ul>
-  {/if}
 </li>

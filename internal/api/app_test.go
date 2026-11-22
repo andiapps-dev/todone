@@ -181,3 +181,57 @@ func TestVersionIsForSignedInPeopleOnly(t *testing.T) {
 		t.Errorf("/api/version says %q, want %q", v.Version, version.Version)
 	}
 }
+
+// The dev instance is the same app under its own name with red icons; production is untouched by any of it.
+func devAppFS() fstest.MapFS {
+	app := appFS()
+	app["index.html"] = &fstest.MapFile{Data: []byte(`<html lang="en"><head><title>ToDone</title><meta name="apple-mobile-web-app-title" content="ToDone" /></head><body>the app</body></html>`)}
+	app["manifest.webmanifest"] = &fstest.MapFile{Data: []byte(`{"name":"ToDone","short_name":"ToDone","scope":"/"}`)}
+	app["icons/dev/icon-192.png"] = &fstest.MapFile{Data: []byte("red png")}
+	app["icons/badge-96.png"] = &fstest.MapFile{Data: []byte("badge")}
+	return app
+}
+
+func TestDevIsServedUnderItsOwnNameWithRedIcons(t *testing.T) {
+	e := newEnv(t)
+	e.srv.SetApp(devAppFS())
+	e.srv.SetDev(true)
+	e.ts.Config.Handler = e.srv.Handler()
+
+	r := e.raw("", "GET", "/", nil)
+	if r.code != 200 || !strings.Contains(string(r.body), `data-env="dev"`) || !strings.Contains(string(r.body), "<title>ToDone Dev</title>") {
+		t.Fatalf("index: %d %s", r.code, r.body)
+	}
+	if r.h.Get("Cache-Control") != "no-cache" || !strings.HasPrefix(r.h.Get("Content-Type"), "text/html") {
+		t.Fatalf("index headers: %v", r.h)
+	}
+	if r := e.raw("", "GET", "/share?url=x", nil); !strings.Contains(string(r.body), `data-env="dev"`) {
+		t.Fatalf("the share entry point must be marked too: %s", r.body)
+	}
+	m := e.raw("", "GET", "/manifest.webmanifest", nil)
+	if m.code != 200 || !strings.Contains(string(m.body), `"ToDone Dev"`) || m.h.Get("Content-Type") != "application/manifest+json" {
+		t.Fatalf("manifest: %d %s %q", m.code, m.body, m.h.Get("Content-Type"))
+	}
+	if r := e.raw("", "GET", "/icons/icon-192.png", nil); string(r.body) != "red png" {
+		t.Fatalf("icon: %q", r.body)
+	}
+	if r := e.raw("", "GET", "/icons/badge-96.png", nil); string(r.body) != "badge" { // no red version: unchanged
+		t.Fatalf("badge: %q", r.body)
+	}
+}
+
+func TestProductionIsServedExactlyAsBuilt(t *testing.T) {
+	e := newEnv(t)
+	e.srv.SetApp(devAppFS())
+	e.ts.Config.Handler = e.srv.Handler()
+
+	if r := e.raw("", "GET", "/", nil); strings.Contains(string(r.body), "data-env") || strings.Contains(string(r.body), "Dev") {
+		t.Fatalf("production index changed: %s", r.body)
+	}
+	if r := e.raw("", "GET", "/manifest.webmanifest", nil); strings.Contains(string(r.body), "Dev") {
+		t.Fatalf("production manifest changed: %s", r.body)
+	}
+	if r := e.raw("", "GET", "/icons/icon-192.png", nil); string(r.body) != "png" {
+		t.Fatalf("production icon changed: %q", r.body)
+	}
+}

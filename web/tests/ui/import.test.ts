@@ -101,13 +101,13 @@ describe('importing a checklist into a list', () => {
     expect(ui.app.engine!.stats(ui.app.engine!.listIds()[0], ui.app.today())).toMatchObject({ tasks: 0, subtasks: 0 });
   });
 
-  it('adds after what is already in the list', async () => {
+  it('adds as a block at the top, above what is already in the list, in its own order', async () => {
     await listOpen();
     await ui.add('New task', 'Existing');
     await openImport();
     await paste('- New one\n- New two');
     await ui.click(ui.find('.import .btn.primary', 'Import'));
-    expect(topTitles()).toEqual(['Existing', 'New one', 'New two']);
+    expect(topTitles()).toEqual(['New one', 'New two', 'Existing']);
   });
 
   it('works on plain indented text with no bullets', async () => {

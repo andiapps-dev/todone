@@ -11,7 +11,7 @@ afterEach(() => {
 async function list(titles: string[]) {
   ui = await boot();
   await ui.add('New list name', 'Chores');
-  for (const t of titles) await ui.add('New task', t);
+  for (const t of [...titles].reverse()) await ui.add('New task', t); // new tasks go to the top: add last-first to read in order
   const e = ui.app.engine!;
   const id = e.listIds()[0];
   return { e, id, task: (title: string) => e.tasks(id, null).find((t) => t.title === title)! };
