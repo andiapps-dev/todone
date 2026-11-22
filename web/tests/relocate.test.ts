@@ -26,7 +26,7 @@ afterEach(() => {
 /** Party > Day of > At home > (Pies, Napkins);  Party > Before;  Other;  Errands. */
 function plan(e: Engine) {
   const list = e.createList('Plans');
-  const add = (title: string, parent: string | null = null) => e.addTask(list, title, { parent })!;
+  const add = (title: string, parent: string | null = null) => e.addTask(list, title, { parent, index: -1 })!; // appended, so the fixture reads in order
   const party = add('Party');
   const dayOf = add('Day of', party);
   const atHome = add('At home', dayOf);
@@ -70,7 +70,7 @@ describe('putting a task under another', () => {
     const e = await offline();
     const t = plan(e);
     e.moveUnder(t.atHome, null);
-    expect(titles(e, t.list, null)).toEqual(['Party', 'Other', 'Errands', 'At home']);
+    expect(titles(e, t.list, null)).toEqual(['At home', 'Party', 'Other', 'Errands']); // at the top, like any task added to the top level
     expect(titles(e, t.list, t.dayOf)).toEqual([]);
   });
 

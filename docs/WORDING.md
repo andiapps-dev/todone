@@ -5,7 +5,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | Say | Not | Why |
 |---|---|---|
 | **Color** (American spelling) | Colour | The family is American; the app, the Android app and the docs use one spelling. |
-| **done** for a task that is finished: "Done tasks", "Clear done", "N done tasks hidden", the **Done** group in a list | finished, completed, ticked | One word. A *list* whose tasks are all done is **Completed** (the group on the main page). |
+| **done** for a task that is finished: "Done tasks" (list menu section), "Hide done (3)", "Move done to bottom", "Clear done (3)", "N done tasks hidden", "All done 🎉" | finished, completed, ticked | One word. A *list* whose tasks are all done is **Completed** (the group on the main page). |
 | **check / uncheck** the box: "Uncheck all", "Unchecked 3 items" | tick / untick | The control is a checkbox. |
 | **List appearance** (menu item, window title and heading) | Look & feel, "Colour, icon & view" | The menu item and the window it opens have the same name. |
 | **Save links & connect apps** (menu item and page title) | Save links from Chrome | The page makes connection codes for the browser extension *and* the Android voice app, and it is not only Chrome. |
@@ -14,7 +14,9 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **Install ToDone** | Install app | The menu item, the sheet and the banner say the same. |
 | **Automatic** (Appearance: Automatic, Light, Dark) | Match my phone | The usual name; it follows the device, whichever device that is. |
 | **Subtask** for any task nested under another, at any depth; **task** for one directly in the list | step, sub-step, child | One word at every level. The trail at the top of a subtask's details says "Part of …" and names each task above it. |
-| **Show all subtasks / Hide all subtasks** (list menu) | Expand / Collapse | Matches the arrow's own label ("Show the 3 subtasks of …"). Only the relevant one is offered. |
+| **Go into “Party”, 3 subtasks** (a row with things under it) / **Open “Party”** (one without) | Go into / Open | A task with subtasks takes you into it; its details are behind **Details** at the top of that page, or ⋯ → Open details. |
+| **All tasks** (first step of the trail) | All tasks | The top of the list, as the list menu's name for it; the list's own name is already in the bar above. |
+| **Add under “Party”** (add bar inside a task) | Add under | Says where a new task will go (the bottom of its subtasks; at the top of a list a new task goes first). |
 | **counting every level** | in all, total | "2 of 8 done, counting every level": says what the number covers. |
 | **Import a checklist…** (menu item) and **Import into “List”** (heading) | Import from Markdown, Paste outline | It takes Markdown or plain indented text, and only ever goes into an existing list. |
 | **Where shared things go** (the section heading), **Ask me which list each time**, **Save straight to a list** | Default list, Quick save, Auto-save | It is where a share goes, not a list's property. The phone and the extension use the same words. |

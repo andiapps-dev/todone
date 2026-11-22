@@ -72,7 +72,7 @@ describe('typing a date, time or repeat into a new task', () => {
     await typeIn('tomorrow');
     expect(ui.$('.quick-preview')).toBeNull();
     await ui.click(ui.$('.composer-send'));
-    expect(e.tasks(e.listIds()[0], null).map((t) => t.title)).toEqual(['Buy milk', 'tomorrow']);
+    expect(e.tasks(e.listIds()[0], null).map((t) => t.title)).toEqual(['tomorrow', 'Buy milk']); // the newer one is on top
   });
 
   it('is not used for naming a list', async () => {

@@ -5,7 +5,6 @@
   import Composer from './Composer.svelte';
   import InstallBanner from './InstallBanner.svelte';
   import SearchButton from './SearchButton.svelte';
-  import VoiceButton from './VoiceButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
   import { importantItems, overdueItems, reviewItems, todayItems, upcomingGroups } from '../lib/views';
@@ -93,7 +92,7 @@
 {/snippet}
 
 <TopBar brand>
-  {#snippet actions()}<SearchButton /><VoiceButton /><Bell /><SyncStatus /><AccountMenu />{/snippet}
+  {#snippet actions()}<SearchButton /><Bell /><SyncStatus /><AccountMenu />{/snippet}
 </TopBar>
 
 <InstallBanner />
@@ -144,4 +143,4 @@
   {/if}
 {/if}
 
-<Composer label="New list name" placeholder="New list" onsubmit={create} />
+<Composer label="New list name" placeholder="New list" voice="Inbox" onsubmit={create} />

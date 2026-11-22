@@ -63,8 +63,11 @@ Requirements for the initial release.
 - Users can share individual lists with other users.
 - List ownership must be maintained separately from list membership.
 - Shared lists should identify their owner and collaborators.
-- A list's look (color, icon, how finished tasks and finished subtasks are shown) is chosen by its owner and is the
-  same for everyone on it; collaborators see it but cannot change it. Pinning and archiving a list stay personal.
+- A list's look (color and icon) is chosen by its owner and is the same for everyone on it; collaborators see it but
+  cannot change it. Pinning and archiving a list stay personal.
+- A finished task stays where it was ticked (struck through); there is no separate Done section and no choice about how
+  done tasks show. Tidying is explicit: hide done tasks (a view on this device only), move them to the bottom of the level,
+  uncheck all, or clear them, the last three with Undo and acting on the level being looked at.
 
 ### C. Task management
 
@@ -83,7 +86,9 @@ Requirements for the initial release.
   everything under it. Ticking the last open subtask also ticks the task it belongs to (and so on up the levels);
   unticking a subtask, or adding a new one, reopens a ticked parent. The toast says what else changed ("4 subtasks also
   done", "“Party” also done", "“Party” reopened") with one Undo for all of it. A repeating task moves to its next date
-  instead. Lists are never marked complete this way.
+  instead. Lists are never marked complete this way. The rule is an invariant of the data (a task that has live
+  subtasks, all done, is done; repeating tasks excepted): migration 011 applied it once to data written before it
+  existed, with no author, so nobody is told someone finished a task.
 - **Quick actions** on any task without opening it: press and hold (touch) or right-click / the ⋯ button (desktop)
   to schedule, star, tick, duplicate, move under another task (or back to the top level), move to another list, or delete.
 - **Picking several tasks** ("Select several"): tap to pick, then tick, schedule, star, move to another list or delete

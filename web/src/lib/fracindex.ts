@@ -21,6 +21,19 @@ export function between(a: string, b: string): string {
   return mid(a, b);
 }
 
+/**
+ * A key strictly before `b`, growing as slowly as it can when it is used again and again on the key it just made (a
+ * list that always gets its new tasks at the top). Halving the room, as between('', b) does, adds a character about
+ * every 5 additions; stepping down one digit adds one about every 30.
+ */
+export function before(b: string): string {
+  if (!valid(b)) throw new Error('fracindex: malformed key');
+  const d = idx(b[0]);
+  if (d >= 2) return DIGITS[d - 1];
+  if (d === 1) return '0' + DIGITS[Math.floor(DIGITS.length / 2)]; // every key starting with 0 sorts before one starting with 1
+  return '0' + before(b.slice(1)); // b is '0' + something, and keys never end in '0', so there is something
+}
+
 function mid(a: string, b: string): string {
   if (b !== '') {
     // Skip the shared prefix, treating a as zero-padded.

@@ -58,6 +58,20 @@ export function describeDay(date: string, today: string): string {
   return shortDay.format(d);
 }
 
+const longDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
+/**
+ * A day with its weekday ("Friday Nov 27") for a heading that picks out a day among several, such as Upcoming. Today,
+ * Tomorrow and Yesterday keep their names, which say more than a date would.
+ */
+export function describeDayLong(date: string, today: string): string {
+  const named = describeDay(date, today);
+  if (named === 'Today' || named === 'Tomorrow' || named === 'Yesterday') return named;
+  const d = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return named;
+  return longDay.format(d).replace(',', ''); // "Friday, Nov 27" reads better as "Friday Nov 27" in a heading
+}
+
 export interface Preset {
   id: string;
   label: string;

@@ -12,6 +12,8 @@
   }
 
   const appVersion = __APP_VERSION__;
+  // Set on the page by the dev instance's server (never on the real one).
+  const isDev = typeof document !== 'undefined' && document.documentElement.dataset.env === 'dev';
   let serverVersion = $state('');
   // Asked only when the menu is first built; a failure (offline) just leaves the server's number out.
   void app.api?.serverVersion().then((v) => (serverVersion = v)).catch(() => {});
@@ -39,6 +41,6 @@
     <button role="menuitem" onclick={() => { close(); void app.engine?.sync(); }}>Sync now</button>
     <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}>Export my data</a>
     <button role="menuitem" class="danger" onclick={() => { close(); void app.signOut(); }}>Sign out</button>
-    <div class="menu-version dim small">ToDone {appVersion}{serverVersion && serverVersion !== appVersion ? ` · server ${serverVersion}` : ''}</div>
+    <div class="menu-version dim small">ToDone {appVersion}{isDev ? ' · dev' : ''}{serverVersion && serverVersion !== appVersion ? ` · server ${serverVersion}` : ''}</div>
   {/snippet}
 </Menu>

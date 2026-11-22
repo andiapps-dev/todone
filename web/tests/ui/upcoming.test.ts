@@ -88,8 +88,11 @@ describe('Upcoming', () => {
     await ui.go('#/upcoming');
     expect(ui.$('.bar-title')!.textContent).toBe('Upcoming');
     const heads = ui.$$('h2.section').map((h) => h.textContent!.replace(/\s+/g, ' ').trim());
-    expect(heads[0]).toBe('Tomorrow 1');
+    expect(heads[0]).toBe('Tomorrow 1'); // tomorrow keeps its name
     expect(heads).toHaveLength(2);
+    // every other day says which day of the week it is: "Friday Nov 27", not just "Nov 27"
+    const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(`${day(4)}T00:00:00`));
+    expect(heads[1]).toMatch(new RegExp(`^${weekday} [A-Za-z]+ \\d+ 1$`));
     const all = ui.$$('ul.results').map(rows).flat();
     expect(all).toEqual(['Tomorrow thing', 'Midweek']);
   });

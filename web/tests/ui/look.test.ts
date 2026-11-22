@@ -53,9 +53,9 @@ describe('a list someone else owns', () => {
     expect(ui.$('.sidebar a[data-color="blue"]')!.textContent).toContain('🎁');
   });
 
-  it('uses their done-task setting and shows what they chose', async () => {
+  it('shows what they chose, and ignores the done-task settings lists used to carry', async () => {
     const e = await sharedWithMe('editor');
-    expect(e.prefs(LIST)).toMatchObject({ doneMode: 'bottom', hideDoneSubtasks: true, color: 'blue', icon: '🎁' });
+    expect(e.prefs(LIST)).toMatchObject({ color: 'blue', icon: '🎁' });
   });
 
   for (const role of ['editor', 'viewer'] as const) {
@@ -63,10 +63,10 @@ describe('a list someone else owns', () => {
       await sharedWithMe(role);
       await openLook();
       expect(ui.$('.look-note')!.textContent).toContain('Set by Olga');
-      const controls = ui.$$<HTMLButtonElement>('.swatch, .icon-pick, .mode');
+      const controls = ui.$$<HTMLButtonElement>('.swatch, .icon-pick');
       expect(controls.length).toBeGreaterThan(10);
       expect(controls.every((b) => b.disabled)).toBe(true);
-      expect(ui.$<HTMLInputElement>('.look input[type="checkbox"]')!.disabled).toBe(true);
+      expect(ui.$('.look input[type="checkbox"], .look .mode')).toBeNull(); // nothing about done tasks to choose any more
       // What Olga chose is shown as chosen.
       expect(ui.$('[aria-label="List color"] [aria-checked="true"]')!.getAttribute('data-color')).toBe('blue');
       expect(ui.$('[aria-label="List icon"] [aria-checked="true"]')!.textContent).toBe('🎁');

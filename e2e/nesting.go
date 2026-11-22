@@ -18,8 +18,8 @@ func nestingScenarios() {
 	typeInto(sam, `input[aria-label="New list name"]`, "Plans")
 	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter Plans")
 	typeInto(sam, `input[aria-label="New task"]`, "Party")
-	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1`, 3*time.Second), "a list with one task, with no arrow (nothing under it yet)")
-	check(waitJS(sam, `!document.querySelector('.expander')`, 1*time.Second), "a plain list has no arrows and no spare gutter")
+	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1`, 3*time.Second), "a list with one task, with no › (nothing under it yet)")
+	check(waitJS(sam, `!document.querySelector('.zoom-go')`, 1*time.Second), "a plain list has no › and nothing extra")
 
 	// Build Party > Day of > At home > Pies, each step from the details of the one above.
 	click(sam, `document.querySelector('li.task .task-main')`)
@@ -34,52 +34,59 @@ func nestingScenarios() {
 		must(chromedp.Run(sam, chromedp.WaitVisible(`.crumbs`, chromedp.ByQuery)), "open "+step.title)
 	}
 	click(sam, `document.querySelector('.sheet li.sub button[aria-label^="Details for"]')`) // Pies, the fourth level
-	check(waitJS(sam, `document.querySelector('.sheet .sheet-title')?.value === 'Pies' && document.querySelectorAll('.crumbs .crumb').length === 3`, 3*time.Second), "the fourth level opens, with a trail of three tasks above it")
-	check(waitJS(sam, `[...document.querySelectorAll('.crumbs .crumb')].map(c => c.textContent.trim()).join('>') === 'Party>Day of>At home'`, 2*time.Second), "the trail names them outermost first")
+	check(waitJS(sam, `document.querySelector('.sheet .sheet-title')?.value === 'Pies' && document.querySelectorAll('.crumbs .crumb').length === 2 && !!document.querySelector('.crumbs .crumb-more')`, 3*time.Second), "the fourth level opens, with the last two tasks above it in the trail and the first folded into a …")
+	check(waitJS(sam, `[...document.querySelectorAll('.crumbs .crumb')].map(c => c.textContent.trim()).join('>') === 'Day of>At home'`, 2*time.Second), "the trail names them outermost first")
 	check(waitJS(sam, `!document.querySelector('input[aria-label="New subtask"]') && /4 levels/.test(document.querySelector('.deepest')?.innerText ?? '')`, 2*time.Second), "at the deepest level there is no add box, and it says why")
 
-	// Back up the trail: the middle step opens that task.
-	click(sam, `document.querySelectorAll('.crumbs .crumb')[1]`)
+	// Back up the trail: the first step shown opens that task.
+	click(sam, `document.querySelectorAll('.crumbs .crumb')[0]`)
 	check(waitJS(sam, `document.querySelector('.sheet .sheet-title')?.value === 'Day of' && /1 of 3|0 of 2/.test(document.querySelector('.subs-total')?.innerText ?? '')`, 3*time.Second), "a step in the trail opens that task, which counts everything beneath it")
 
-	// In the list: the branches above a task you opened are open, so it is in place when its details close.
+	// Back in the list: closing the details of the deepest task lands on the level it is in, At home.
 	eval(sam, `location.hash = location.hash.replace(/\/t\/.*/, '')`, nil)
 	check(waitJS(sam, `!document.querySelector('.sheet')`, 3*time.Second), "the details close")
-	check(waitJS(sam, `[...document.querySelectorAll('li.task')].map(li => li.dataset.depth).join('') === '1234'`, 3*time.Second), "the tasks above the one you opened are open, so it is in view")
-	check(waitJS(sam, `document.querySelector('li.task .chips')?.innerText.includes('☑ 0/3')`, 3*time.Second), "the task shows how much is under it, across every level")
-	click(sam, `document.querySelector('button[aria-label="List options"]')`)
-	click(sam, `[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes('Hide all subtasks'))`)
-	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1 && !document.querySelector('ul.subtree')`, 2*time.Second), "Hide all subtasks closes every branch")
-	click(sam, `document.querySelector('li.task > .task-line .expander')`)
-	check(waitJS(sam, `document.querySelectorAll('ul.subtree > li.task').length === 1`, 2*time.Second), "opening Party shows Day of, and no more than that")
-	click(sam, `document.querySelector('ul.subtree > li.task > .task-line .expander')`)
-	click(sam, `document.querySelector('ul.subtree ul.subtree > li.task > .task-line .expander')`)
-	check(waitJS(sam, `[...document.querySelectorAll('li.task')].map(li => li.dataset.depth).join('') === '1234'`, 3*time.Second), "opened a level at a time, all four levels show, each one level in")
-	check(waitJS(sam, `(() => { const r = document.querySelector('li.task[data-depth="4"] .title').getBoundingClientRect(); return r.width > 120 && r.right <= window.innerWidth; })()`, 2*time.Second), "even the fourth level leaves room to read the title on a phone")
+	// Look at the list from the top: one task, with a count of everything under it and a › to go into it.
+	eval(sam, `location.hash = '#/l/' + location.hash.split('/')[2]`, nil)
+	check(waitJS(sam, `document.querySelectorAll('ul.tasks > li.task').length === 1 && !document.querySelector('.zoom-head')`, 3*time.Second), "the top of the list shows one task, and nothing nested in view")
+	check(waitJS(sam, `document.querySelector('li.task .ring')?.innerText.trim() === '0/3' && !document.querySelector('li.task > .task-line input.check') && !!document.querySelector('li.task .zoom-go')`, 3*time.Second), "its checkbox is a ring of how much is under it across every level, so it cannot be ticked by accident, and a › goes into it")
+	check(waitJS(sam, `!document.querySelector('ul.subtree, .expander')`, 1*time.Second), "nothing expands in place")
+
+	// Go in a level at a time: each task's subtasks are the page.
+	click(sam, `document.querySelector('li.task .task-main')`)
+	check(waitJS(sam, `document.querySelector('.zoom-title')?.innerText === 'Party' && document.querySelectorAll('ul.tasks > li.task').length === 1 && /\/z\//.test(location.hash)`, 3*time.Second), "tapping Party goes into it: its title is the page, only Day of is listed, and the address says where you are")
+	click(sam, `document.querySelector('ul.tasks > li.task .task-main')`)
+	click(sam, `document.querySelector('ul.tasks > li.task .task-main')`)
+	check(waitJS(sam, `document.querySelector('.zoom-title')?.innerText === 'At home' && [...document.querySelectorAll('.zoom-crumbs a')].map(a => a.innerText).join('>') === 'All tasks>Party>Day of'`, 3*time.Second), "three taps in, you are in At home, with the trail of where you came from")
+	check(waitJS(sam, `(() => { const r = document.querySelector('ul.tasks > li.task .title').getBoundingClientRect(); return r.width > 120 && r.right <= window.innerWidth; })()`, 2*time.Second), "the task at the deepest level has the whole width to read its title")
+	check(waitJS(sam, `/0 of 1 done/.test(document.querySelector('.zoom-stats')?.innerText ?? '') && !!document.querySelector('input[aria-label^="New task under"]')`, 2*time.Second), "the header counts what is under it, and the add box is there for the fourth level")
 
 	// Checking the only open task at the bottom finishes every task above it, and says so.
-	click(sam, `document.querySelector('li.task[data-depth="4"] .check')`)
+	click(sam, `document.querySelector('ul.tasks > li.task .check')`)
 	check(waitJS(sam, `/also done/.test(document.querySelector('.toast')?.innerText ?? '')`, 3*time.Second), "checking the last open task finishes the tasks above it, and says so")
-	check(waitJS(sam, `document.querySelectorAll('li.task').length === 0`, 3*time.Second), "the finished plan leaves the open tasks")
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "everything synced: the server accepted all four levels")
+	eval(sam, `location.hash = '#/l/' + location.hash.split('/')[2]`, nil)
+	check(waitJS(sam, `document.querySelectorAll('ul.tasks > li.task.done').length === 1 && !document.querySelector('.group-head')`, 3*time.Second), "the finished plan stays where it was, struck through, with no separate Done section")
 
-	// It is still finished after a reload, under Done.
+	// It is still finished after a reload.
 	eval(sam, `location.reload()`, nil)
-	check(waitJS(sam, `[...document.querySelectorAll('.group-head')].some(b => /Done/.test(b.innerText) && b.innerText.includes('1'))`, 8*time.Second), "after a reload the finished plan is still there, under Done")
+	check(waitJS(sam, `document.querySelectorAll('ul.tasks > li.task.done').length === 1`, 8*time.Second), "after a reload the finished plan is still there, still done")
 
 	// Unticking the top task opens everything under it again.
-	click(sam, `[...document.querySelectorAll('.group-head')].find(b => /Done/.test(b.innerText))`)
-	click(sam, `document.querySelector('ul.completed li.task[data-depth="1"] > .task-line .check')`)
-	check(waitJS(sam, `document.querySelectorAll('li.task').length === 4 && document.querySelector('li.task[data-depth="1"] > .task-line .chips')?.innerText.includes('☑ 0/3')`, 4*time.Second), "unticking the top task opens every task under it again")
+	click(sam, `document.querySelector('ul.tasks > li.task.done > .task-line .check')`)
+	check(waitJS(sam, `document.querySelectorAll('ul.tasks > li.task').length === 1 && document.querySelector('li.task > .task-line .ring')?.innerText.trim() === '0/3'`, 4*time.Second), "unticking the top task opens every task under it again")
 
 	// Deleting the middle of the tree takes what is under it out of sight, and Undo brings it back.
-	click(sam, `document.querySelector('ul.subtree > li.task > .task-line .task-main')`)
-	must(chromedp.Run(sam, chromedp.WaitVisible(`.trash-btn`, chromedp.ByQuery)), "open Day of")
+	click(sam, `document.querySelector('li.task .task-main')`)
+	click(sam, `document.querySelector('ul.tasks > li.task .task-main')`) // into Day of
+	click(sam, `document.querySelector('.zoom-details')`)
+	must(chromedp.Run(sam, chromedp.WaitVisible(`.trash-btn`, chromedp.ByQuery)), "open Day of's details")
 	click(sam, `document.querySelector('.trash-btn')`)
 	check(waitJS(sam, `/Deleted “Day of” and 2 subtasks/.test(document.querySelector('.toast')?.innerText ?? '')`, 3*time.Second), "deleting says how many go with it")
-	check(waitJS(sam, `document.querySelector('li.task > .task-line .chips') === null`, 3*time.Second), "Party has nothing under it now")
+	check(waitJS(sam, `!document.querySelector('.zoom-head') && document.querySelector('li.task > .task-line .chips') === null`, 3*time.Second), "you land back at the list, and Party has nothing under it now")
 	click(sam, `document.querySelector('.toast .link')`)
-	check(waitJS(sam, `document.querySelector('li.task > .task-line .chips')?.innerText.includes('☑ 0/3')`, 3*time.Second), "Undo brings the whole branch back, with its counts")
+	check(waitJS(sam, `document.querySelector('.zoom-title')?.innerText === 'Day of' && document.querySelectorAll('ul.tasks > li.task').length === 1`, 3*time.Second), "Undo brings the branch back, and puts you back inside it")
+	eval(sam, `location.hash = '#/l/' + location.hash.split('/')[2]`, nil)
+	check(waitJS(sam, `!document.querySelector('.zoom-head') && document.querySelector('li.task > .task-line .ring')?.innerText.trim() === '0/3'`, 3*time.Second), "and the list above counts all of it again")
 
 	// Import a checklist into this list.
 	fmt.Println("importing a checklist into a list")

@@ -53,10 +53,10 @@ describe('list settings (no server needed)', () => {
   it('default to nothing special, and can be changed one setting at a time', async () => {
     const { e } = await device();
     const list = e.createList('L');
-    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, color: '', icon: '', doneMode: 'group', hideDoneSubtasks: false });
+    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, color: '', icon: '' });
     e.setPrefs(list, { pinned: true });
-    e.setPrefs(list, { color: 'blue', doneMode: 'bottom' });
-    expect(e.prefs(list)).toMatchObject({ pinned: true, color: 'blue', doneMode: 'bottom', archived: false });
+    e.setPrefs(list, { color: 'blue', icon: '🎁' });
+    expect(e.prefs(list)).toMatchObject({ pinned: true, color: 'blue', icon: '🎁', archived: false });
     e.setPrefs(list, { pinned: false });
     expect(e.prefs(list).pinned).toBe(false);
     expect(e.prefs(list).color).toBe('blue'); // untouched
@@ -174,17 +174,17 @@ describe('saved links (no server needed)', () => {
 });
 
 describe('adding and clearing in bulk (no server needed)', () => {
-  it('adds many tasks in order at the end, and undoes them', async () => {
+  it('adds many tasks in the order given, as a block at the top, and undoes them', async () => {
     const { e } = await device();
     const list = e.createList('L');
     e.addTask(list, 'Existing');
     const ids = e.addMany(list, ['Milk', 'Eggs', 'Bread']);
     expect(ids).toHaveLength(3);
-    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['Existing', 'Milk', 'Eggs', 'Bread']);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['Milk', 'Eggs', 'Bread', 'Existing']);
     const undo = e.deleteMany(ids);
     expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['Existing']);
     undo();
-    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['Existing', 'Milk', 'Eggs', 'Bread']);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['Milk', 'Eggs', 'Bread', 'Existing']);
   });
 
   it('adds several subtasks under one task', async () => {
@@ -242,7 +242,7 @@ describe('moving a task to another list (no server needed)', () => {
     const { id, undo } = e.moveTask(t, b);
 
     expect(e.tasks(a, null, 'manual')).toEqual([]); // gone from the old list
-    expect(e.tasks(b, null, 'manual').map((x) => x.title)).toEqual(['Already here', 'Party supplies']); // at the end of the new one
+    expect(e.tasks(b, null, 'manual').map((x) => x.title)).toEqual(['Party supplies', 'Already here']); // at the top of the new one
     const moved = e.task(id)!;
     expect(moved).toMatchObject({ listId: b, description: 'for Sat', due: '2026-12-24', completed: false });
     expect(e.tasks(b, id, 'manual').map((x) => [x.title, x.completed])).toEqual([['Balloons', true], ['Cups', false]]);
@@ -477,7 +477,7 @@ describe('works with no server at all', () => {
     e.addTask(list, 'Paper towels', { parent: costco });
 
     expect(e.listIds()).toEqual([list]);
-    expect(e.tasks(list, null).map((t) => t.title)).toEqual(['Shoprite', 'Costco']);
+    expect(e.tasks(list, null).map((t) => t.title)).toEqual(['Costco', 'Shoprite']); // newest first at the top level
     expect(e.tasks(list, shop).map((t) => t.title)).toEqual(['Milk', 'Eggs']);
     expect(e.stats(list, today)).toMatchObject({ tasks: 2, tasksDone: 0, tasksLeft: 2, subtasks: 3, subtasksDone: 0, percent: 0 });
 
@@ -518,16 +518,16 @@ describe('works with no server at all', () => {
     e.setDue(a, '2026-12-05');
     e.setCompleted(b, true);
 
-    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['banana', 'Apple', 'cherry']);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['cherry', 'Apple', 'banana']); // newest first
     expect(e.tasks(list, null, 'alpha').map((t) => t.title)).toEqual(['Apple', 'banana', 'cherry']);
     expect(e.tasks(list, null, 'due').map((t) => t.title)).toEqual(['cherry', 'Apple', 'banana']);
-    expect(e.tasks(list, null, 'status').map((t) => t.title)).toEqual(['Apple', 'cherry', 'banana']);
+    expect(e.tasks(list, null, 'status').map((t) => t.title)).toEqual(['cherry', 'Apple', 'banana']); // open ones in manual order, done last
 
-    e.reorder(c, 0);
-    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['cherry', 'banana', 'Apple']);
+    e.reorder(b, 0);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['banana', 'cherry', 'Apple']);
     e.setSortMode(list, 'alpha'); // a view: the manual order underneath is untouched
     expect(e.tasks(list, null).map((t) => t.title)).toEqual(['Apple', 'banana', 'cherry']);
-    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['cherry', 'banana', 'Apple']);
+    expect(e.tasks(list, null, 'manual').map((t) => t.title)).toEqual(['banana', 'cherry', 'Apple']);
   });
 
   it('bulk check/uncheck affects only that task\'s subtasks, and undo restores them', async () => {
@@ -661,7 +661,7 @@ live_('against the real server', () => {
     await kim.e.sync();
     await sam.e.sync();
     expect(sam.e.task(t)!.completed).toBe(true);
-    expect(sam.e.tasks(list, null).map((x) => x.title)).toEqual(['Milk', 'Eggs']);
+    expect(sam.e.tasks(list, null).map((x) => x.title)).toEqual(['Eggs', 'Milk']); // Kim's new task is on top
 
     await sam.api.unshare(list, USERS.kim.id);
     await kim.e.sync();
@@ -797,13 +797,13 @@ live_('against the real server', () => {
     await sam.api.share(list, 'kim', 'viewer'); // even a view-only member keeps their own pin and archive
     await kim.e.sync();
 
-    sam.e.setPrefs(list, { pinned: true, color: 'red', icon: '🛒', doneMode: 'hide', hideDoneSubtasks: true });
+    sam.e.setPrefs(list, { pinned: true, color: 'red', icon: '🛒' });
     kim.e.setPrefs(list, { archived: true });
     await sam.e.sync();
     await kim.e.sync();
     await samPhone.e.sync();
 
-    const look = { color: 'red', icon: '🛒', doneMode: 'hide', hideDoneSubtasks: true };
+    const look = { color: 'red', icon: '🛒' };
     expect(samPhone.e.prefs(list)).toMatchObject({ pinned: true, archived: false, ...look }); // the owner's other device
     expect(kim.e.prefs(list)).toMatchObject({ archived: true, pinned: false, ...look }); // Kim: her own pin/archive, Sam's look
     expect(sam.e.status.pending).toBe(0);
@@ -821,7 +821,7 @@ live_('against the real server', () => {
     await kim.e.sync();
     await lee.e.sync();
     for (const who of [kim, lee]) {
-      for (const change of [{ color: 'blue' }, { icon: '🏠' }, { doneMode: 'hide' }, { hideDoneSubtasks: true }] as const) {
+      for (const change of [{ color: 'blue' }, { icon: '🏠' }] as const) {
         expect(() => who.e.setPrefs(list, change), `${JSON.stringify(change)}`).toThrow(/Only the list's owner/);
       }
     }
@@ -853,11 +853,11 @@ live_('against the real server', () => {
     };
     raw(sam.e, USERS.sam.id, [['color', 'red'], ['icon', '🛒'], ['done_mode', 'bottom']]);
     raw(kim.e, USERS.kim.id, [['color', 'green']]);
-    expect(sam.e.prefs(list)).toMatchObject({ color: 'red', icon: '🛒', doneMode: 'bottom' }); // the owner still sees theirs at once
+    expect(sam.e.prefs(list)).toMatchObject({ color: 'red', icon: '🛒' }); // the owner still sees theirs at once
     await sam.e.sync();
     await sam.e.sync(); // the copy is made after a sync and sent by the next
     await kim.e.sync();
-    expect(kim.e.prefs(list)).toMatchObject({ color: 'red', icon: '🛒', doneMode: 'bottom' }); // Kim sees Sam's, not her own old green
+    expect(kim.e.prefs(list)).toMatchObject({ color: 'red', icon: '🛒' }); // Kim sees Sam's, not her own old green
 
     // A look chosen since is never overwritten by the old settings, and nothing is copied again.
     sam.e.setPrefs(list, { color: 'blue' });
@@ -965,11 +965,11 @@ live_('against the real server', () => {
     const z = a.e.addTask(list, 'z')!;
     await a.e.sync();
     await b.e.sync();
-    a.e.reorder(z, 0);
+    expect(a.e.tasks(list, null).map((t) => t.title)).toEqual(['z', 'y', 'x']); // newest first
+    a.e.reorder(x, 0);
     await a.e.sync();
     await b.e.sync();
-    expect(b.e.tasks(list, null).map((t) => t.title)).toEqual(['z', 'x', 'y']);
-    void x;
+    expect(b.e.tasks(list, null).map((t) => t.title)).toEqual(['x', 'z', 'y']);
     void y;
   });
 
@@ -1008,7 +1008,7 @@ live_('against the real server', () => {
     expect(a.e.status).toMatchObject({ state: 'idle', pending: 0 });
     const b = await device('sam');
     await b.e.sync();
-    expect(b.e.tasks(list, null).map((t) => t.title)).toEqual(['one', 'two', 'three']);
+    expect(b.e.tasks(list, null).map((t) => t.title)).toEqual(['three', 'two', 'one']); // newest first
   });
 
   it('an offline-first edit never needs the network to appear in the UI', async () => {

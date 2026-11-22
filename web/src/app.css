@@ -83,9 +83,11 @@ input, select, textarea { font: inherit; color: inherit; font-size: 16px; /* 16p
 .brand { font-weight: 800; font-size: 1.5rem; letter-spacing: -0.03em; text-decoration: none; }
 .brand span { color: var(--accent); }
 .brand.big { font-size: 2.2rem; }
-.bar-title { flex: 1; min-width: 0; font-size: 1.35rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* The dev instance (todone-dev) is marked by the server with data-env="dev": a red "Done", so it is never mistaken for the real one. */
+[data-env='dev'] .brand span { color: #ef4444; }
+.bar-title { flex: 1; min-width: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 /* A long name wraps onto a second line (at a slightly smaller size) instead of being cut to "Birthday Pa…". */
-.bar-title.long { font-size: 1.15rem; }
+.bar-title.long { font-size: 1.1rem; }
 .due-quick { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }
 .due-quick .presets { margin: 0; flex-wrap: wrap; }
 .due-quick-label { flex: none; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
@@ -109,6 +111,8 @@ input, select, textarea { font: inherit; color: inherit; font-size: 16px; /* 16p
 .icon-btn.avatar { width: 36px; height: 36px; min-width: 36px; min-height: 36px; margin-left: 4px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); font-size: 0.95rem; font-weight: 700; }
 .icon-btn.avatar:hover { background: var(--accent); filter: brightness(0.95); }
 .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 220px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 6px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.menu.up { top: auto; bottom: calc(100% + 6px); }
+.menu.left { right: auto; left: 0; }
 .menu button, .menu a.menu-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; background: none; border-radius: 10px; text-align: left; cursor: pointer; }
 .menu a.menu-link { text-decoration: none; color: inherit; }
 .menu button:hover, .menu a.menu-link:hover { background: var(--bg); }
@@ -289,8 +293,15 @@ p.dim.small a { color: var(--accent); }
 .modes { display: grid; gap: 8px; margin: 8px 0; }
 .mode { display: grid; text-align: left; gap: 2px; padding: 10px 14px; min-height: 48px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; }
 .mode-label { font-weight: 600; }
-.switch-row { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 6px; }
-.switch-row input { width: 22px; height: 22px; }
+.switch-row { display: flex; align-items: flex-start; gap: 14px; min-height: 48px; margin-top: 6px; padding: 8px 0; }
+.switch-row input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; }
+/* A preference: what it does, then a quieter line about it, always in the same column. */
+.sw-text { display: grid; gap: 2px; min-width: 0; }
+.stack-left.snooze { gap: 8px; }
+/* The time and choice boxes match the rest of the app instead of the browser's plain ones. */
+.pref-input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); color: var(--fg); }
+.quiet-times { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-left: 36px; }
+.quiet-times label { display: flex; align-items: center; gap: 10px; }
 .hidden-note { margin: 12px 4px; }
 ul.tasks.inline { margin-top: 4px; }
 .parent-link { display: block; margin: -4px 0 8px; padding: 6px 0; text-align: left; }
@@ -325,8 +336,6 @@ ul.activity li { display: grid; gap: 2px; padding: 10px 0; border-bottom: 1px so
 .tab.on { color: var(--fg); border-bottom-color: var(--accent); }
 .tab .count { font-size: 0.75rem; background: var(--line); border-radius: 99px; padding: 1px 8px; }
 .footnote { margin: 16px 4px; }
-.quiet-times { display: flex; gap: 16px; flex-wrap: wrap; }
-.quiet-times label { display: flex; align-items: center; gap: 8px; }
 
 .day-picker { display: flex; flex-wrap: wrap; gap: 6px; }
 .day-picker .day { min-width: 44px; padding: 0 10px; justify-content: center; }
@@ -443,36 +452,47 @@ ol.install-steps { padding-left: 1.2em; display: grid; gap: 10px; margin: 8px 0 
 .outline-preview li.done { color: var(--dim); text-decoration: line-through; }
 .import-note { margin: 4px 0; }
 
-/* Nested tasks (see components/TaskRow.svelte). A task that has things under it is a block holding its own line
-   and its subtree; the indent is small so four levels still leave room for a title on a phone. */
+/* Nested tasks (see components/TaskRow.svelte and ZoomHeader.svelte). A task with things under it takes you INTO it:
+   its subtasks become the page, one level at a time, so there is only ever one level to look at. */
 li.task.tree { display: block; min-height: 0; padding: 0; }
 li.task.tree > .task-line { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 14px 6px 12px; }
-.expander { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: 44px; margin: 0 -6px 0 -8px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 1.5rem; line-height: 1; cursor: pointer; border-radius: 10px; }
-.expander span { display: inline-block; transition: transform 0.15s; }
-.expander.open span { transform: rotate(90deg); }
-.expander-gap { flex: none; width: 32px; margin: 0 -6px 0 -8px; }
-/* Each branch gets a visible guide in the accent colour and a faint tint that adds up level by level, so a row's
-   depth and which task it belongs to read at a glance (the plain colours first, for browsers without color-mix). */
-ul.subtree { --rail: var(--line-strong); position: relative; list-style: none; margin: 0 0 0 18px; padding: 0; border-top: 1px solid var(--line); }
-/* The guide is a slim bar with rounded ends, set in from the top and bottom, so it reads as a thread running down
-   the branch and not as a border that stops dead at the edge of the card. */
-ul.subtree::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--rail); pointer-events: none; z-index: 1; }
-@supports (background: color-mix(in srgb, red, blue)) {
-  ul.subtree { --rail: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); background: color-mix(in srgb, var(--accent) 4.5%, transparent); }
-}
 li.task.parent > .task-line .title { font-weight: 600; }
-li.task.nested.parent > .task-line .title { font-weight: 600; }
-ul.subtree > li.task.tree:last-child { border-bottom: 0; }
-li.task.nested > .task-line { min-height: 48px; padding: 2px 10px 2px 8px; gap: 10px; }
-li.task.nested .check { width: 24px; height: 24px; }
-li.task.nested .task-main { padding: 6px 0; }
-li.task.nested .task-main .title { font-size: 0.98rem; }
-@media (max-width: 380px) { ul.subtree { margin-left: 12px; } li.task.nested > .task-line { gap: 8px; } }
-@media (prefers-reduced-motion: reduce) { .expander span { transition: none; } }
+/* The ring that stands in for the checkbox on a task with open subtasks (components/ProgressRing.svelte). It is a little
+   larger than the box, with negative margins so the rows' titles still line up. */
+.ring-btn { flex: none; width: 36px; height: 36px; margin: 0 -5px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
+.ring { position: relative; display: inline-block; width: 36px; height: 36px; }
+.ring svg { width: 36px; height: 36px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 4; }
+.ring-track { stroke: var(--line-strong); }
+.ring-arc { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 0.25s; }
+.ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.6rem; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+@media (prefers-reduced-motion: reduce) { .ring-arc { transition: none; } }
+/* The › at the end of a row that can be gone into. The whole row does it; this only says so. */
+.zoom-go, .zoom-gap { flex: none; width: 22px; }
+.zoom-go { align-self: stretch; display: inline-flex; align-items: center; justify-content: flex-end; padding: 0; border: 0; background: none; color: var(--dim); font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.star-gap { flex: none; width: 40px; }
+
+/* The top of a zoomed-in level: where you are, the task itself, and how much of what is under it is done. */
+.zoom-head { padding: 0 4px 12px; }
+.zoom-crumbs { display: flex; align-items: center; gap: 2px 6px; flex-wrap: wrap; font-size: 0.86rem; margin-bottom: 4px; }
+.zoom-crumbs a { color: var(--accent); font-weight: 600; text-decoration: none; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 0; }
+.zoom-crumbs .crumb-sep { color: var(--dim); }
+.zoom-title-row { display: flex; align-items: flex-start; gap: 10px; }
+.zoom-title { flex: 1; min-width: 0; margin: 2px 0 8px; font-size: 1.55rem; line-height: 1.15; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.zoom-title.done { color: var(--dim); text-decoration: line-through; }
+.zoom-details { flex: none; margin-top: 4px; }
+.zoom-head .bar { margin-top: 2px; }
+.zoom-stats { display: flex; justify-content: space-between; gap: 10px; margin: 6px 0 0; }
 
 /* Where a task sits (the tasks above it), at the top of its details. */
-.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 0 0 8px; font-size: 0.85rem; color: var(--dim); }
-.crumb { max-width: 12em; min-height: 36px; font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where a task sits: one line that shrinks (long names get an ellipsis) and stays clear of the close button. */
+.crumbs { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 6px; margin: 0 0 4px; padding-right: 40px; font-size: 0.85rem; color: var(--dim); white-space: nowrap; overflow: hidden; }
+.crumbs-label { flex: none; }
+.crumb-sep, .crumb-more { flex: none; }
+/* .parent-link is also used on its own, with margins of its own: in the trail it is just the last step. */
+.crumbs .parent-link { display: inline-flex; margin: 0; padding: 8px 6px; }
+.crumb-more { color: var(--dim); font-weight: 700; cursor: default; }
+.crumb { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 2.5em; max-width: 12em; min-height: 36px; font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb-sep { color: var(--line-strong); }
 .deepest { margin: 8px 0 0; }
 .subs-total { margin: -2px 0 6px; }
@@ -554,7 +574,9 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
 .actions { display: grid; gap: 12px; }
 .actions-title { font-size: 1.1rem; overflow-wrap: anywhere; padding-right: 36px; }
 .action-list { display: grid; gap: 2px; }
-.action-list button { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.action-list button .icon { flex: none; width: 22px; height: 22px; color: var(--dim); }
+.action-list button.danger .icon { color: var(--bad); }
+.action-list button { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 10px; background: none; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .action-list button:hover { background: var(--bg); }
 .action-list button.danger { color: var(--bad); }
 li.task.selectable .task-line { cursor: pointer; }
@@ -566,8 +588,16 @@ li.task.selected > .task-line { background: color-mix(in srgb, var(--accent) 14%
   .task-line:hover .row-more, .row-more:focus-visible { opacity: 1; }
 }
 .select-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--kb, 0px); z-index: 13; width: min(640px, 100%); display: flex; align-items: center; gap: 4px; padding: 10px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 10px); background: var(--surface); border-top: 1px solid var(--line-strong); box-shadow: var(--shadow); }
-.select-bar .count { font-weight: 700; margin-right: auto; padding-left: 4px; white-space: nowrap; }
-.select-bar .btn { min-height: 44px; min-width: 40px; padding: 0 8px; }
+.select-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+.select-bar .sb-top { display: flex; align-items: center; gap: 4px; }
+.select-bar .count { font-weight: 700; padding-left: 4px; white-space: nowrap; }
+/* The actions get a word each: five little icons on their own do not say what they do. */
+.select-bar .sb-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.select-bar .sb-actions .menu-root { display: grid; }
+.sb-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-height: 54px; padding: 4px 2px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--fg); font-size: 0.72rem; font-weight: 600; cursor: pointer; }
+.sb-btn:disabled { opacity: 0.45; cursor: default; }
+.sb-btn.danger { color: var(--bad); }
+.sb-btn[aria-pressed="true"] { background: var(--accent-soft); }
 @media (min-width: 960px) {
   .select-bar { left: calc(var(--side) + (100% - var(--side) - var(--panel)) / 2); width: min(var(--main), calc(100% - var(--side) - var(--panel))); }
 }

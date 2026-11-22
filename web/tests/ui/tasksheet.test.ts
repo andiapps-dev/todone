@@ -12,7 +12,7 @@ afterEach(() => {
 async function openFirst(tasks: string[] = ['Eggs'], list = 'Groceries') {
   ui = await boot();
   await ui.add('New list name', list);
-  for (const t of tasks) await ui.add('New task', t);
+  for (const t of [...tasks].reverse()) await ui.add('New task', t); // new tasks go to the top: add last-first to read in order
   await ui.click(ui.$('li.task .task-main'));
   expect(ui.$('.sheet')).not.toBeNull();
   return ui;

@@ -134,36 +134,12 @@ describe('list appearance', () => {
     expect(card!.textContent).toContain('🛒');
   });
 
-  it('shows, hides, or inlines the done tasks', async () => {
-    await listWith('Groceries', ['Milk', 'Eggs']);
-    await ui.click(ui.$('li.task .check'));
+  it('offers a color and an icon, and nothing about how done tasks show (they always stay where they were ticked)', async () => {
+    await listWith('Groceries', ['Milk']);
     await menu('List appearance');
-    await ui.clickText('.mode', 'bottom');
-    await ui.key(document.body, 'Escape');
-    expect(ui.$('ul.tasks.completed.inline li.task.done')).not.toBeNull();
-    await menu('List appearance');
-    await ui.clickText('.mode', 'Hidden');
-    expect(ui.$('.hidden-note')!.textContent).toMatch(/1 done task hidden/);
-    await ui.clickText('.mode', 'group');
-    expect(ui.$('.group-head')).not.toBeNull();
-  });
-});
-
-describe('done tasks', () => {
-  it('Uncheck all and Clear done each report what they did and can be undone', async () => {
-    await listWith('Groceries', ['Rice', 'Beans']);
-    await ui.$$('li.task .check').forEach((c) => (c as HTMLElement).click());
-    await ui.settle();
-    await ui.click(ui.find('.group-head', 'Done'));
-    await menu('Uncheck all');
-    expect(ui.titles()).toEqual(['Rice', 'Beans']);
-    expect(ui.$('.toast')!.textContent).toContain('Unchecked');
-    await ui.$$('li.task .check').forEach((c) => (c as HTMLElement).click());
-    await ui.settle();
-    await menu('Clear done');
-    expect(ui.text()).toContain('Cleared');
-    expect(ui.$('.group-head')).toBeNull();
-    await ui.click(ui.$('.toast .link'));
-    expect(ui.$('.group-head')).not.toBeNull();
+    expect(ui.$('.look [aria-label="List color"]')).not.toBeNull();
+    expect(ui.$('.look [aria-label="List icon"]')).not.toBeNull();
+    expect(ui.$('.look .modes, .look .mode, .look input[type="checkbox"]')).toBeNull();
+    expect(ui.$('.look')!.textContent).not.toContain('Done tasks');
   });
 });

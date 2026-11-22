@@ -306,7 +306,7 @@ describe('opened from the launcher or after a reload', () => {
     setUA(SAFARI);
     ui = await boot();
     await ui.click(ui.$('button[aria-label="Add by voice"]'));
-    expect(ui.$('p.dim.small')!.textContent).toContain('iPhone and Safari');
+    expect(panel()!.querySelector('p.dim.small')!.textContent).toContain('iPhone and Safari');
     rec().say('add milk');
     ui.server.on('/api/capture/say', () => say());
     rec().onend?.();

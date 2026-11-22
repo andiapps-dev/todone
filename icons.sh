@@ -39,4 +39,18 @@ rsvg-convert -w 96 -h 96 assets/badge.svg -o "$OUT/badge-96.png"
 # The browser extension's toolbar icons (web/public/extension).
 mkdir -p public/extension/icons
 for n in 16 32 48 128; do rsvg-convert -w $n -h $n "$SRC" -o "public/extension/icons/icon-$n.png"; done
+# The dev instance (todone-dev) wears a red tick so it is never mistaken for the real app. Same drawing, one
+# colour changed; the server swaps these in for the normal icons when it runs as dev (internal/devskin).
+DEV="$OUT/dev"
+mkdir -p "$DEV"
+DEVSRC="$(mktemp --suffix=.svg)"
+trap 'rm -f "$DEVSRC"' EXIT
+sed 's/#22c55e/#ef4444/g' "$SRC" > "$DEVSRC"
+cp "$DEVSRC" "$DEV/icon.svg"
+rsvg-convert -w 512 -h 512 "$DEVSRC" -o "$DEV/icon-512.png"
+rsvg-convert -w 192 -h 192 "$DEVSRC" -o "$DEV/icon-192.png"
+SRC="$DEVSRC" # on_navy reads $SRC
+on_navy 512 80 "$DEV/icon-maskable-512.png"
+on_navy 180 86 "$DEV/apple-touch-icon.png"
+
 echo "icons written to web/$OUT and web/public/extension/icons"

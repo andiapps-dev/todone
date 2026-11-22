@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { SvelteSet } from 'svelte/reactivity';
-  import { app } from '../app.svelte';
+  import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
-  import { loadOpen, saveOpen } from '../lib/openstate';
+  import { loadHideDone, saveHideDone } from '../lib/hidedone';
+  import { MAX_TASK_DEPTH } from '../lib/schema';
   import type { SortMode, Task } from '../lib/engine';
   import Bell from './Bell.svelte';
   import BulkAdd from './BulkAdd.svelte';
@@ -16,14 +16,14 @@
   import Menu from './Menu.svelte';
   import People from './People.svelte';
   import SearchButton from './SearchButton.svelte';
-  import VoiceButton from './VoiceButton.svelte';
+  import ZoomHeader from './ZoomHeader.svelte';
   import Sheet from './Sheet.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TaskRow from './TaskRow.svelte';
   import TaskSheet from './TaskSheet.svelte';
   import TopBar from './TopBar.svelte';
 
-  let { id, taskId }: { id: string; taskId?: string } = $props();
+  let { id, taskId, zoomId }: { id: string; taskId?: string; zoomId?: string } = $props();
 
   // Leaving the list ends picking several tasks and closes any open quick actions.
   $effect(() => () => {
@@ -38,6 +38,53 @@
   ];
 
   let onlyMine = $state(false); // show just the tasks given to me (shared lists)
+  // Finished tasks stay where they were ticked. This only keeps them out of sight, on this device, until asked for.
+  // svelte-ignore state_referenced_locally
+  let hideDone = $state(loadHideDone(id));
+  function toggleHideDone(): void {
+    hideDone = !hideDone;
+    saveHideDone(id, hideDone);
+    if (hideDone) reordering = false; // what is on screen is no longer every task, so a drop position would mean the wrong place
+  }
+
+  // The task whose subtasks are the page, when the list has been zoomed into one. A link straight to a nested task
+  // lands on the level it is in, so closing its details shows it in place. A task that is gone (or hidden under a
+  // deleted one) is not a place to be: the list's own top level shows instead.
+  const zoom = $derived.by(() => {
+    app.version;
+    const e = app.engine!;
+    const here = (tid: string | null | undefined): Task | null => {
+      const t = tid ? e.task(tid) : undefined;
+      return t && !t.deleted && t.listId === id && e.isVisible(t.id) ? t : null;
+    };
+    const z = here(zoomId);
+    if (z) return z;
+    // Arriving on a link to a nested task (search, a reminder, a notification) lands on its own level. Moving
+    // around inside the app does not: opening a subtask's details leaves the list behind them where it was.
+    const linked = taskId && app.sheetDepth === 0 ? e.task(taskId) : undefined;
+    return linked?.parentId ? here(linked.parentId) : null;
+  });
+  /** Whether a new task here would still be within the four levels. */
+  const canAddHere = $derived.by(() => {
+    app.version;
+    return !zoom || app.engine!.depth(zoom.id) < MAX_TASK_DEPTH;
+  });
+  // Tell the app which level is showing, so details opened from here keep it in their address.
+  $effect(() => {
+    app.shownZoom = zoom?.id ?? null;
+    return () => {
+      app.shownZoom = null;
+    };
+  });
+  // Going into a task starts at the top of what is there, not part-way down the level it came from.
+  let lastZoom: string | null = null;
+  $effect(() => {
+    const now = zoom?.id ?? null;
+    if (now !== lastZoom) {
+      lastZoom = now;
+      document.scrollingElement?.scrollTo?.({ top: 0 });
+    }
+  });
 
   const view = $derived.by(() => {
     app.version;
@@ -45,7 +92,7 @@
     if (!e.listIds().includes(id)) return null;
     const everyone = e.assignable(id).length > 0;
     const mine = (t: Task): boolean => t.assignee === e.userId || e.descendants(t.id).some((d) => d.assignee === e.userId);
-    const rows = e.tasks(id, null).filter((t) => !(onlyMine && everyone) || mine(t)).map((t) => ({ task: t }));
+    const rows = e.tasks(id, zoom?.id ?? null).filter((t) => !(onlyMine && everyone) || mine(t)).map((t) => ({ task: t }));
     return {
       name: e.listName(id),
       role: e.role(id),
@@ -55,10 +102,14 @@
       prefs: e.prefs(id),
       stats: e.stats(id, app.today()),
       info: e.listInfo(id),
-      open: rows.filter((r) => !r.task.completed),
-      done: rows.filter((r) => r.task.completed),
+      rows,
+      doneCount: rows.filter((r) => r.task.completed).length,
+      /** Some finished task here has an unfinished one after it, so "Move done to bottom" would change something. */
+      doneAbove: e.hasDoneAbove(id, zoom?.id ?? null),
     };
   });
+
+  const shown = $derived(view ? (hideDone ? view.rows.filter((r) => !r.task.completed) : view.rows) : []);
 
   const sheet = $derived.by(() => {
     app.version;
@@ -69,48 +120,9 @@
     return { task: t, subs: e.tasks(id, taskId) };
   });
 
-  // Which tasks are expanded to show what is under them: remembered on this device, for this list, and never synced.
-  // svelte-ignore state_referenced_locally
-  const expanded = new SvelteSet<string>(loadOpen(id));
-  const isOpen = (tid: string): boolean => expanded.has(tid);
-  const remember = (): void => saveOpen(id, expanded, (tid) => !!app.engine?.task(tid));
-  function toggleOpen(tid: string): void {
-    if (!expanded.delete(tid)) expanded.add(tid);
-    remember();
-  }
-  /** Every task that has something under it. */
-  function parentsInList(): string[] {
-    const e = app.engine!;
-    return e.searchIndex().filter((i) => i.listId === id && e.tasks(id, i.id).length > 0).map((i) => i.id);
-  }
-  const someClosed = (): boolean => parentsInList().some((tid) => !expanded.has(tid));
-  const someOpen = (): boolean => parentsInList().some((tid) => expanded.has(tid));
-  function expandAll(): void {
-    for (const tid of parentsInList()) expanded.add(tid);
-    remember();
-  }
-  function collapseAll(): void {
-    expanded.clear();
-    remember();
-  }
-  // Opening a task that is nested (from a link, a search result or a reminder) opens the branches above it, so
-  // closing its details shows it in place rather than hidden inside a collapsed task.
-  $effect(() => {
-    if (!taskId || !app.engine) return;
-    let changed = false;
-    for (const a of app.engine.ancestors(taskId)) {
-      if (!expanded.has(a.id)) {
-        expanded.add(a.id);
-        changed = true;
-      }
-    }
-    if (changed) remember();
-  });
-
   // Drag handles take a third of a phone row, and most visits are not about reordering: they appear only in this mode.
   let reordering = $state(false);
 
-  let doneOpen = $state(false);
   let showPeople = $state(false);
   let showLook = $state(false);
   let bulk = $state<{ text: string } | null>(null);
@@ -119,7 +131,7 @@
   let renaming = $state(false);
   let renameText = $state('');
 
-  const add = (text: string, said: Spoken | null = null): boolean => app.addTyped(id, text, said);
+  const add = (text: string, said: Spoken | null = null): boolean => app.addTyped(id, text, said, zoom?.id);
 
   function dropped(tid: string, index: number): void {
     app.run(() => {
@@ -129,14 +141,21 @@
 
   function clearFinished(): void {
     app.run(() => {
-      const { count, undo } = app.engine!.clearFinished(id);
+      const { count, undo } = app.engine!.clearFinished(id, zoom?.id ?? null);
       if (count > 0) app.say(`Cleared ${count} done ${count === 1 ? 'task' : 'tasks'}`, () => app.run(undo));
+    });
+  }
+
+  function moveDoneDown(): void {
+    app.run(() => {
+      const { count, undo } = app.engine!.moveDoneToBottom(id, zoom?.id ?? null);
+      if (count > 0) app.say(`Moved ${count} done ${count === 1 ? 'task' : 'tasks'} to the bottom`, () => app.run(undo));
     });
   }
 
   function uncheckAll(): void {
     app.run(() => {
-      const { count, undo } = app.engine!.uncheckAll(id);
+      const { count, undo } = app.engine!.uncheckAll(id, zoom?.id ?? null);
       if (count > 0) app.say(`Unchecked ${count} ${count === 1 ? 'item' : 'items'}`, () => app.run(undo));
     });
   }
@@ -199,9 +218,9 @@
     <a class="btn" href="#/">Back to lists</a>
   </div>
 {:else}
-  <TopBar title={view.name} back="#/">
+  <TopBar title={view.name} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
     {#snippet actions()}
-      <SearchButton listId={id} /><VoiceButton defaultList={view?.name ?? 'Inbox'} /><Bell /><SyncStatus />
+      <SearchButton listId={id} /><Bell /><SyncStatus />
       <Menu label="List options">
         {#snippet children(close)}
           <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
@@ -216,21 +235,26 @@
               <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
             </button>
           {/each}
-          {#if view.canEdit && view.sort === 'manual' && view.open.length > 1}
+          {#if view.canEdit && view.sort === 'manual' && view.rows.length > 1 && !hideDone}
             <button role="menuitem" onclick={() => { close(); reordering = !reordering; }}>{reordering ? 'Done reordering' : 'Reorder tasks'}</button>
-          {/if}
-          {#if view.stats.subtasks > 0}
-            <hr />
-            {#if someClosed()}<button role="menuitem" onclick={() => { close(); expandAll(); }}>Show all subtasks</button>{/if}
-            {#if someOpen()}<button role="menuitem" onclick={() => { close(); collapseAll(); }}>Hide all subtasks</button>{/if}
           {/if}
           {#if view.canEdit}
             <hr />
-            <button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>
-            <button role="menuitem" onclick={() => { close(); showImport = true; }}>Import a checklist…</button>
-            {#if view.done.length > 0}
-              <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
-              <button role="menuitem" onclick={() => { close(); clearFinished(); }}>Clear done ({view.done.length})</button>
+            {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>{/if}
+            {#if !zoom}<button role="menuitem" onclick={() => { close(); showImport = true; }}>Import a checklist…</button>{/if}
+          {/if}
+          {#if view.doneCount > 0 || hideDone}
+            <div class="menu-label">Done tasks</div>
+            <!-- A plain item that says what it will do (not a tick-box), so the four items of this section line up. -->
+            <button role="menuitem" onclick={() => { close(); toggleHideDone(); }}>{hideDone ? 'Show done' : 'Hide done'}{view.doneCount > 0 ? ` (${view.doneCount})` : ''}</button>
+            {#if view.canEdit}
+              {#if view.sort === 'manual' && view.doneAbove}
+                <button role="menuitem" onclick={() => { close(); moveDoneDown(); }}>Move done to bottom</button>
+              {/if}
+              {#if view.doneCount > 0}
+                <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
+                <button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}>Clear done ({view.doneCount})</button>
+              {/if}
             {/if}
           {/if}
           <hr />
@@ -248,6 +272,9 @@
     {/snippet}
   </TopBar>
 
+  {#if zoom}
+    <ZoomHeader listId={id} task={zoom} />
+  {:else}
   <div class="summary">
     <span class="summary-text">
       {summary}{#if view.stats.overdue > 0}<span class="overdue">&nbsp;·&nbsp;{view.stats.overdue} overdue</span>{/if}
@@ -257,11 +284,12 @@
     {/if}
     {#if view.stats.tasks > 0}<span class="bar" aria-hidden="true"><i style:width="{view.stats.percent}%"></i></span>{/if}
   </div>
+  {/if}
 
-  {#if view.open.length === 0 && view.done.length === 0}
+  {#if view.rows.length === 0}
     <div class="empty-state">
-      <p class="empty-title">Nothing here yet</p>
-      <p class="dim">{view.canEdit ? 'Add your first task below.' : 'Tasks added to this list will show up here.'}</p>
+      <p class="empty-title">{zoom ? 'Nothing under this yet' : 'Nothing here yet'}</p>
+      <p class="dim">{view.canEdit ? (zoom ? (canAddHere ? 'Add a subtask below.' : 'Tasks go four levels deep, and this is the deepest.') : 'Add your first task below.') : 'Tasks added to this list will show up here.'}</p>
     </div>
   {/if}
 
@@ -272,43 +300,28 @@
     </div>
   {/if}
 
-  {#if view.open.length > 0}
-    <ul class="tasks" use:dragSort={{ enabled: reordering && view.canEdit && view.sort === 'manual', onDrop: dropped }}>
-      {#each view.open as row (row.task.id)}
-        <TaskRow task={row.task} canEdit={view.canEdit} draggable={reordering && view.canEdit && view.sort === 'manual'} gutter={view.stats.subtasks > 0} open={isOpen} ontoggle={toggleOpen} />
-      {/each}
-    </ul>
-  {:else if view.done.length > 0}
+  {#if view.rows.length > 0 && view.doneCount === view.rows.length && !hideDone}
     <div class="empty-state slim"><p class="empty-title">All done 🎉</p></div>
   {/if}
 
-  {#if view.done.length > 0 && view.prefs.doneMode === 'hide'}
-    <p class="hidden-note dim small">{view.done.length} done {view.done.length === 1 ? 'task' : 'tasks'} hidden · <button class="link-btn" onclick={() => (showLook = true)}>Change</button></p>
-  {:else if view.done.length > 0 && view.prefs.doneMode === 'bottom'}
-    <ul class="tasks completed inline">
-      {#each view.done as row (row.task.id)}
-        <TaskRow task={row.task} canEdit={view.canEdit} draggable={false} gutter={view.stats.subtasks > 0} open={isOpen} ontoggle={toggleOpen} />
+  {#if shown.length > 0}
+    <ul class="tasks" use:dragSort={{ enabled: reordering && view.canEdit && view.sort === 'manual', onDrop: dropped }}>
+      {#each shown as row (row.task.id)}
+        <TaskRow task={row.task} canEdit={view.canEdit} draggable={reordering && view.canEdit && view.sort === 'manual'} />
       {/each}
     </ul>
-  {:else if view.done.length > 0}
-    <button class="group-head" aria-expanded={doneOpen} onclick={() => (doneOpen = !doneOpen)}>
-      <span class="chev" class:open={doneOpen} aria-hidden="true">›</span>
-      Done
-      <span class="count">{view.done.length}</span>
-    </button>
-    {#if doneOpen}
-      <ul class="tasks completed">
-        {#each view.done as row (row.task.id)}
-          <TaskRow task={row.task} canEdit={view.canEdit} draggable={false} gutter={view.stats.subtasks > 0} open={isOpen} ontoggle={toggleOpen} />
-        {/each}
-      </ul>
-    {/if}
+  {/if}
+
+  {#if hideDone && view.doneCount > 0}
+    <p class="hidden-note dim small">{view.doneCount} done {view.doneCount === 1 ? 'task' : 'tasks'} hidden · <button class="link-btn" onclick={toggleHideDone}>Show</button></p>
   {/if}
 
   {#if view.canEdit && app.selecting}
     <SelectBar />
   {:else if view.canEdit}
-    <Composer label="New task" placeholder="Add a task" smart onsubmit={add} onpastelist={(t) => (bulk = { text: t })} />
+    {#if canAddHere}
+      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : 'Add a task'} smart voice={view.name} onsubmit={add} onpastelist={(t) => (bulk = { text: t })} />
+    {/if}
   {/if}
 
   {#if showPeople}
@@ -316,7 +329,7 @@
   {/if}
 
   {#if bulk}
-    <Sheet title="Add several tasks" onclose={() => (bulk = null)}><BulkAdd listId={id} initial={bulk.text} onclose={() => (bulk = null)} /></Sheet>
+    <Sheet title="Add several tasks" onclose={() => (bulk = null)}><BulkAdd listId={id} parent={zoom?.id ?? null} initial={bulk.text} onclose={() => (bulk = null)} /></Sheet>
   {/if}
 
   {#if showImport}
@@ -343,7 +356,7 @@
   {/if}
 
   {#if sheet}
-    {#key sheet.task.id}<TaskSheet task={sheet.task} subs={sheet.subs} canEdit={view.canEdit} hideDoneSubs={view.prefs.hideDoneSubtasks} onclose={() => app.closeTask(id)} />{/key}
+    {#key sheet.task.id}<TaskSheet task={sheet.task} subs={sheet.subs} canEdit={view.canEdit} onclose={() => app.closeTask(id, zoom?.id)} />{/key}
   {/if}
 
   {#if app.actionsFor}

@@ -26,9 +26,12 @@ function serviceWorker(): Plugin {
       };
       walk(out);
       // The browser extension is a download, not part of the offline app.
-      const precache = files.filter((f) => f !== '/sw.js' && f !== '/index.html' && !f.startsWith('/extension/')).sort();
+      // The red dev icons are only ever served under the normal icon names (by the dev instance), so they are
+      // not cached under their own; they still count towards the version so changing one reaches the dev app.
+      const isDevIcon = (f: string) => f.startsWith('/icons/dev/');
+      const precache = files.filter((f) => f !== '/sw.js' && f !== '/index.html' && !f.startsWith('/extension/') && !isDevIcon(f)).sort();
       const hash = createHash('sha256');
-      for (const f of ['/index.html', ...precache]) {
+      for (const f of ['/index.html', ...precache, ...files.filter(isDevIcon).sort()]) {
         hash.update(f);
         hash.update(readFileSync(join(out, f)));
       }

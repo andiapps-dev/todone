@@ -98,9 +98,22 @@ person can no longer see never fires.
 anything pointing at a missing parent, another list, a loop, or deeper than the limit, and how many live tasks are
 hidden by a deleted ancestor). It never changes data.
 
-**On screen.** A task with things under it has an arrow and a count of how much is done across every level; open
-branches are remembered per list on the device only. Details open one task at a time, with a trail back up and each
-subtask a way further down, so deep trees never depend on a narrow screen holding a deep indent.
+**On screen: zoom, one level at a time.** Nothing expands in place (it did until this change: a tint and a rail per level
+blurred together once several branches were open, and gave nothing to focus on). A task with things under it shows a
+count of how much is done across every level and a ›; tapping it *goes into it*. The page becomes that task: a trail
+back up ("All tasks › Party › Day of"), its title with a **Details** button, a progress bar ("3 of 6 done, counting
+every level"), and only its direct subtasks as rows, with the add bar adding under it. A task without subtasks opens
+its details as before. While a task still has open subtasks its checkbox is a **progress ring** (`ProgressRing`: the count
+of everything under it, with an arc): it is finished by finishing what is under it, so there is nothing to tick by
+accident, and tapping the ring goes into the task like the rest of the row. Finishing it early is ⋯ → *Mark done*; a task
+that is done is an ordinary checked box again, so a tap reopens it. The level is in the address (`#/l/<list>/z/<task>`, with `/t/<task>` on top when details are
+open), so Back goes up a level, a reload, a link and "restore where I was" all land in the right place, and details
+opened from a level keep it. A link straight to a nested task (search, a reminder, a notification) lands on the level
+it is in, so closing its details leaves it in view; that is the only time a level is chosen for you
+(`App.sheetDepth` counts details opened from inside the app, which never are). A level whose task is deleted shows the
+list's top instead, and Undo puts you back inside it. Details open one task at a time, with a trail back up and each
+subtask a way further down, so deep trees never depend on a narrow screen holding a deep indent. Which branches were
+open is no longer a thing, so nothing about it is remembered on the device.
 
 ### Ordering
 
@@ -118,10 +131,26 @@ Principle: the main screens are quiet, and everything else is one tap away.
   with notes, due date, reminder, subtasks (with Check all / Uncheck all and undo)
   and Delete. The sheet is part of the address (`#/l/<list>/t/<task>`), so the
   Back button closes it.
-- **Adding is at the bottom**, where a thumb reaches, and stays focused for rapid entry.
+- **Adding is at the bottom of the screen**, where a thumb reaches, and stays focused for rapid entry The microphone sits in the add bar beside the send button (its panel is rendered after the bar, because the bar is positioned with a transform, which would capture a fixed pop-up inside it), which leaves the top bar to the title, search, the bell and the menu.
+- **Icons.** The app's few action icons are drawn (`Icon.svelte`: one outline style, one stroke weight, coloured by their text) rather than emoji or text glyphs, which look different on every phone. Emoji remain only in content people chose (list icons) and a few labels.
+- **Menus** never run behind a bar fixed at the bottom (`Menu` measures the add bar or selection bar and stops above it), and a menu on a button at the bottom opens upwards (`up`), lined up with its own button (`align`).
+- **Select several** is a two-row bar: the count and cancel on top, then labelled actions. Rows hide their stars while picking but keep the star's space so nothing shifts.
+- **Where a new task goes.** At the top level of a list it goes to the top (newest first, so a long list never hides what
+  was just added, and capture lists such as shared links read newest first; the share sheet, the extension and voice
+  already worked this way). Under a task it goes to the bottom, because subtasks are steps and keep the order they were
+  entered in. There is no per-list setting: the rule follows the level, not what the list is for. Add several and Import a
+  checklist put their block at the top in the order given (they insert last-first); a task moved to another list arrives
+  at the top there, and several moved together keep their order; a copy sits right after the original. Sorted lists
+  (A to Z, due date) are not affected. The order key for "before the first" (`fracindex.before`) steps down one digit at
+  a time, so a list that only ever gets new tasks at the top lengthens its keys by about a character per 30 additions.
 - **List options** (people, sort, rename, delete) live in a ⋯ menu. Sort is a view
-  (My order, A to Z, Due date); finished tasks always sink into a collapsible
-  **Completed** group, which is the "sort by completion status".
+  (My order, A to Z, Due date). **Finished tasks stay where they were ticked**, struck through: there is no Done
+  section and no setting for how they show (a Done group made a ticked task vanish and, with zooming, put one at every
+  level). Tidying up is explicit and lives under **Done tasks** in the list menu, acting on the level you are looking at:
+  **Hide done** (a view on this device only, remembered per list, never synced; it also turns reordering off, since the
+  rows on screen are then not every task), **Move done to bottom** (only in My order and only when a done task has an
+  open one after it; positions are rewritten, with Undo), **Uncheck all** and **Clear done** (with Undo). When every task
+  at a level is done the page says "All done" above them.
 - **Completed lists**: a list whose tasks are all done (and which has at least
   one) moves into a **Completed** group at the bottom of the Lists screen,
   collapsed by default; un-ticking a task brings it back.
@@ -255,9 +284,9 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
 
 ## Organising, finding and following
 
-- **A list's look is the owner's; pinning and archiving are personal.** Color, icon, how finished tasks show and
-  whether finished subtasks show (everything on the List appearance screen) are fields of the list itself
-  (`color`, `icon`, `done_mode`, `hide_done_subtasks`). The server already lets only the owner change a list, so only
+- **A list's look is the owner's; pinning and archiving are personal.** Color and icon (everything on the List
+  appearance screen) are fields of the list itself (`color`, `icon`). Lists used to carry `done_mode` and
+  `hide_done_subtasks` as well; the server still accepts them, so older apps keep working, and the app ignores them. The server already lets only the owner change a list, so only
   the owner can restyle it, and everyone on the list sees the same. Members see the appearance screen read-only,
   with "Set by Olga". Pinned and archived stay one record per person per list (`listpref`, derived id), synced like
   a reminder and never sent to the other members, so even a view-only member has their own.

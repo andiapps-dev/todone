@@ -236,7 +236,8 @@ func main() {
 	eval(`[...document.querySelectorAll('.group-head')].find(b => b.innerText.includes('Completed'))?.click()`)
 	shot("2b-list-completed-open")
 
-	eval(`[...document.querySelectorAll('.task-main')].find(b => b.innerText.includes('Shoprite'))?.click()`)
+	// Costco has nothing under it, so tapping it opens its details (Shoprite has subtasks: tapping that goes into it).
+	eval(`[...document.querySelectorAll('.task-main')].find(b => b.innerText.includes('Costco'))?.click()`)
 	wait(`!!document.querySelector('.sheet')`)
 	shot("3-task-sheet")
 
@@ -272,14 +273,13 @@ func main() {
 	eval(`[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Birthday Party'))?.click()`)
 	wait(`document.querySelectorAll('li.task').length >= 3`)
 	shot("6-nested-collapsed")
-	// Open the first arrow, then the arrows that appear under it, a level at a time.
-	eval(`document.querySelector('li.task .expander')?.click()`)
+	// Go in a level at a time: each task's subtasks become the page.
+	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'Party preparation')?.querySelector(':scope > .task-line .task-main')?.click()`)
 	time.Sleep(300 * time.Millisecond)
-	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'Party preparation')?.querySelector(':scope > .task-line .expander')?.click()`)
+	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'Day of the party')?.querySelector(':scope > .task-line .task-main')?.click()`)
 	time.Sleep(300 * time.Millisecond)
-	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'Day of the party')?.querySelector(':scope > .task-line .expander')?.click()`)
+	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'At home')?.querySelector(':scope > .task-line .task-main')?.click()`)
 	time.Sleep(300 * time.Millisecond)
-	eval(`[...document.querySelectorAll('li.task')].find(li => li.querySelector(':scope > .task-line .title')?.innerText === 'At home')?.querySelector(':scope > .task-line .expander')?.click()`)
 	shot("7-nested-expanded")
 
 	eval(`[...document.querySelectorAll('.task-main')].find(b => b.innerText.includes('Order 3 pies'))?.click()`)
@@ -288,12 +288,19 @@ func main() {
 
 	eval(`history.back()`)
 	wait(`!document.querySelector('.sheet')`)
+	// Back up to the top of the list (the first step of the trail), then into Party preparation and its details.
+	eval(`document.querySelector('.zoom-crumbs a')?.click()`)
+	wait(`!document.querySelector('.zoom-head')`)
 	eval(`[...document.querySelectorAll('.task-main')].find(b => b.innerText.includes('Party preparation'))?.click()`)
+	wait(`!!document.querySelector('.zoom-details')`)
+	eval(`document.querySelector('.zoom-details')?.click()`)
 	wait(`!!document.querySelector('.sheet .subs-section')`)
 	shot("9-task-with-nested-subtasks")
 
 	eval(`history.back()`)
 	wait(`!document.querySelector('.sheet')`)
+	eval(`document.querySelector('.zoom-crumbs a')?.click()`)
+	wait(`!document.querySelector('.zoom-head')`)
 	eval(`document.querySelector('button[aria-label="List options"]')?.click()`)
 	shot("10-list-menu-nested")
 	eval(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes('Import a checklist'))?.click()`)
