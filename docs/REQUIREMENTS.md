@@ -63,6 +63,8 @@ Requirements for the initial release.
 - Users can share individual lists with other users.
 - List ownership must be maintained separately from list membership.
 - Shared lists should identify their owner and collaborators.
+- A list's look (color, icon, how finished tasks and finished subtasks are shown) is chosen by its owner and is the
+  same for everyone on it; collaborators see it but cannot change it. Pinning and archiving a list stay personal.
 
 ### C. Task management
 
@@ -77,6 +79,11 @@ Requirements for the initial release.
 - Tasks and subtasks can be independently completed.
 - A task can hold one saved web link (shared in, or added by hand), starred as Important, and moved to another list
   without losing any of that.
+- **Parents and subtasks stay in step**: ticking a task ticks everything open under it, and unticking it unticks
+  everything under it. Ticking the last open subtask also ticks the task it belongs to (and so on up the levels);
+  unticking a subtask, or adding a new one, reopens a ticked parent. The toast says what else changed ("4 subtasks also
+  done", "“Party” also done", "“Party” reopened") with one Undo for all of it. A repeating task moves to its next date
+  instead. Lists are never marked complete this way.
 - **Quick actions** on any task without opening it: press and hold (touch) or right-click / the ⋯ button (desktop)
   to schedule, star, tick, duplicate, move under another task (or back to the top level), move to another list, or delete.
 - **Picking several tasks** ("Select several"): tap to pick, then tick, schedule, star, move to another list or delete
@@ -99,6 +106,7 @@ Every task and subtask must support:
 - Edit or remove existing reminders.
 - Support recurring reminders in the future (see Should Have).
 - Reminders should be designed to work offline wherever the platform permits.
+- **Morning summary**: one notification a day, at a time the person chooses (07:00 by default) in their own time zone, listing the tasks due today and how many are overdue. Sent only when something is due, only for tasks the person can see and that are not given to someone else, and never late.
 
 **Important:** the PWA must not assume that an iPhone can reliably schedule
 arbitrary local notifications while offline. Notification capabilities and
@@ -159,6 +167,14 @@ This is a critical requirement.
 - Use stable unique identifiers for all entities.
 - Synchronization must be incremental rather than requiring a complete
   database download every time.
+- A person newly added to a list is told by a push notification (when they have notifications on and are not in quiet
+  hours); the list also simply appears in their app.
+- A person who is given a task by someone else is told by a push notification ("Kim gave you a task"; several at once in
+  one sync become one message), under the same rules as the sharing notice, and by a short message while the app is
+  open. Giving a task to yourself, clearing it, or repeating the same assignment tells no one.
+- While the app is open, a short message says when someone else finishes a task on a shared list ("Kim finished
+  “Dishes” in Chores"; several at once become one message). It can be switched off per device, never appears for a
+  person's own edits or for a list's first fetch, and never replaces a message offering Undo.
 
 ### I. List counts and statistics
 

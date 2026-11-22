@@ -143,8 +143,10 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "voice" || only == "nesting" || only == "sharedefault" {
+	if only := os.Getenv("E2E_ONLY"); only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" {
 		switch only {
+		case "signedout":
+			signedOutScenarios()
 		case "voice":
 			voiceScenarios()
 		case "sharedefault":
@@ -582,6 +584,7 @@ func main() {
 	cancel3() // done with the single-user browser
 	sharingScenarios()
 	reminderScenarios()
+	signedOutScenarios()
 	linkScenarios()
 	shareDefaultScenarios()
 	nestingScenarios()

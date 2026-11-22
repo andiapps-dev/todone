@@ -1,6 +1,10 @@
 package api
 
-import "testing"
+import (
+	"testing"
+
+	"todone-web-api/internal/merge"
+)
 
 func TestATaskCanOnlyBeGivenToSomeoneWhoCanWorkOnTheList(t *testing.T) {
 	e := newEnv(t)
@@ -33,5 +37,46 @@ func TestATaskCanOnlyBeGivenToSomeoneWhoCanWorkOnTheList(t *testing.T) {
 	res := sam.push(sam.change("task", task, "assignee", nil))
 	if !res[0].OK {
 		t.Fatalf("unassign: %s", res[0].Error)
+	}
+}
+
+func TestOnlyTheOwnerCanChangeHowAListLooks(t *testing.T) {
+	e := newEnv(t)
+	sam, kim, lee := e.signIn("sam"), e.signIn("kim"), e.signIn("lee")
+	list := sam.newList("Family")
+	sam.share(list, kim, "editor")
+	sam.share(list, lee, "viewer")
+
+	look := func(p *person, kv ...any) (bool, string) {
+		res := p.push(p.change("list", list, kv...))
+		return res[0].OK, res[0].Error
+	}
+	if ok, msg := look(sam, "color", "blue", "icon", "🎁", "done_mode", "bottom", "hide_done_subtasks", true); !ok {
+		t.Fatalf("the owner could not: %s", msg)
+	}
+	for _, p := range []*person{kim, lee} {
+		for _, kv := range [][]any{{"color", "red"}, {"icon", "🏠"}, {"done_mode", "hide"}, {"hide_done_subtasks", false}} {
+			if ok, _ := look(p, kv...); ok {
+				t.Fatalf("%s changed the look with %v", p.user.Username, kv)
+			}
+		}
+	}
+	// Bad values are refused even for the owner.
+	for _, kv := range [][]any{{"color", "chartreuse"}, {"done_mode", "sideways"}, {"icon", "123456789"}, {"hide_done_subtasks", "yes"}} {
+		if ok, _ := look(sam, kv...); ok {
+			t.Fatalf("accepted %v", kv)
+		}
+	}
+	// Everyone sees what the owner chose.
+	for _, p := range []*person{kim, lee} {
+		var fields map[string]merge.FieldState
+		for _, en := range p.pull(nil).Entities {
+			if en.Type == "list" && en.ID == list {
+				fields = en.Fields
+			}
+		}
+		if string(fields["color"].Value) != `"blue"` || string(fields["icon"].Value) != `"🎁"` || string(fields["done_mode"].Value) != `"bottom"` {
+			t.Fatalf("%s sees %+v", p.user.Username, fields)
+		}
 	}
 }

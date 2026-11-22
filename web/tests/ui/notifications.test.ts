@@ -142,7 +142,7 @@ describe('notification preferences', () => {
   it('load the person\'s settings and save each change', async () => {
     ui = await boot({ hash: '#/notifications' });
     const boxes = ui.$$<HTMLInputElement>('section[aria-label="Notification preferences"] input[type="checkbox"]');
-    expect(boxes).toHaveLength(2);
+    expect(boxes).toHaveLength(4);
     expect(boxes[0].checked).toBe(true); // notifications on by default
     expect(ui.$<HTMLSelectElement>('select[aria-label="Snooze length"]')!.value).toBe('10');
 
@@ -157,6 +157,24 @@ describe('notification preferences', () => {
     snooze.dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
     expect(saved().at(-1)).toMatchObject({ snoozeMinutes: 30 });
+  });
+
+  it('have a morning summary that is on at 7am, can be moved, and can be switched off', async () => {
+    ui = await boot({ hash: '#/notifications' });
+    ui.server.on('/api/settings', (body, method) => (method === 'PUT' ? { json: body } : undefined)); // like the real server: answers with what it saved
+    const box = () => ui.$$<HTMLInputElement>('section[aria-label="Notification preferences"] input[type="checkbox"]')[2];
+    expect(box().checked).toBe(true);
+    const time = ui.$<HTMLInputElement>('input[aria-label="Morning summary time"]')!;
+    expect(time.value).toBe('07:00');
+    time.value = '06:15';
+    time.dispatchEvent(new Event('change', { bubbles: true }));
+    await ui.settle();
+    expect(saved().at(-1)).toMatchObject({ digestEnabled: true, digestTime: '06:15' });
+    box().checked = false;
+    box().dispatchEvent(new Event('change', { bubbles: true }));
+    await ui.settle();
+    expect(saved().at(-1)).toMatchObject({ digestEnabled: false, digestTime: '06:15' });
+    expect(ui.$('input[aria-label="Morning summary time"]')).toBeNull(); // nothing to set while it is off
   });
 
   it('turn quiet hours on with sensible defaults, edit them, and turn them off', async () => {

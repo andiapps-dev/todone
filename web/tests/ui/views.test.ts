@@ -127,7 +127,9 @@ describe('search', () => {
 describe('Today', () => {
   it('lists open tasks due today or with a reminder today, and not done ones, with overdue ones in their own section', async () => {
     const s = await seeded();
-    s.e.addReminder(s.sink, iso(Date.now() + 3600_000));
+    // An hour from now, but never past midnight: late in the evening that would be tomorrow, and not "today".
+    const endOfToday = new Date().setHours(23, 59, 0, 0);
+    s.e.addReminder(s.sink, iso(Math.min(Date.now() + 3600_000, endOfToday)));
     await ui.go('#/today');
     await ui.settle();
     const sections = ui.$$('h2.section').map((h) => h.textContent!.replace(/\d+$/, '').trim());

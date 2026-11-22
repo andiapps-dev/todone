@@ -17,15 +17,21 @@ type Settings struct {
 	QuietEnd      string `json:"quietEnd"`
 	TZ            string `json:"tz"` // IANA zone the quiet hours are in
 	SnoozeMinutes int    `json:"snoozeMinutes"`
+	// The morning summary of what is due today (see DigestDue): when on, it is sent at DigestTime in TZ.
+	DigestEnabled bool   `json:"digestEnabled"`
+	DigestTime    string `json:"digestTime"` // "HH:MM"
 }
 
 // DefaultSettings applies until a person changes something.
-var DefaultSettings = Settings{PushEnabled: true, SnoozeMinutes: 10}
+// DefaultDigestTime is when the morning summary goes out unless the person picks another time.
+const DefaultDigestTime = "07:00"
+
+var DefaultSettings = Settings{PushEnabled: true, SnoozeMinutes: 10, DigestEnabled: true, DigestTime: DefaultDigestTime}
 
 func (s *Store) Settings(ctx context.Context, userID string) (Settings, error) {
 	var st Settings
-	err := s.db.QueryRowContext(ctx, `SELECT push_enabled, quiet_start, quiet_end, tz, snooze_minutes FROM user_settings WHERE user_id=$1`, userID).
-		Scan(&st.PushEnabled, &st.QuietStart, &st.QuietEnd, &st.TZ, &st.SnoozeMinutes)
+	err := s.db.QueryRowContext(ctx, `SELECT push_enabled, quiet_start, quiet_end, tz, snooze_minutes, digest_enabled, digest_time FROM user_settings WHERE user_id=$1`, userID).
+		Scan(&st.PushEnabled, &st.QuietStart, &st.QuietEnd, &st.TZ, &st.SnoozeMinutes, &st.DigestEnabled, &st.DigestTime)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DefaultSettings, nil
 	}
@@ -51,6 +57,11 @@ func ValidateSettings(st Settings) error {
 	if st.TZ != "" && len(st.TZ) > 64 {
 		return fmt.Errorf("%w: unknown time zone", ErrBadRequest)
 	}
+	if st.DigestTime != "" { // empty means the default time
+		if _, err := recur.ParseClock(st.DigestTime); err != nil {
+			return fmt.Errorf("%w: the daily summary time %v", ErrBadRequest, err)
+		}
+	}
 	if st.SnoozeMinutes < 1 || st.SnoozeMinutes > 1440 {
 		return fmt.Errorf("%w: snooze must be 1 to 1440 minutes", ErrBadRequest)
 	}
@@ -61,14 +72,17 @@ func (s *Store) SaveSettings(ctx context.Context, userID string, st Settings) er
 	if err := ValidateSettings(st); err != nil {
 		return err
 	}
+	if st.DigestTime == "" {
+		st.DigestTime = DefaultDigestTime
+	}
 	var old string
 	if err := s.db.QueryRowContext(ctx, `SELECT tz FROM user_settings WHERE user_id=$1`, userID).Scan(&old); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `
-INSERT INTO user_settings(user_id,push_enabled,quiet_start,quiet_end,tz,snooze_minutes) VALUES($1,$2,$3,$4,$5,$6)
-ON CONFLICT (user_id) DO UPDATE SET push_enabled=$2, quiet_start=$3, quiet_end=$4, tz=$5, snooze_minutes=$6`,
-		userID, st.PushEnabled, st.QuietStart, st.QuietEnd, st.TZ, st.SnoozeMinutes); err != nil {
+INSERT INTO user_settings(user_id,push_enabled,quiet_start,quiet_end,tz,snooze_minutes,digest_enabled,digest_time) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+ON CONFLICT (user_id) DO UPDATE SET push_enabled=$2, quiet_start=$3, quiet_end=$4, tz=$5, snooze_minutes=$6, digest_enabled=$7, digest_time=$8`,
+		userID, st.PushEnabled, st.QuietStart, st.QuietEnd, st.TZ, st.SnoozeMinutes, st.DigestEnabled, st.DigestTime); err != nil {
 		return err
 	}
 	// A changed zone moves reminders that follow the person to it.

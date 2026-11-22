@@ -107,15 +107,32 @@ func (s *Store) Push(ctx context.Context, userID string, changes []merge.Change)
 		}
 		groups[listID] = append(groups[listID], i)
 	}
+	var assigned []Assignment
 	for _, listID := range order {
-		if err := s.pushList(ctx, userID, listID, groups[listID], changes, results); err != nil {
+		if err := s.pushList(ctx, userID, listID, groups[listID], changes, results, &assigned); err != nil {
 			return results, err
 		}
+	}
+	if len(assigned) > 0 && s.onAssigned != nil {
+		s.onAssigned(assigned) // after commit; it must not block
 	}
 	return results, nil
 }
 
-func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int, changes []merge.Change, results []ChangeResult) error {
+// Assignment is a task that was just given to someone by somebody else.
+type Assignment struct {
+	ListID     string
+	TaskID     string
+	Title      string
+	AssigneeID string
+	ByID       string
+}
+
+// SetAssignHandler registers a callback invoked (after commit, once per push) with the tasks that were just given
+// to someone other than the person who made the change. It must not block.
+func (s *Store) SetAssignHandler(f func([]Assignment)) { s.onAssigned = f }
+
+func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int, changes []merge.Change, results []ChangeResult, assigned *[]Assignment) error {
 	if !merge.ValidID(listID) {
 		for _, i := range idxs {
 			reject(&results[i], "invalid list id")
@@ -170,6 +187,7 @@ func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int,
 
 	newVersion := version + 1
 	bumped := false
+	var fresh []Assignment // reported only once the transaction has committed
 	now := s.now()
 
 	for _, i := range idxs {
@@ -234,12 +252,26 @@ UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role='editor')
 			f.By = userID
 			tagged.Fields[k] = f
 		}
+		prevAssignee := ""
+		if existing != nil {
+			if f, ok := existing.Fields["assignee"]; ok {
+				prevAssignee = mustString(f.Value)
+			}
+		}
 		out, err := merge.Apply(existing, tagged, now)
 		if err != nil {
 			reject(res, "%v", err)
 			continue
 		}
 		res.OK = true
+		// A task given to someone else: the value that won is a different person than before, and not the one pushing.
+		if c.Type == merge.TypeTask && out.Changed {
+			if f, ok := out.Row.Fields["assignee"]; ok {
+				if who := mustString(f.Value); who != "" && who != prevAssignee && who != userID {
+					fresh = append(fresh, Assignment{ListID: listID, TaskID: c.ID, Title: mustString(out.Row.Fields["title"].Value), AssigneeID: who, ByID: userID})
+				}
+			}
+		}
 
 		if out.Changed {
 			fieldsJSON, err := json.Marshal(out.Row.Fields)
@@ -286,6 +318,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (entity_type,entity_id,field,lose
 	if bumped {
 		s.emit(Event{ListID: listID, Version: newVersion}) // after commit: readers can already see it
 	}
+	*assigned = append(*assigned, fresh...)
 	return nil
 }
 

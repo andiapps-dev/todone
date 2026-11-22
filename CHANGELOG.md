@@ -5,6 +5,37 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.2.0] — 2026-11-21 — a Stats screen, shared-list notifications, a morning summary, and subtasks that follow their parent
+
+- **A Stats screen** (account menu → *Stats & storage*). It counts your lists (yours, shared by you, shared with you,
+  archived) and tasks (to do, done, subtasks, overdue, due today, important, repeating, given to someone, saved links,
+  notes, reminders), shows what was added and finished in the last week and month, the longest-waiting task and the
+  list with most left to do, and how much room ToDone takes in this browser: the browser's own figure and allowance,
+  the size of your lists and tasks, changes waiting to sync, whether the browser promised not to clear the data, and
+  the size of each list. It is worked out from this device's copy, so it works offline.
+- **A list's look is the owner's.** The color, icon and how finished tasks show (everything on *List appearance*) are
+  now set by the owner of a list and are the same for everyone on it. Other people see them read-only, with "Set by
+  Olga". Pinning and archiving a list are still your own. A look an owner already chose is kept: it is copied onto the
+  list automatically the next time they open the app. A color or icon someone else had picked for a list you own is no
+  longer used.
+- **Shared lists tell you things.** When someone gives you a task, you get a notification ("Kim gave you a task",
+  or "Kim gave you 5 tasks" when several arrive together) and, while the app is open, a short message. When someone
+  shares a list with you, you get a notification ("Sam shared a list
+  with you": the list name, and whether you can edit it), unless notifications are off or it is your quiet hours.
+  While the app is open, a short message says when someone else finishes a task on a shared list ("Kim finished
+  “Dishes” in Chores", or one line for many); it never shows for your own changes, and you can switch it off on the
+  Notifications screen.
+- **Parents and subtasks stay in step.** Ticking a task ticks everything under it, and unticking it unticks everything
+  under it. Tick the last open subtask and the task it belongs to is ticked too (and so on up the levels). Unticking a
+  subtask, or adding a new one, reopens a ticked parent. The toast says what else changed (“4 subtasks also done”,
+  “Party” also done) with one Undo for all of it. A repeating task moves to its next date instead. Lists are not
+  marked complete.
+- **Morning summary.** At 7am in your own time zone (you can change the time, or switch it off, on the Notifications
+  screen) ToDone sends one notification listing what is due today, with how many are overdue; tapping it opens
+  Today. If nothing is due there is no notification. It leaves out tasks given to someone else, waits out quiet hours,
+  and is skipped rather than sent late if the server was down at the time.
+- **Fixed: the sign-in page was off-centre** on a wide window, as if the lists sidebar were there. It is centred again.
+
 ## [1.1.0] — 2026-11-21 — plain-words add, repeating tasks, assigning, quick actions, and a wide-screen layout
 
 - **Today, Upcoming and quicker scheduling** (from a UX review against Todoist): Today now shows **Overdue** tasks above

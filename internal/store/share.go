@@ -69,3 +69,16 @@ INSERT INTO user_settings(user_id, share_list, share_ask) VALUES($1,$2,$3)
 ON CONFLICT (user_id) DO UPDATE SET share_list=$2, share_ask=$3`, userID, list, in.Ask)
 	return err
 }
+
+// MemberRole is a person's role on a list: "owner", "editor", "viewer", or "" when they are not on it (or it does
+// not exist).
+func (s *Store) MemberRole(ctx context.Context, listID, userID string) (string, error) {
+	r, err := listRole(ctx, s.db, listID, userID)
+	if errors.Is(err, ErrNotFound) {
+		return "", nil
+	}
+	return r, err
+}
+
+// ListName is a list's current name ("" if it has none or does not exist).
+func (s *Store) ListName(ctx context.Context, listID string) string { return s.listName(ctx, listID) }

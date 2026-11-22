@@ -6,6 +6,7 @@
   import ListView from './components/ListView.svelte';
   import Lists from './components/Lists.svelte';
   import Notifications from './components/Notifications.svelte';
+  import Stats from './components/Stats.svelte';
   import Reminders from './components/Reminders.svelte';
   import SayPanel from './components/SayPanel.svelte';
   import Search from './components/Search.svelte';
@@ -18,6 +19,9 @@
 
   // Desktop keyboard shortcuts (see lib/shortcuts.ts). They never fire while typing, or with a menu or dialog open.
   const keys = new Shortcuts();
+  // The lists sidebar exists only for a signed-in person; the page makes room for it only then (the sign-in and
+  // loading screens are centred on the whole window).
+  const withSidebar = $derived(app.phase === 'ready' && !!app.user);
   let help = $state(false);
   function onKey(ev: KeyboardEvent): void {
     if (app.phase !== 'ready') return;
@@ -43,8 +47,8 @@
 
 <svelte:window onkeydown={onKey} />
 
-{#if app.phase === 'ready' && app.user}<Sidebar />{/if}
-<div class="shell" data-route={app.route.name}>
+{#if withSidebar}<Sidebar />{/if}
+<div class="shell" class:with-sidebar={withSidebar} data-route={app.route.name}>
   {#if app.updateReady}
     <button class="notice update-notice" onclick={() => location.reload()}>A new version of ToDone is ready. <b>Reload</b></button>
   {/if}
@@ -68,6 +72,8 @@
       <Connect />
     {:else if app.route.name === 'notifications'}
       <Notifications />
+    {:else if app.route.name === 'stats'}
+      <Stats />
     {:else if app.route.name === 'review'}
       <Conflicts />
     {:else if app.route.name === 'list'}

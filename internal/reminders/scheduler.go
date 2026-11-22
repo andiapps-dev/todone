@@ -125,28 +125,42 @@ func (s *Scheduler) RunOnce(ctx context.Context) (int, error) {
 			Tag: "reminder-" + d.ID, ID: d.ID, SnoozeLabel: s.snoozeLabel(d.Prefs.SnoozeMinutes), NoDone: d.ReadOnly,
 		})
 
-		delivered, transient := false, false
-		for _, sub := range subs {
-			status, err := s.Sender.Send(ctx, sub, payload)
-			switch {
-			case err != nil:
-				transient = true
-				slog.Warn("push send failed", "sub", sub.ID, "err", err)
-			case status == 404 || status == 410: // the browser unsubscribed
-				_ = s.Store.DropSubscription(ctx, sub.Endpoint)
-			case status >= 200 && status < 300:
-				delivered = true
-				sent++
-				s.Store.TouchSubscription(ctx, sub.Endpoint)
-			case status == 429 || status >= 500:
-				transient = true
-				slog.Warn("push service busy", "sub", sub.ID, "status", status)
-			default:
-				slog.Warn("push rejected", "sub", sub.ID, "status", status)
-			}
-		}
+		delivered, transient, n := s.deliver(ctx, subs, payload)
+		sent += n
 		// Announced if any device took it, or nothing is retryable (all gone or refused).
 		finish(d, delivered || !transient)
 	}
-	return sent, nil
+	n, err := s.digestPass(ctx)
+	return sent + n, err
+}
+
+// deliver sends one payload to every device a person has registered (see Deliver).
+func (s *Scheduler) deliver(ctx context.Context, subs []store.Subscription, payload []byte) (delivered, transient bool, sent int) {
+	return Deliver(ctx, s.Store, s.Sender, subs, payload)
+}
+
+// Deliver sends one payload to every device a person has registered, and tidies up after what the push services
+// say (a device that has unsubscribed is forgotten). delivered: at least one device took it. transient: something
+// failed in a way worth retrying. sent: how many devices accepted it.
+func Deliver(ctx context.Context, st *store.Store, sender Sender, subs []store.Subscription, payload []byte) (delivered, transient bool, sent int) {
+	for _, sub := range subs {
+		status, err := sender.Send(ctx, sub, payload)
+		switch {
+		case err != nil:
+			transient = true
+			slog.Warn("push send failed", "sub", sub.ID, "err", err)
+		case status == 404 || status == 410: // the browser unsubscribed
+			_ = st.DropSubscription(ctx, sub.Endpoint)
+		case status >= 200 && status < 300:
+			delivered = true
+			sent++
+			st.TouchSubscription(ctx, sub.Endpoint)
+		case status == 429 || status >= 500:
+			transient = true
+			slog.Warn("push service busy", "sub", sub.ID, "status", status)
+		default:
+			slog.Warn("push rejected", "sub", sub.ID, "status", status)
+		}
+	}
+	return delivered, transient, sent
 }

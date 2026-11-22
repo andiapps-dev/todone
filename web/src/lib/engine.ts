@@ -15,6 +15,7 @@ import * as frac from './fracindex';
 import { Clock } from './hlc';
 import { MAX_TASK_DEPTH, SCHEMAS } from './schema';
 import { apply, ChangeError } from './merge';
+import { stampMs, type StatsInput } from './stats';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
 import { listPrefId } from './uuid5';
 import { nextDue, type TaskRepeat } from './recurtask';
@@ -56,6 +57,14 @@ export interface Task {
   lastDone: string | null;
   position: string;
   deleted: boolean;
+}
+
+/** A task someone else finished, as it arrived (`by` is their user id; use Engine.personName for a name). */
+export interface OthersDone {
+  taskId: string;
+  listId: string;
+  title: string;
+  by: string;
 }
 
 export interface ListStats {
@@ -208,6 +217,20 @@ export class Engine {
   private inflight: Promise<void> | null = null;
   private again = false;
   private persistFailure: string | null = null;
+
+  /**
+   * Called when changes arriving from the server show that someone else finished tasks (never for this person's own
+   * edits coming back, and never for a list being fetched for the first time). One call per arrival, so a person
+   * who ticks twenty things at once is one event list, not twenty.
+   */
+  onOthersDone: ((events: OthersDone[]) => void) | null = null;
+
+  /**
+   * Called when changes arriving from the server show that someone else gave tasks to this person (a task that had
+   * someone else, or no one, on it now has them; or a new task arrives with them on it). Same quiet rules as
+   * onOthersDone: never for this person's own edits, never for a list's first fetch.
+   */
+  onAssignedToMe: ((events: OthersDone[]) => void) | null = null;
 
   /** Changes the server refused (kept for diagnostics and the UI). */
   readonly rejections: Rejection[] = [];
@@ -564,6 +587,61 @@ export class Engine {
     return { remindDays: [...days], remindMs: first };
   }
 
+  /** Everything the Stats screen counts, read from this device's copy (see lib/stats.ts). */
+  statsInput(): StatsInput {
+    const lists: StatsInput['lists'] = [];
+    const tasks: StatsInput['tasks'] = [];
+    const rowCounts: Record<string, number> = {};
+    const listBytes: Record<string, number> = {};
+    let rowBytes = 0;
+    for (const [k, r] of this.rows) {
+      rowCounts[r.type] = (rowCounts[r.type] ?? 0) + 1;
+      const bytes = JSON.stringify(r).length;
+      rowBytes += bytes;
+      const owner = this.listOf.get(k);
+      if (owner) listBytes[owner] = (listBytes[owner] ?? 0) + bytes;
+    }
+    for (const [id, info] of this.lists) {
+      const r = this.rows.get(key(TYPE_LIST, id));
+      if (!r) continue;
+      lists.push({
+        id,
+        name: val(r, 'name', ''),
+        role: info.role,
+        others: info.members.filter((m) => m.userId !== info.owner.userId).length,
+        archived: this.prefs(id).archived,
+        deleted: val(r, 'deleted', false),
+      });
+      const tree = this.tree(id);
+      for (const t of tree.byId.values()) {
+        const row = this.rows.get(key(TYPE_TASK, t.id))!;
+        tasks.push({
+          listId: id,
+          parentId: t.parentId,
+          visible: tree.visible.get(t.id) === true,
+          deleted: t.deleted,
+          completed: t.completed,
+          important: t.important,
+          due: t.due,
+          repeating: t.repeat !== '',
+          assigned: t.assignee !== null,
+          hasLink: !!t.url,
+          hasNotes: t.description.trim() !== '',
+          depth: this.depth(t.id),
+          createdMs: stampMs(row.fields['list_id']?.stamp),
+          completedMs: t.completed ? stampMs(row.fields['completed']?.stamp) : 0,
+        });
+      }
+    }
+    return { lists, tasks, reminders: this.rowsOfType(TYPE_REMINDER), rowCounts, rowBytes, listBytes, pending: this.outbox.length };
+  }
+
+  private rowsOfType(type: string): number {
+    let n = 0;
+    for (const r of this.rows.values()) if (r.type === type && !val(r, 'deleted', false)) n++;
+    return n;
+  }
+
   /** Per-list counts, computed from local data so they are right offline. */
   stats(listId: string, today: string): ListStats {
     const tree = this.tree(listId);
@@ -684,6 +762,18 @@ export class Engine {
     return this.allTasks(listId).find((t) => !t.deleted && t.url !== null && linkKey(t.url) === want);
   }
 
+  /**
+   * Untick `parentId` and every ticked task above it: something new and open has appeared under it. It goes all the
+   * way up, past a parent that is already open, because older data can have a ticked grandparent over an open parent.
+   */
+  private reopenAbove(parentId: string | null): void {
+    let cur = parentId === null ? undefined : this.task(parentId);
+    while (cur && !cur.deleted) {
+      if (cur.completed) this.edit(cur.id, [['completed', false]]);
+      cur = cur.parentId === null ? undefined : this.task(cur.parentId);
+    }
+  }
+
   addTask(listId: string, title: string, opts: { parent?: string | null; index?: number; url?: string | null; description?: string; due?: string | null; repeat?: TaskRepeat; repeatEvery?: number; repeatDays?: number[] } = {}): string | null {
     this.requireEditable(listId);
     const parent = opts.parent ?? null;
@@ -694,6 +784,7 @@ export class Engine {
     const pos = this.positionAt(listId, parent, opts.index ?? -1);
     if (pos === null) return null;
     const id = crypto.randomUUID();
+    this.reopenAbove(parent); // a ticked task that gets a new open subtask is no longer finished
     const extra: [string, unknown][] = [];
     if (opts.url) extra.push(['url', opts.url]);
     if (opts.description) extra.push(['description', opts.description]);
@@ -733,8 +824,8 @@ export class Engine {
       const id = this.addTask(listId, node.title, { parent });
       if (!id) return; // could not be placed: what hangs below it cannot be either
       ids.push(id);
-      if (node.done) this.setCompleted(id, true);
       for (const child of node.children) add(child, id);
+      if (node.done) this.setCompleted(id, true); // after its children: adding one under a ticked task would reopen it
     };
     for (const node of nodes) add(node, null);
     return ids;
@@ -961,12 +1052,8 @@ export class Engine {
     this.edit(id, kv);
   }
 
-  /**
-   * Tick or untick a task. Ticking a repeating task does not finish it: it moves to its next due date, its subtasks
-   * are unticked ready for next time, and the day is remembered. Returns the new due date when that happened, plus an
-   * undo that puts everything back.
-   */
-  complete(id: string, done: boolean, today: string): { next: string | null; undo: () => void } {
+  /** Tick or untick exactly this task (see `complete` for what the person-facing action also does). */
+  private completeOne(id: string, done: boolean, today: string): { next: string | null; undo: () => void } {
     const t = this.task(id);
     if (!t) throw new Error('unknown task');
     const next = done && !t.completed && t.repeat ? nextDue(t.due ?? '', t.repeat, t.repeatEvery, t.repeatDays, today) : null;
@@ -990,6 +1077,66 @@ export class Engine {
         );
       },
     };
+  }
+
+  /**
+   * Tick or untick a task. Ticking a repeating task does not finish it: it moves to its next due date, its subtasks
+   * are unticked ready for next time, and the day is remembered.
+   *
+   * Parents and subtasks stay in step. Ticking a task ticks everything open under it, and unticking it unticks
+   * everything under it (`subsTicked` / `subsUnticked` count them). Going the other way, ticking the last open
+   * subtask ticks the task it belongs to (and so on up the levels, a repeating parent moving to its next date
+   * instead), and unticking a subtask reopens a parent that was ticked. `also` names the parents that were ticked,
+   * `reopened` those that were reopened, so the app can say so; `undo` puts everything back.
+   */
+  complete(id: string, done: boolean, today: string): { next: string | null; undo: () => void; also: string[]; reopened: string[]; subsTicked: number; subsUnticked: number } {
+    const first = this.completeOne(id, done, today);
+    const undos = [first.undo];
+    const also: string[] = [];
+    const reopened: string[] = [];
+    let subsTicked = 0;
+    let subsUnticked = 0;
+    // Down: what is under the task follows it (a repeating task already unticked its subtasks for the next round).
+    if (first.next === null) {
+      const below = this.descendants(id).filter((s) => s.completed !== done);
+      if (below.length > 0) {
+        const listId = this.task(id)!.listId;
+        this.commit(below.map((s) => this.mk(TYPE_TASK, s.id, [['completed', done]])), listId);
+        undos.push(() => {
+          const back = below.filter((s) => this.task(s.id)).map((s) => this.mk(TYPE_TASK, s.id, [['completed', !done]]));
+          if (back.length) this.commit(back, listId);
+        });
+        if (done) subsTicked = below.length;
+        else subsUnticked = below.length;
+      }
+    }
+    let cur = this.task(id);
+    if (done && first.next === null) {
+      while (cur && cur.parentId !== null) {
+        const parent = this.task(cur.parentId);
+        if (!parent || parent.deleted) break;
+        if (!parent.completed) {
+          if (this.tasks(parent.listId, parent.id).some((k) => !k.completed)) break; // something under it is still open
+          const r = this.completeOne(parent.id, true, today);
+          undos.push(r.undo);
+          also.push(parent.title);
+          if (r.next !== null) break; // a repeating parent moved on instead of finishing: nothing above it changes
+        }
+        cur = this.task(parent.id); // an already-ticked parent is fine as it is, but the task above it may now be finished
+      }
+    } else if (!done) {
+      while (cur && cur.parentId !== null) {
+        const parent = this.task(cur.parentId);
+        if (!parent || parent.deleted) break;
+        if (parent.completed) {
+          const r = this.completeOne(parent.id, false, today);
+          undos.push(r.undo);
+          reopened.push(parent.title);
+        }
+        cur = parent; // keep going past an open parent: a ticked grandparent over it is still wrong
+      }
+    }
+    return { next: first.next, also, reopened, subsTicked, subsUnticked, undo: () => [...undos].reverse().forEach((u) => u()) };
   }
 
   /** The people a task in this list can be given to (the owner and editors), me first; empty on a list that is not shared. */
@@ -1108,32 +1255,67 @@ export class Engine {
 
   prefs(listId: string): ListPrefs {
     const r = this.userId ? this.rows.get(this.prefKey(listId)) : undefined;
-    const mode = val<string>(r, 'done_mode', '');
+    const l = this.rows.get(key(TYPE_LIST, listId));
+    const owner = this.lists.get(listId)?.role === 'owner';
+    // The look (color, icon, how done tasks show) is the owner's and is the same for everyone. Until the owner's own
+    // device has copied their older personal settings onto the list (adoptOwnLook), the owner keeps seeing those.
+    const look = <T>(field: string, fallback: T): T => (l?.fields[field] !== undefined ? val<T>(l, field, fallback) : owner ? val<T>(r, field, fallback) : fallback);
+    const mode = look<string>('done_mode', '');
     return {
       pinned: val(r, 'pinned', false),
       archived: val(r, 'archived', false),
-      color: val(r, 'color', ''),
-      icon: val(r, 'icon', ''),
+      color: look('color', ''),
+      icon: look('icon', ''),
       doneMode: mode === 'bottom' || mode === 'hide' ? mode : 'group',
-      hideDoneSubtasks: val(r, 'hide_done_subtasks', false),
+      hideDoneSubtasks: look('hide_done_subtasks', false),
     };
   }
 
-  /** Change this person's settings for a list. Anyone who can see a list may do so, even a view-only member. */
+  /**
+   * Change a list's settings. Pinned and archived are this person's own, and anyone who can see the list may change
+   * them, even a view-only member. The look (color, icon, how done tasks show, whether finished subtasks show) belongs
+   * to the list: only its owner can change it, and everyone on the list sees it.
+   */
   setPrefs(listId: string, p: Partial<ListPrefs>): void {
     if (!this.lists.has(listId)) throw new Error('unknown list');
+    const look: [string, unknown][] = [];
+    if (p.color !== undefined) look.push(['color', p.color]);
+    if (p.icon !== undefined) look.push(['icon', p.icon]);
+    if (p.doneMode !== undefined) look.push(['done_mode', p.doneMode]);
+    if (p.hideDoneSubtasks !== undefined) look.push(['hide_done_subtasks', p.hideDoneSubtasks]);
+    if (look.length > 0 && this.lists.get(listId)?.role !== 'owner') {
+      throw new Error("Only the list's owner can change how it looks: its color, icon and how done tasks show are the same for everyone.");
+    }
     const k = this.prefKey(listId);
     const id = k.slice(TYPE_LISTPREF.length + 1);
-    const kv: [string, unknown][] = [];
-    if (p.pinned !== undefined) kv.push(['pinned', p.pinned]);
-    if (p.archived !== undefined) kv.push(['archived', p.archived]);
-    if (p.color !== undefined) kv.push(['color', p.color]);
-    if (p.icon !== undefined) kv.push(['icon', p.icon]);
-    if (p.doneMode !== undefined) kv.push(['done_mode', p.doneMode]);
-    if (p.hideDoneSubtasks !== undefined) kv.push(['hide_done_subtasks', p.hideDoneSubtasks]);
-    if (kv.length === 0) return;
-    if (!this.rows.has(k)) kv.unshift(['list_id', listId]);
-    this.commit([this.mk(TYPE_LISTPREF, id, kv)], listId);
+    const own: [string, unknown][] = [];
+    if (p.pinned !== undefined) own.push(['pinned', p.pinned]);
+    if (p.archived !== undefined) own.push(['archived', p.archived]);
+    if (own.length > 0) {
+      if (!this.rows.has(k)) own.unshift(['list_id', listId]);
+      this.commit([this.mk(TYPE_LISTPREF, id, own)], listId);
+    }
+    if (look.length > 0) this.commit([this.mk(TYPE_LIST, listId, look)], listId);
+  }
+
+  /**
+   * Lists I own may still carry the look I set before it was shared (it lived in my own settings). Copy each such
+   * setting onto the list once, so everyone sees it. Only fields the list does not have yet are copied, so this does
+   * nothing afterwards, and a look chosen since is never overwritten.
+   */
+  private adoptOwnLook(): void {
+    if (!this.userId) return;
+    for (const [listId, info] of this.lists) {
+      if (info.role !== 'owner') continue;
+      const l = this.rows.get(key(TYPE_LIST, listId));
+      const r = this.rows.get(this.prefKey(listId));
+      if (!l || !r || val<boolean>(l, 'deleted', false)) continue;
+      const kv: [string, unknown][] = [];
+      for (const field of ['color', 'icon', 'done_mode', 'hide_done_subtasks']) {
+        if (l.fields[field] === undefined && r.fields[field] !== undefined) kv.push([field, r.fields[field].value]);
+      }
+      if (kv.length > 0) this.commit([this.mk(TYPE_LIST, listId, kv)], listId);
+    }
   }
 
   // --------------------------------------------------------------- reminders
@@ -1388,6 +1570,7 @@ export class Engine {
       this.dirty.delete(l);
     }
     await this.flush();
+    this.adoptOwnLook();
     this.emit();
   }
 
@@ -1402,6 +1585,8 @@ export class Engine {
 
   private ingest(pr: PullResult): void {
     const batch: Batch = { putRows: [], putLists: [], deleteLists: [], deleteListRows: [], deleteOutboxForLists: [] };
+    const othersDone: OthersDone[] = [];
+    const givenToMe: OthersDone[] = [];
     for (const e of pr.entities) {
       for (const f of Object.values(e.fields)) this.clock.observe(f.stamp); // anything we write next sorts after what we've seen
       // A server newer than this app may send kinds of data or fields it does not
@@ -1412,10 +1597,24 @@ export class Engine {
       const fields = Object.fromEntries(Object.entries(e.fields).filter(([name]) => name in spec));
       const k = key(e.type, e.id);
       try {
-        const res = apply(this.rows.get(k) ?? null, { type: e.type, id: e.id, fields }, this.nowMs());
+        const before = this.rows.get(k);
+        const wasOpen = !!before && !val<boolean>(before, 'completed', false); // read first: apply may reuse the row
+        const wasMine = !!before && val<string | null>(before, 'assignee', null) === this.userId;
+        const listKnown = (this.cursors[e.listId] ?? 0) > 0; // false while a list is being fetched for the first time
+        const res = apply(before ?? null, { type: e.type, id: e.id, fields }, this.nowMs());
         this.rows.set(k, res.row);
         this.listOf.set(k, e.listId);
         batch.putRows!.push({ key: k, listId: e.listId, row: res.row });
+        // Someone else ticked a task we already had (not a first fetch, not our own edit coming back).
+        if (e.type === TYPE_TASK && wasOpen && val<boolean>(res.row, 'completed', false) && !val<boolean>(res.row, 'deleted', false)) {
+          const by = res.row.fields['completed']?.by;
+          if (by && by !== this.userId) othersDone.push({ taskId: e.id, listId: e.listId, title: val(res.row, 'title', ''), by });
+        }
+        // Someone else gave this person a task (an existing one, or a new one in a list we already had).
+        if (e.type === TYPE_TASK && this.userId && (before ? !wasMine : listKnown) && val<string | null>(res.row, 'assignee', null) === this.userId && !val<boolean>(res.row, 'deleted', false)) {
+          const by = res.row.fields['assignee']?.by;
+          if (by && by !== this.userId) givenToMe.push({ taskId: e.id, listId: e.listId, title: val(res.row, 'title', ''), by });
+        }
       } catch (err) {
         // The server sent something this client cannot merge: never hide that.
         this.rejections.push({ change: { type: e.type, id: e.id, fields: e.fields }, error: `could not merge server row: ${(err as Error).message}`, at: this.nowMs() });
@@ -1437,6 +1636,8 @@ export class Engine {
     }
     batch.meta = { cursors: this.cursors, clock: { high: this.clock.high } };
     void this.enqueue(batch);
+    if (othersDone.length > 0) this.onOthersDone?.(othersDone);
+    if (givenToMe.length > 0) this.onAssignedToMe?.(givenToMe);
   }
 
   // ------------------------------------------------------------- live + auto

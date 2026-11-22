@@ -56,6 +56,12 @@ var Schemas = map[string]map[string]FieldSpec{
 	TypeList: {
 		"name":    {Required: true, Validate: str(1, 200)},
 		"deleted": {Validate: boolean},
+		// How the list looks, set by its owner and the same for everyone on it (only the owner may change a list):
+		// colour, icon, how finished tasks show, and whether finished subtasks show.
+		"color":              {Validate: oneOf(ListColors)},
+		"icon":               {Validate: str(0, 8)},
+		"done_mode":          {Validate: oneOf(DoneModes)},
+		"hide_done_subtasks": {Validate: boolean},
 	},
 	TypeTask: {
 		"list_id":     {Immutable: true, Required: true, Validate: uuid},

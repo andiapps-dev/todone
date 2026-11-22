@@ -116,7 +116,7 @@ describe('replaced edits', () => {
   it('counts several of them', async () => {
     ui = await boot();
     ui.app.conflicts = [1, 2, 3].map((id) => ({ id, listId: 'l', entityType: 'task', entityId: 't', field: 'title', yourValue: '"a"', keptValue: '"b"', yourStamp: 's', keptStamp: 's' }));
-    await ui.settle(8);
+    for (let i = 0; i < 60 && !ui.$('a.notice'); i++) await ui.settle(); // wait for it to appear, however busy the machine is
     expect(ui.$('a.notice')!.textContent).toContain('3 of your edits were replaced');
   });
 

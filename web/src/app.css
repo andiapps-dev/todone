@@ -539,7 +539,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
   .side-resize:hover::after, .side-resize:focus-visible::after { background: var(--accent); }
 
   /* The page lives in the space right of the sidebar (and left of the details panel when one is open). */
-  .shell { max-width: var(--main); margin-left: calc(var(--side) + max(0px, (100vw - var(--side) - var(--panel) - var(--main)) / 2)); margin-right: var(--panel); }
+  .shell.with-sidebar { max-width: var(--main); margin-left: calc(var(--side) + max(0px, (100vw - var(--side) - var(--panel) - var(--main)) / 2)); margin-right: var(--panel); }
   .composer { left: calc(var(--side) + (100% - var(--side) - var(--panel)) / 2); width: min(var(--main), calc(100% - var(--side) - var(--panel))); }
   /* The task's details become a column on the right, not a sheet over the list. */
   /* The sidebar replaces the way back to the home page. */
@@ -571,3 +571,15 @@ li.task.selected > .task-line { background: color-mix(in srgb, var(--accent) 14%
 @media (min-width: 960px) {
   .select-bar { left: calc(var(--side) + (100% - var(--side) - var(--panel)) / 2); width: min(var(--main), calc(100% - var(--side) - var(--panel))); }
 }
+.swatch:disabled, .icon-pick:disabled, .mode:disabled { opacity: 0.55; cursor: default; }
+
+/* Stats screen */
+.stat-grid { width: 100%; justify-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; margin: 8px 0 0; padding: 0; list-style: none; }
+.stat-grid li { background: var(--surface-2, rgba(127, 127, 127, 0.1)); border-radius: 10px; padding: 10px 12px; }
+.stat-grid b { display: block; font-size: 1.4rem; line-height: 1.2; }
+.stat-grid span { font-size: 0.8rem; opacity: 0.75; }
+.stat-bar { width: 100%; justify-self: stretch; height: 8px; border-radius: 4px; background: rgba(127, 127, 127, 0.25); overflow: hidden; margin: 8px 0 4px; }
+.stat-bar > i { display: block; height: 100%; background: var(--accent, #2f9e6b); }
+.stat-table { width: 100%; justify-self: stretch; border-collapse: collapse; font-size: 0.9rem; margin-top: 6px; }
+.stat-table th, .stat-table td { text-align: right; padding: 6px 4px; border-bottom: 1px solid rgba(127, 127, 127, 0.2); }
+.stat-table th:first-child, .stat-table td:first-child { text-align: left; }

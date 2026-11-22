@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/merge"
+	"todone-web-api/internal/recur"
 	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
 )
@@ -31,6 +33,7 @@ func (s *Server) SetPush(sender reminders.Sender, publicKey string, snooze time.
 		snooze = 10 * time.Minute
 	}
 	s.pcfg = &pushState{sender: sender, publicKey: publicKey, allow: reminders.AllowedEndpoint, snooze: snooze}
+	s.store.SetAssignHandler(func(a []store.Assignment) { go s.notifyAssigned(a) }) // a slow push service must not slow a sync
 }
 
 // SetEndpointPolicy replaces the push-endpoint allow-list (tests point it at a local fake push service).
@@ -216,7 +219,12 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) {
-	var st store.Settings
+	// Start from what is saved, so a field an older copy of the app does not know about (the daily summary) keeps its value.
+	st, err := s.store.Settings(r.Context(), auth.User(r.Context()).ID)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
 	if !decode(w, r, &st) {
 		return
 	}
@@ -241,4 +249,106 @@ func (s *Server) settingsZone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"changed": changed})
+}
+
+// notifyShared tells someone a list was just shared with them, on their devices, if they have notifications on and
+// it is not their quiet hours (a share notice is not worth waking anyone for, and it would be stale later). The list
+// simply appears in their app either way.
+func (s *Server) notifyShared(from, to store.User, listID, role string) {
+	if s.pcfg == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	prefs, err := s.store.Settings(ctx, to.ID)
+	if err != nil || !prefs.PushEnabled || recur.InQuiet(time.Now(), prefs.QuietStart, prefs.QuietEnd, prefs.TZ) {
+		return
+	}
+	subs, err := s.store.Subscriptions(ctx, to.ID)
+	if err != nil || len(subs) == 0 {
+		return
+	}
+	name := s.store.ListName(ctx, listID)
+	if name == "" {
+		name = "a list"
+	}
+	who := from.DisplayName
+	if who == "" {
+		who = from.Username
+	}
+	can := "you can edit it"
+	if role == "viewer" {
+		can = "view only"
+	}
+	payload := reminders.Marshal(reminders.Payload{Title: who + " shared a list with you", Body: "“" + name + "” · " + can, URL: "/#/l/" + listID, Tag: "share-" + listID})
+	reminders.Deliver(ctx, s.store, s.pcfg.sender, subs, payload)
+}
+
+// notifyAssigned tells people that tasks were just given to them, on their devices: one notification per person per
+// sync, so someone handed twelve tasks at once gets one message, not twelve. The same rules as a share notice apply
+// (notifications on, not quiet hours, a device registered); the task simply shows up in their app either way.
+func (s *Server) notifyAssigned(all []store.Assignment) {
+	if s.pcfg == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	byPerson := map[string][]store.Assignment{}
+	var order []string
+	for _, a := range all {
+		if _, seen := byPerson[a.AssigneeID]; !seen {
+			order = append(order, a.AssigneeID)
+		}
+		byPerson[a.AssigneeID] = append(byPerson[a.AssigneeID], a)
+	}
+	for _, who := range order {
+		list := byPerson[who]
+		prefs, err := s.store.Settings(ctx, who)
+		if err != nil || !prefs.PushEnabled || recur.InQuiet(time.Now(), prefs.QuietStart, prefs.QuietEnd, prefs.TZ) {
+			continue
+		}
+		subs, err := s.store.Subscriptions(ctx, who)
+		if err != nil || len(subs) == 0 {
+			continue
+		}
+		giver := "Someone"
+		if u, err := s.store.UserByID(ctx, list[0].ByID); err == nil {
+			giver = u.DisplayName
+			if giver == "" {
+				giver = u.Username
+			}
+		}
+		reminders.Deliver(ctx, s.store, s.pcfg.sender, subs, reminders.Marshal(assignedPayload(giver, list, s.store.ListName(ctx, list[0].ListID))))
+	}
+}
+
+// assignedPayload words the notification: one task names it and its list and opens it; several name the first few.
+func assignedPayload(giver string, list []store.Assignment, listName string) reminders.Payload {
+	if len(list) == 1 {
+		a := list[0]
+		body := "“" + a.Title + "”"
+		if listName != "" {
+			body += " · " + listName
+		}
+		return reminders.Payload{Title: giver + " gave you a task", Body: body, URL: "/#/l/" + a.ListID + "/t/" + a.TaskID, Tag: "assigned-" + a.TaskID}
+	}
+	titles := make([]string, 0, 3)
+	for i, a := range list {
+		if i == 3 {
+			break
+		}
+		titles = append(titles, a.Title)
+	}
+	body := strings.Join(titles, " · ")
+	if more := len(list) - len(titles); more > 0 {
+		body += fmt.Sprintf(" and %d more", more)
+	}
+	url := "/#/l/" + list[0].ListID
+	for _, a := range list {
+		if a.ListID != list[0].ListID {
+			url = "/#/" // spread over several lists: open the home page
+			break
+		}
+	}
+	return reminders.Payload{Title: fmt.Sprintf("%s gave you %d tasks", giver, len(list)), Body: body, URL: url, Tag: "assigned-" + list[0].AssigneeID + "-" + list[0].ByID}
 }

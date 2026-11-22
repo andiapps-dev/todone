@@ -4,6 +4,7 @@
   import { app } from '../app.svelte';
   import { search, DEFAULT_FILTERS } from '../lib/search';
   import { describeRepeat } from '../lib/repeat';
+  import { describeCompletion } from '../lib/completion';
   import { describeDay, describeWhen, inMinutes, tomorrowMorning } from '../lib/when';
 
   let { tab = 'due' }: { tab?: 'due' | 'upcoming' | 'overdue' } = $props();
@@ -27,8 +28,8 @@
 
   function done(taskId: string): void {
     app.run(() => {
-      const { next, undo } = e().complete(taskId, true, today);
-      app.say(next ? `Done. Next: ${describeDay(next, today)}` : 'Marked done', () => app.run(undo));
+      const r = e().complete(taskId, true, today);
+      app.say(describeCompletion(r, today) ?? 'Marked done', () => app.run(r.undo));
     });
   }
   function gotIt(it: Item): void {
