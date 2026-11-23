@@ -1,6 +1,8 @@
 <script lang="ts">
   import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
+  import { badgesFor, effectiveWhose, getWhose, setWhose, type Whose } from '../lib/whose';
+  import WhoseFilter from './WhoseFilter.svelte';
   import { tick } from 'svelte';
   import { usingKeyboard } from '../lib/focusmode';
   import { loadHideDone, saveHideDone } from '../lib/hidedone';
@@ -42,7 +44,11 @@
     { mode: 'due', label: 'Due date' },
   ];
 
-  let onlyMine = $state(false); // show just the tasks given to me (shared lists)
+  let who = $state<Whose>(getWhose()); // Everyone, Me (hide what is given to someone else) or one person (shared lists)
+  function chooseWhose(v: Whose): void {
+    who = v;
+    setWhose(v);
+  }
   // Finished tasks stay where they were ticked. This only keeps them out of sight, on this device, until asked for.
   // svelte-ignore state_referenced_locally
   let hideDone = $state(loadHideDone(id));
@@ -204,14 +210,25 @@
     const e = app.engine!;
     if (!e.listIds().includes(id)) return null;
     const everyone = e.assignable(id).length > 0;
-    const mine = (t: Task): boolean => t.assignee === e.userId || e.descendants(t.id).some((d) => d.assignee === e.userId);
-    const rows = e.tasks(id, zoom?.id ?? null).filter((t) => !(onlyMine && everyone) || mine(t)).map((t) => ({ task: t }));
+    const other = (t: Task): boolean => !!t.assignee && t.assignee !== e.userId;
+    // Someone else's task stays if something under it is not someone else's (so that part is still reachable).
+    const keep = (t: Task): boolean => !other(t) || e.descendants(t.id).some((d) => !other(d));
+    const people = everyone ? e.assignedPeople(id) : [];
+    const filter = effectiveWhose(who, people);
+    const wanted = (t: Task): boolean => t.assignee === filter || e.descendants(t.id).some((d) => d.assignee === filter);
+    const rows = e
+      .tasks(id, zoom?.id ?? null)
+      .filter((t) => (filter === 'all' ? true : filter === 'me' ? keep(t) : wanted(t)))
+      .map((t) => ({ task: t }));
     return {
       name: e.listName(id),
       role: e.role(id),
       canEdit: e.canEdit(id),
       sort: e.sortMode(id),
       shared: everyone,
+      people,
+      filter,
+      badges: badgesFor(people),
       prefs: e.prefs(id),
       stats: e.stats(id, app.today()),
       info: e.listInfo(id),
@@ -368,11 +385,6 @@
                done tasks) and the rest on the whole list. Say which, so "Clear done" is never a guess. -->
           {#snippet head()}
             <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
-            {#if view.shared}
-              <button role="menuitemcheckbox" aria-checked={onlyMine} onclick={() => { close(); onlyMine = !onlyMine; }}>
-                <span class="tick">{onlyMine ? '✓' : ''}</span>Only my tasks
-              </button>
-            {/if}
             <div class="menu-label">Sort by</div>
             {#each SORTS as s (s.mode)}
               <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
@@ -452,6 +464,10 @@
   </div>
   {/if}
 
+  {#if view.people.length > 0}
+    <div class="count-line list-who"><span class="grow"></span><WhoseFilter people={view.people} value={view.filter} onchange={chooseWhose} /></div>
+  {/if}
+
   {#if view.rows.length === 0}
     <div class="empty-state">
       <p class="empty-title">{zoom ? 'Nothing under this yet' : 'Nothing here yet'}</p>
@@ -468,7 +484,7 @@
     <!-- The keys are pressed on the focusable controls inside the rows and bubble up to here, one handler for the whole list. -->
     <ul class="tasks" onkeydown={onRowKey} use:dragSort={{ enabled: reorderable && !app.selecting, onDrop: dropped }}>
       {#each shown as row (row.task.id)}
-        <TaskRow task={row.task} canEdit={view.canEdit} draggable={reorderable} />
+        <TaskRow task={row.task} canEdit={view.canEdit} draggable={reorderable} badges={view.badges} />
       {/each}
     </ul>
   {/if}

@@ -24,11 +24,14 @@ import (
 )
 
 var (
-	base     = os.Getenv("E2E_BASE")
-	tokenSam = os.Getenv("E2E_TOKEN")
-	tokenKim = os.Getenv("E2E_TOKEN_KIM")
-	counter  int
-	wall     = time.Now().UnixMilli()
+	base       = os.Getenv("E2E_BASE")
+	tokenSam   = os.Getenv("E2E_TOKEN")
+	tokenKim   = os.Getenv("E2E_TOKEN_KIM")
+	tokenOlga  = os.Getenv("E2E_TOKEN_OLGA")
+	tokenLee = os.Getenv("E2E_TOKEN_LEE")
+	tokenVera  = os.Getenv("E2E_TOKEN_VERA")
+	counter    int
+	wall       = time.Now().UnixMilli()
 )
 
 func stamp() string {
@@ -162,8 +165,33 @@ func seed() {
 	sub(tokenSam, pl, pt[2], "Pick up the car", false, 0)
 	push(tokenSam, change("task", pt[1], "due_date", time.Now().Add(72*time.Hour).Format("2006-01-02")))
 
-	kl, _ := list(tokenKim, "Family chores", []any{"Take out recycling"}, []any{"Walk the dog", true}, []any{"Fold laundry"})
+	// The party is shared with four people, and work due today is given out among them.
+	if tokenOlga != "" {
+		for _, who := range []string{"kim", "olga", "lee", "vera"} {
+			call(tokenSam, "PUT", "/api/lists/"+pl+"/members/"+who, map[string]string{"role": "editor"})
+		}
+		due := time.Now().Format("2006-01-02")
+		give := func(tid, tok string) {
+			kv := []any{"due_date", due}
+			if tok != "" {
+				kv = append(kv, "assignee", me(tok))
+			}
+			push(tokenSam, change("task", tid, kv...))
+		}
+		give(pt[0], tokenKim)
+		give(atHome, tokenKim)
+		give(clothes, tokenLee)
+		give(pt[2], tokenOlga)
+		give(week, tokenVera)
+		give(dayOf, "")
+	}
+
+	kl, kt := list(tokenKim, "Family chores", []any{"Take out recycling"}, []any{"Walk the dog", true}, []any{"Fold laundry"})
 	call(tokenKim, "PUT", "/api/lists/"+kl+"/members/sam", map[string]string{"role": "editor"})
+	// Due today on a shared list: one is Kim's, one is mine, and Milk (on my own list) is nobody's.
+	today := time.Now().Format("2006-01-02")
+	push(tokenKim, change("task", kt[0], "due_date", today, "assignee", me(tokenKim)), change("task", kt[2], "due_date", today, "assignee", me(tokenSam)))
+	push(tokenSam, change("task", gt[0], "due_date", today), change("task", gt[5], "due_date", time.Now().Add(-48*time.Hour).Format("2006-01-02")))
 }
 
 func main() {
@@ -254,6 +282,21 @@ func main() {
 	eval(`location.hash = '#/today'`)
 	wait(`document.body.innerText.includes('Today')`)
 	shot("12-today")
+	if tokenOlga != "" {
+		eval(`document.querySelector('.seg .seg-more')?.click()`)
+		time.Sleep(300 * time.Millisecond)
+		shot("12b-today-people-menu")
+		eval(`document.querySelector('[role="menuitem"].person')?.click()`)
+		time.Sleep(300 * time.Millisecond)
+		shot("12c-today-one-person")
+		eval(`location.hash = '#/'`)
+		time.Sleep(300 * time.Millisecond)
+		eval(`[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Birthday Party'))?.click()`)
+		wait(`document.body.innerText.includes('Open decisions')`)
+		shot("12d-party-list-people")
+		eval(`location.hash = '#/today'`)
+		wait(`document.body.innerText.includes('Today')`)
+	}
 	eval(`location.hash = '#/important'`)
 	wait(`document.body.innerText.includes('Important')`)
 	shot("13-important")

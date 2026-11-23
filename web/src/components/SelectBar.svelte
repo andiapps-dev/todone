@@ -157,11 +157,13 @@
 {#if dest}
   <Sheet title={sameList ? `Move within ${destName}` : `Move to ${destName}`} onclose={() => (dest = null)}>
     <h2 class="actions-title">{sameList ? 'Move within' : 'Move to'} {destName}</h2>
-    <p class="dim small">Where should {roots().length === 1 ? 'this task' : 'these tasks'} go?</p>
-    <div class="action-list" role="group" aria-label="Place in {destName}">
+    <p class="dim small place-head">Where should {roots().length === 1 ? 'this task' : 'these tasks'} go?</p>
+    <div class="action-list place-list" role="group" aria-label="Place in {destName}">
       {#if topUseful}<button type="button" onclick={() => move(dest!, destName)}>{sameList ? `Top level of ${destName}` : `Top of ${destName}`}</button>{/if}
       {#each places as t (t.id)}
-        <button type="button" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 18}px`} onclick={() => move(dest!, destName, t.id, t.title)}>{t.title}</button>
+        <button type="button" class="place-row" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 20}px`} onclick={() => move(dest!, destName, t.id, t.title)}>
+          {#if t.depth > 1}<span class="place-elbow" aria-hidden="true">↳</span>{/if}<span class="place-title">{t.title}</span>
+        </button>
       {/each}
     </div>
     <p class="dim small">They move with everything under them and your own reminders. Places that would make them go past the nesting limit are not shown.</p>

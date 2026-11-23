@@ -444,7 +444,7 @@ func main() {
 	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
 	expandWhen(ctx)
 	click(ctx, `[...document.querySelectorAll('[aria-label="Due date shortcuts"] .chip-btn')].find(b => b.innerText === 'Tomorrow')`)
-	check(waitJS(ctx, `document.querySelector('.when-summary')?.innerText.includes('Due Tomorrow') && document.querySelector('input[aria-label="Due date"]').value !== ''`, 3*time.Second), "a due-date shortcut sets the date")
+	check(waitJS(ctx, `document.querySelector('.due-quick .chip-btn.on')?.innerText === 'Tomorrow' && document.querySelector('input[aria-label="Due date"]').value !== ''`, 3*time.Second), "a due-date shortcut sets the date")
 	click(ctx, `document.querySelector('[aria-label="Close"]')`)
 	check(waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second), "sheet closed")
 
@@ -486,7 +486,7 @@ func main() {
 		eval(ctx, fmt.Sprintf(`Number([...document.querySelectorAll('.view-card')].find(c => c.innerText.includes(%q))?.querySelector('.view-count')?.innerText ?? -1)`, name), &n)
 		return n
 	}
-	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].map(c => c.querySelector('.view-name').innerText).join('|') === 'Today|Upcoming|Important|Done today'`, 2*time.Second), "the main page has the Today, Upcoming, Important and Done today views")
+	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].map(c => c.querySelector('.view-name').innerText).join('|') === 'Today|Upcoming|Important'`, 2*time.Second), "the main page has the Today, Upcoming, Important and Done today views")
 	check(viewCount("Today") >= 1 && viewCount("Important") >= 1, "with counts (Today %d, Important %d)", viewCount("Today"), viewCount("Important"))
 	click(ctx, `[...document.querySelectorAll('.view-card')].find(c => c.innerText.includes('Today'))`)
 	check(waitJS(ctx, `[...document.querySelectorAll('ul.results .task')].some(li => li.innerText.includes('Salsa') && li.innerText.includes('Groceries'))`, 3*time.Second), "Today lists the task due today, with its list")

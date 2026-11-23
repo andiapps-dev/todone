@@ -3,7 +3,7 @@
   // page does this job). One click switches list instead of going back and opening another.
   import { app } from '../app.svelte';
   import Icon from './Icon.svelte';
-  import { doneTodayItems, importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
+  import { importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
 
   const counts = $derived.by(() => {
     app.version;
@@ -16,7 +16,6 @@
       overdue,
       upcoming: upcomingGroups(items, day).reduce((n, g) => n + g.items.length, 0),
       important: importantItems(items).length,
-      done: doneTodayItems(items, day).length,
     };
   });
 
@@ -97,7 +96,6 @@
     <li><a href="#/today" aria-current={here === 'today' ? 'page' : undefined}><span aria-hidden="true">☀️</span><span class="side-name">Today</span><span class="side-count" class:bad={counts.overdue > 0}>{counts.today || ''}</span></a></li>
     <li><a href="#/upcoming" aria-current={here === 'upcoming' ? 'page' : undefined}><span aria-hidden="true">📅</span><span class="side-name">Upcoming</span><span class="side-count">{counts.upcoming || ''}</span></a></li>
     <li><a href="#/important" aria-current={here === 'important' ? 'page' : undefined}><span aria-hidden="true">⭐</span><span class="side-name">Important</span><span class="side-count">{counts.important || ''}</span></a></li>
-    <li><a href="#/done" aria-current={here === 'done' ? 'page' : undefined}><span aria-hidden="true">✅</span><span class="side-name">Done today</span><span class="side-count">{counts.done || ''}</span></a></li>
   </ul>
   <div class="side-label">Lists</div>
   <ul class="side-list side-lists">
@@ -110,7 +108,6 @@
       </li>
     {/each}
   </ul>
-  <a class="side-new" href="#/" onclick={() => (app.wantNewListFocus = true)}>＋ New list</a>
   <a class="side-trash" href="#/trash" aria-current={here === 'trash' ? 'page' : undefined}><Icon name="trash" size={18} /><span class="side-name">Trash</span><span class="side-count">{trashCount || ''}</span></a>
 </nav>
 <!-- A focusable separator is a window splitter (WAI-ARIA), which is interactive; Svelte cannot tell. -->

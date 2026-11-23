@@ -9,7 +9,7 @@
   import SearchButton from './SearchButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
-  import { doneTodayItems, importantItems, overdueItems, reviewItems, todayItems, upcomingGroups } from '../lib/views';
+  import { importantItems, overdueItems, reviewItems, todayItems, upcomingGroups } from '../lib/views';
 
   const all = $derived.by(() => {
     app.version;
@@ -40,7 +40,7 @@
     const review = reviewItems(items);
     const day = app.today();
     const upcoming = upcomingGroups(items, day).reduce((n, g) => n + g.items.length, 0);
-    return { today: todayItems(items, day).length + overdueItems(items, day).length, overdue: overdueItems(items, day).length, upcoming, important: importantItems(items).length, done: doneTodayItems(items, day).length, review: review.length, reviewList: review[0]?.listId ?? '' };
+    return { today: todayItems(items, day).length + overdueItems(items, day).length, overdue: overdueItems(items, day).length, upcoming, important: importantItems(items).length, review: review.length, reviewList: review[0]?.listId ?? '' };
   });
 
   // Archived wins over everything; then finished lists; pinned ones float to the top.
@@ -138,7 +138,6 @@
     <a class="card view-card" href="#/today"><span class="view-icon" aria-hidden="true">☀️</span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0} class:bad={counts.overdue > 0}>{counts.today}</span></a>
     <a class="card view-card" href="#/upcoming"><span class="view-icon" aria-hidden="true">📅</span><span class="view-name">Upcoming</span><span class="view-count" class:zero={counts.upcoming === 0}>{counts.upcoming}</span></a>
     <a class="card view-card" href="#/important"><span class="view-icon" aria-hidden="true">⭐</span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>
-    <a class="card view-card" href="#/done"><span class="view-icon" aria-hidden="true">✅</span><span class="view-name">Done today</span><span class="view-count" class:zero={counts.done === 0}>{counts.done}</span></a>
   </div>
   {#if pinned.length > 0}
     <div class="group-label">Pinned</div>

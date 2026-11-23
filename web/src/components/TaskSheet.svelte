@@ -51,7 +51,7 @@
   let whenOpen = $state(false);
   const whenSummary = $derived.by(() => {
     const parts: string[] = [];
-    if (task.due) parts.push(`Due ${describeDay(task.due, app.today())}`);
+    if (task.repeat) parts.push(describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays));
     const n = entries.filter((r) => r.at).length;
     if (n > 0) parts.push(n === 1 ? '1 reminder' : `${n} reminders`);
     return parts.length ? parts.join(' · ') : 'Not set';
@@ -232,18 +232,6 @@
     {#if linkError}<p class="dim small link-error" role="alert">{linkError}</p>{/if}
   {/if}
 
-  {#if canEdit}
-    <div class="due-quick">
-      <span class="due-quick-label dim small">Due</span>
-      <div class="presets" role="group" aria-label="Due date shortcuts">
-        {#each dueChoices as c (c.id)}
-          <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
-        {/each}
-        {#if task.due}<button type="button" class="chip-btn" aria-label="Clear due date shortcut" onclick={() => app.run(() => e().setDue(task.id, null))}>No date</button>{/if}
-      </div>
-    </div>
-  {/if}
-
   <section class="when-section" aria-label="Due date and reminders">
     {#if people.length > 0}
     <div class="field-rows assign-rows">
@@ -258,9 +246,25 @@
       </label>
     </div>
     {/if}
+    {#if canEdit}
+      <div class="due-quick">
+        <span class="due-quick-label dim small">Due</span>
+        <div class="presets" role="group" aria-label="Due date shortcuts">
+          {#each dueChoices as c (c.id)}
+            <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
+          {/each}
+          {#if task.due && !dueChoices.some((c) => c.date === task.due)}
+            <button type="button" class="chip-btn on custom-due" aria-pressed="true" title="A date you picked. Open the section below to change it" onclick={() => (whenOpen = true)}>{describeDay(task.due, today)}</button>
+          {/if}
+          {#if task.due}<button type="button" class="chip-btn" aria-label="Clear due date shortcut" onclick={() => app.run(() => e().setDue(task.id, null))}>No date</button>{/if}
+        </div>
+      </div>
+    {:else if task.due}
+      <p class="dim small due-readonly">Due {describeDay(task.due, today)}</p>
+    {/if}
     <button type="button" class="when-head" aria-expanded={whenOpen} aria-controls="when-body" onclick={() => (whenOpen = !whenOpen)}>
       <span class="chev" class:open={whenOpen} aria-hidden="true">›</span>
-      <span class="when-title">Due date &amp; reminders</span>
+      <span class="when-title">Date, repeat &amp; reminders</span>
       <span class="when-summary dim small">{whenSummary}</span>
     </button>
     {#if whenOpen}

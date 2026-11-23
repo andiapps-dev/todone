@@ -40,8 +40,9 @@
     <hr />
     <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}>Trash</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}>Stats &amp; storage</button>
-    <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}>Export my data</a>
+    <hr />
     <button role="menuitem" onclick={() => { close(); void app.engine?.sync(); }}>Sync now</button>
+    <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}>Export my data</a>
     {#if app.user?.isAdmin}
       <div class="menu-label">Administrator</div>
       <button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}>People &amp; use</button>

@@ -133,11 +133,11 @@ describe('Today', () => {
     await ui.go('#/today');
     await ui.settle();
     const sections = ui.$$('h2.section').map((h) => h.textContent!.replace(/\d+$/, '').trim());
-    expect(sections).toEqual(['Overdue', 'Today']);
-    const [overdueList, todayList] = ui.$$('ul.results').map((u) => [...u.querySelectorAll('li.task .title')].map((t) => t.textContent!.trim()));
+    expect(sections).toEqual(['Today', 'Overdue', 'Done']); // Done is collapsed by default
+    const [todayList, overdueList] = ui.$$('ul.results').map((u) => [...u.querySelectorAll('li.task .title')].map((t) => t.textContent!.trim()));
     expect(overdueList).toEqual(['Eggs']); // due three days ago
     expect(todayList.sort()).toEqual(['Fix the sink', 'Milk']);
-    expect(results()).not.toContain('Bread'); // done
+    expect(todayList).not.toContain('Bread'); // done: only in the collapsed Done section
   });
 
   it('shows the count on the home page and says what an empty day looks like', async () => {
@@ -154,7 +154,9 @@ describe('Today', () => {
     await ui.go('#/today');
     const milk = ui.$$('ul.results li.task').find((li) => li.querySelector('.title')!.textContent!.trim() === 'Milk')!;
     await ui.click(milk.querySelector('.check'));
-    expect(results()).not.toContain('Milk');
+    const open = ui.$$('ul.results:not(.done-list) li.task .title').map((t) => t.textContent!.trim());
+    expect(open).not.toContain('Milk');
+    expect(ui.$$('ul.done-list li.task .title').map((t) => t.textContent!.trim())).toContain('Milk'); // it moved to Done
   });
 });
 

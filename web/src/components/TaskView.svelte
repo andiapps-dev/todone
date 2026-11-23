@@ -3,14 +3,25 @@
   import { describeDay, describeDayLong, describeWhen, duePresets } from '../lib/when';
   import { doneTodayItems, importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
   import type { SearchItem } from '../lib/search';
+  import { badgesFor, belongs, effectiveWhose, getWhose, peopleOf, setWhose, type Whose } from '../lib/whose';
+  import WhoChip from './WhoChip.svelte';
+  import WhoseFilter from './WhoseFilter.svelte';
   import Menu from './Menu.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
-  let { kind }: { kind: 'today' | 'important' | 'upcoming' | 'done' } = $props();
+  let { kind }: { kind: 'today' | 'important' | 'upcoming' } = $props();
 
-  /** On Done today: only what I finished myself, for lists shared with others. */
-  let justMe = $state(false);
+  /**
+   * Everyone / Me / one person: hides what is assigned to someone else (or everyone but that person), and in Done what
+   * someone else finished. Everyone / Me is remembered on this device. The control only shows when something on the
+   * page is someone else's, so a private list never sees it.
+   */
+  let who = $state<Whose>(getWhose());
+  function chooseWhose(v: Whose): void {
+    who = v;
+    setWhose(v);
+  }
 
   const today = $derived(app.today());
   const all = $derived.by(() => {
@@ -18,21 +29,33 @@
     app.nowMs;
     return app.engine!.searchIndex();
   });
-  const overdue = $derived(kind === 'today' ? overdueItems(all, today) : []);
-  const everyoneDone = $derived(kind === 'done' ? doneTodayItems(all, today) : []);
-  const othersDid = $derived(everyoneDone.some((i) => !i.doneByMe)); // only then is "just me" worth offering
-  const items = $derived(kind === 'today' ? todayItems(all, today) : kind === 'important' ? importantItems(all) : kind === 'done' ? (justMe && othersDid ? everyoneDone.filter((i) => i.doneByMe) : everyoneDone) : []);
-  const groups = $derived(kind === 'upcoming' ? upcomingGroups(all, today) : []);
+  const allOverdue = $derived(kind === 'today' ? overdueItems(all, today) : []);
+  const everyoneDone = $derived(kind === 'today' ? doneTodayItems(all, today) : []);
+  const othersDid = $derived(everyoneDone.some((i) => !i.doneByMe));
+  const allItems = $derived(kind === 'today' ? todayItems(all, today) : kind === 'important' ? importantItems(all) : []);
+  const allGroups = $derived(kind === 'upcoming' ? upcomingGroups(all, today) : []);
+  const people = $derived(peopleOf([...allOverdue, ...allItems, ...allGroups.flatMap((g) => g.items)]));
+  /** Only then is the control worth offering. */
+  const othersOnPage = $derived(othersDid || people.length > 0);
+  const filter = $derived(othersOnPage ? effectiveWhose(who, people) : 'all');
+  const badges = $derived(badgesFor(people));
+  const keep = (list: SearchItem[]): SearchItem[] => (filter === 'all' ? list : list.filter((i) => belongs(filter, i.assignee, i.assignedToOther)));
+  const overdue = $derived(keep(allOverdue));
+  const items = $derived(keep(allItems));
+  const done = $derived(
+    filter === 'all' ? everyoneDone : filter === 'me' ? everyoneDone.filter((i) => i.doneByMe) : everyoneDone.filter((i) => i.doneBy === people.find((p) => p.id === filter)?.name),
+  );
+  const groups = $derived(allGroups.map((g) => ({ ...g, items: keep(g.items) })).filter((g) => g.items.length > 0));
   const total = $derived(overdue.length + items.length + groups.reduce((n, g) => n + g.items.length, 0));
-  const title = $derived(kind === 'today' ? 'Today' : kind === 'upcoming' ? 'Upcoming' : kind === 'done' ? 'Done today' : 'Important');
+  const title = $derived(kind === 'today' ? 'Today' : kind === 'upcoming' ? 'Upcoming' : 'Important');
   const empty = $derived(
     kind === 'today'
-      ? ['Nothing for today', 'Tasks that are due or overdue, or have a reminder today, show up here.']
+      ? everyoneDone.length > 0
+        ? ['All clear for today', 'Nothing is left that is due today.']
+        : ['Nothing for today', 'Tasks that are due or overdue, or have a reminder today, show up here.']
       : kind === 'upcoming'
         ? ['Nothing coming up', 'Tasks due in the next 7 days show up here, day by day.']
-        : kind === 'done'
-          ? ['Nothing done yet today', 'Tasks you tick off today show up here, newest first.']
-          : ['Nothing marked important', 'Tap the star on a task to keep it here.'],
+        : ['Nothing marked important', 'Tap the star on a task to keep it here.'],
   );
 
   function toggle(id: string, done: boolean): void {
@@ -66,6 +89,7 @@
       <span class="chips">
         <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
         <span class="chip-s">{clock(it.doneMs!)}{it.shared || !it.doneByMe ? ` · ${it.doneBy}` : ''}</span>
+        {#if it.assignedToOther}<WhoChip id={it.assignee} name={it.assigneeName ?? 'Someone'} {badges} />{/if}
       </span>
     </a>
   </li>
@@ -79,7 +103,8 @@
       <span class="title">{it.title}</span>
       <span class="chips">
         <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
-        {#if it.due && kind !== 'upcoming'}<span class="chip-s" class:bad={it.due < today}>{describeDay(it.due, today)}</span>{/if}
+        {#if it.assignedToOther}<WhoChip id={it.assignee} name={it.assigneeName ?? 'Someone'} {badges} />{/if}
+        {#if it.due && kind !== 'upcoming' && !(kind === 'today' && it.due === today)}<span class="chip-s" class:bad={it.due < today}>{describeDay(it.due, today)}</span>{/if}
         {#if kind === 'today' && it.remindMs !== undefined && (it.remindDays ?? []).includes(today)}<span class="chip-s">🔔 {timeOf(it.remindMs)}</span>{/if}
         {#if kind === 'today' && it.important}<span class="chip-s">★</span>{/if}
       </span>
@@ -94,16 +119,19 @@
   {#snippet actions()}<SyncStatus />{/snippet}
 </TopBar>
 
-<p class="dim small result-count" aria-live="polite">{total} {total === 1 ? 'task' : 'tasks'}</p>
+<div class="count-line">
+  <p class="dim small result-count" aria-live="polite">{total} {total === 1 ? 'task' : 'tasks'}</p>
+  {#if othersOnPage}<WhoseFilter {people} value={filter} onchange={chooseWhose} />{/if}
+</div>
 
 {#if total === 0}
   <div class="empty-state slim"><p class="empty-title">{empty[0]}</p><p class="dim">{empty[1]}</p></div>
 {:else}
-  {#if kind === 'done' && othersDid}
-    <div class="tabs" role="group" aria-label="Whose">
-      <button type="button" class="tab" class:on={!justMe} aria-pressed={!justMe} onclick={() => (justMe = false)}>Everyone</button>
-      <button type="button" class="tab" class:on={justMe} aria-pressed={justMe} onclick={() => (justMe = true)}>Just me</button>
-    </div>
+  {#if kind === 'today' && items.length > 0}
+    {#if overdue.length > 0 || everyoneDone.length > 0}<h2 class="section">Today <span class="count">{items.length}</span></h2>{/if}
+    <ul class="tasks results">{#each items as it (it.id)}{@render row(it)}{/each}</ul>
+  {:else if kind === 'important'}
+    <ul class="tasks results">{#each items as it (it.id)}{@render row(it)}{/each}</ul>
   {/if}
 
   {#if overdue.length > 0}
@@ -121,17 +149,15 @@
     <ul class="tasks results overdue-list">{#each overdue as it (it.id)}{@render row(it)}{/each}</ul>
   {/if}
 
-  {#if kind === 'today' && items.length > 0}
-    {#if overdue.length > 0}<h2 class="section">Today <span class="count">{items.length}</span></h2>{/if}
-    <ul class="tasks results">{#each items as it (it.id)}{@render row(it)}{/each}</ul>
-  {:else if kind === 'important'}
-    <ul class="tasks results">{#each items as it (it.id)}{@render row(it)}{/each}</ul>
-  {:else if kind === 'done'}
-    <ul class="tasks results done-list">{#each items as it (it.id)}{@render doneRow(it)}{/each}</ul>
-  {/if}
-
   {#each groups as g (g.date)}
     <h2 class="section">{describeDayLong(g.date, today)} <span class="count">{g.items.length}</span></h2>
     <ul class="tasks results">{#each g.items as it (it.id)}{@render row(it)}{/each}</ul>
   {/each}
+{/if}
+
+{#if kind === 'today' && done.length > 0}
+  <details class="done-section">
+    <summary><h2 class="section">Done <span class="count">{done.length}</span></h2></summary>
+    <ul class="tasks results done-list">{#each done as it (it.id)}{@render doneRow(it)}{/each}</ul>
+  </details>
 {/if}

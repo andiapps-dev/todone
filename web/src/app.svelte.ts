@@ -30,7 +30,6 @@ export type Route =
   | { name: 'today' }
   | { name: 'upcoming' }
   | { name: 'important' }
-  | { name: 'done' }
   | { name: 'share' }
   | { name: 'connect' }
   | { name: 'reminders'; tab: 'due' | 'upcoming' | 'overdue' }
@@ -53,7 +52,7 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/today') return { name: 'today' };
   if (hash === '#/upcoming') return { name: 'upcoming' };
   if (hash === '#/important') return { name: 'important' };
-  if (hash === '#/done') return { name: 'done' };
+  if (hash === '#/done') return { name: 'today' }; // Done today is a section of Today now
   if (hash === '#/connect') return { name: 'connect' };
   if (hash === '#/reminders') return { name: 'reminders', tab: 'due' };
   if (hash === '#/reminders/upcoming') return { name: 'reminders', tab: 'upcoming' };

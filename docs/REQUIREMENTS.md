@@ -89,7 +89,7 @@ Requirements for the initial release.
   instead. Lists are never marked complete this way. The rule is an invariant of the data (a task that has live
   subtasks, all done, is done; repeating tasks excepted): migration 011 applied it once to data written before it
   existed, with no author, so nobody is told someone finished a task.
-- **Done today**: a view (home card and sidebar) of what was ticked off since midnight, newest first, from the data each device already holds; read-only.
+- **Done** (a collapsed section of the Today view, after Today and Overdue): what was ticked off since midnight, newest first, from the data each device already holds; unticking reopens a task.
 - **Quick actions** on any task without opening it: press and hold (touch) or right-click / the ⋯ button (desktop)
   to schedule, star, tick, duplicate, move (to any list, including the one it is in: to the top, or under any task), or delete.
 - **Picking several tasks** ("Select several"): tap to pick, then tick, schedule, star, move (up a level, under another task, or to another list) or delete

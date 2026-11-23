@@ -269,7 +269,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   opens a sheet with one task per line (bullets, numbers and checkboxes stripped);
   the same for subtasks. **Clear done** and **Uncheck all** reset a
   shopping list; all have an Undo.
-- **Due date shortcuts**: Today, Tomorrow, This weekend, Next week.
+- **Due date shortcuts**: Today, Tomorrow, This weekend, Next week, right under who it is assigned to; a date picked another way shows as its own highlighted chip, and *No date* clears it. The collapsed row below them ("Date, repeat & reminders") holds the date picker, repeat and reminders and only summarises those.
 - **Move to another list (or a place in this one)**: a task's list is fixed at creation (it decides who sees
   it and which version counter it lives under), so a move is a copy into the new
   list followed by removal of the original, with Undo. Subtasks and the person's
@@ -449,6 +449,6 @@ seen first. Offered in the account menu only when `/api/me` says `isAdmin`; the 
 
 Every row has a drag handle while `reorderable` (own order, not hiding done tasks, more than one task, not selecting);
 a drag starts only from the handle, so press-and-hold on the row still opens the actions. The top bar shows the list's
-icon (`TopBar` `icon`; no colour line, which was tried and removed). The sidebar ends with New list and Trash (with its count). `lib/listtext.ts` builds the Copy list text. Going back out of a task restores
+icon (`TopBar` `icon`; no colour line, which was tried and removed). The sidebar ends with Trash (with its count); new lists are made on the home page. `lib/listtext.ts` builds the Copy list text. Going back out of a task restores
 the scroll position of the level (`lib/levelscroll.ts`); `Sheet` counts its scroll locks so stacked sheets cannot leave
 the page locked.

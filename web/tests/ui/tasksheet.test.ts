@@ -170,7 +170,7 @@ describe('due date', () => {
     await openFirst();
     await whenBody();
     await ui.clickText('.presets[aria-label="Due date shortcuts"] .chip-btn', 'Tomorrow');
-    expect(ui.$('.when-summary')!.textContent).toContain('Tomorrow');
+    expect(ui.$('.due-quick .chip-btn.on')!.textContent).toBe('Tomorrow');
     expect(ui.$<HTMLInputElement>('input[aria-label="Due date"]')!.value).not.toBe('');
     await ui.click(ui.$('button[aria-label="Clear due date"]'));
     expect(ui.$<HTMLInputElement>('input[aria-label="Due date"]')!.value).toBe('');
@@ -180,7 +180,7 @@ describe('due date', () => {
     await openFirst();
     await whenBody();
     await setField('input[aria-label="Due date"]', '2031-05-04');
-    expect(ui.$('.when-summary')!.textContent).toMatch(/May 4|2031/);
+    expect(ui.$('.due-quick .custom-due')!.textContent).toMatch(/May 4|2031/); // a date that is not a shortcut is its own chip
     await ui.go(listTop());
     expect(ui.$('li.task')!.textContent).toMatch(/May|2031/);
   });

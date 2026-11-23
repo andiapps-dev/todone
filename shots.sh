@@ -23,9 +23,9 @@ $DOCKER run -d --name "$NAME" -e POSTGRES_PASSWORD=todone-test-only -e POSTGRES_
 for _ in $(seq 1 60); do $DOCKER exec "$NAME" psql -U postgres -d todone_test -tAc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
 export PGHOST=127.0.0.1 PGPORT="$PG_PORT" PGUSER=postgres PGPASSWORD=todone-test-only PGDATABASE=todone_test PGSSLMODE=disable
 go build -o "$TMP/testserver" ./cmd/testserver
-"$TMP/testserver" -port "$API_PORT" -users sam,kim -app static/app -pages static > "$TMP/ready.json" 2> "$TMP/server.log" &
+"$TMP/testserver" -port "$API_PORT" -users sam,kim,olga,lee,vera -app static/app -pages static > "$TMP/ready.json" 2> "$TMP/server.log" &
 SERVER_PID=$!
 for _ in $(seq 1 50); do [ -s "$TMP/ready.json" ] && break; sleep 0.2; done
 tok() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["users"][sys.argv[2]]["token"])' "$TMP/ready.json" "$1"; }
-export E2E_BASE="http://127.0.0.1:${API_PORT}" E2E_TOKEN="$(tok sam)" E2E_TOKEN_KIM="$(tok kim)"
+export E2E_BASE="http://127.0.0.1:${API_PORT}" E2E_TOKEN="$(tok sam)" E2E_TOKEN_KIM="$(tok kim)" E2E_TOKEN_OLGA="$(tok olga)" E2E_TOKEN_LEE="$(tok lee)" E2E_TOKEN_VERA="$(tok vera)"
 (cd e2e/shots && go run . "$OUT" "$SCHEME" 2>&1 | grep -v "could not unmarshal")
