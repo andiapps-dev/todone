@@ -109,7 +109,7 @@
   let bulkText = $state<string | null>(null);
   const targets = $derived.by(() => {
     app.version;
-    return e().moveTargets(task.listId).map((id) => ({ id, name: e().listName(id), prefs: e().prefs(id) }));
+    return e().moveTargets(task.listId, true).map((id) => ({ id, name: e().listName(id), prefs: e().prefs(id) }));
   });
 
   const dueChoices = $derived(duePresets(app.today()));
@@ -434,7 +434,7 @@
   {#if canEdit}
     <div class="sheet-foot">
       {#if targets.length > 0}
-        <button type="button" class="link-btn move-btn" onclick={() => app.openActions(task.id, 'list')}>Move to another list…</button>
+        <button type="button" class="link-btn move-btn" onclick={() => app.openActions(task.id, 'list')}>Move…</button>
       {:else}
         <span></span>
       {/if}

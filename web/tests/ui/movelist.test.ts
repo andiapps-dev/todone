@@ -31,7 +31,7 @@ describe('moving to another list, under a task there', () => {
     const t = await plan();
     ui.app.openActions(t.a);
     await ui.settle();
-    await ui.click(action('Move to another list'));
+    await ui.click(action('Move…'));
     await ui.click(action('Tech Consulting'));
     await ui.click(action('CapitalEdge'));
     await ui.settle();
@@ -43,7 +43,7 @@ describe('moving to another list, under a task there', () => {
     const t = await plan();
     ui.app.openActions(t.sub);
     await ui.settle();
-    await ui.click(action('Move to another list'));
+    await ui.click(action('Move…'));
     await ui.click(action('Tech Consulting'));
     await ui.click(action('Top of Tech Consulting'));
     await ui.settle();
@@ -54,7 +54,7 @@ describe('moving to another list, under a task there', () => {
     const t = await plan();
     ui.app.openTask(t.from, t.b);
     await ui.settle();
-    await ui.click(ui.find('button', 'Move to another list'));
+    await ui.click(ui.find('button', 'Move…'));
     await ui.click(action('Tech Consulting'));
     await ui.click(action('CapitalEdge'));
     await ui.settle();

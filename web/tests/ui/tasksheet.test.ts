@@ -147,7 +147,7 @@ describe('subtasks', () => {
     await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for"]'));
     expect(ui.$('.sheet .parent-link')!.textContent).toContain('Eggs');
     expect(ui.$('input[aria-label="New subtask"]')).not.toBeNull(); // a subtask can have subtasks of its own
-    expect(ui.$('.sheet .move-btn')).toBeNull(); // but only a task in the list itself can be moved
+    expect(ui.$('.sheet .move-btn')).not.toBeNull(); // a subtask can be moved too
     await ui.click(ui.$('.sheet .parent-link'));
     expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Eggs');
   });
@@ -236,7 +236,7 @@ describe('reminders', () => {
 });
 
 describe('moving and deleting', () => {
-  it('moves a task to another list, with Undo, and does not offer the list it is in', async () => {
+  it('moves a task to another list, with Undo, and marks the list it is in', async () => {
     ui = await boot();
     await ui.add('New list name', 'Finished');
     await ui.click(ui.$('a.back-btn'));
@@ -245,9 +245,10 @@ describe('moving and deleting', () => {
     await ui.openDetails(ui.$('li.task'));
     await ui.click(ui.$('.move-btn'));
     const picks = ui.$$('.action-list[aria-label="Move to"] button').map((b) => b.textContent!.trim());
-    expect(picks).toHaveLength(1);
+    expect(picks).toHaveLength(2); // the other list, and this one (marked) for moving within it
     expect(picks[0]).toContain('Finished');
-    await ui.click(ui.$('.action-list[aria-label="Move to"] button'));
+    expect(picks[1]).toContain('Groceries (this list)');
+    await ui.click(ui.find('.action-list[aria-label="Move to"] button', 'Finished'));
     await ui.click(ui.find('.action-list button', 'Top of Finished'));
     expect(ui.$('.toast')!.textContent).toContain('Moved to Finished');
     expect(ui.titles()).toEqual([]);

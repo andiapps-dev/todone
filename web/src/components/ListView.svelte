@@ -68,7 +68,7 @@
     const linked = taskId && app.sheetDepth === 0 ? e.task(taskId) : undefined;
     return linked?.parentId ? here(linked.parentId) : null;
   });
-  /** Whether a new task here would still be within the four levels. */
+  /** Whether a new task here would still be within the nesting limit. */
   const canAddHere = $derived.by(() => {
     app.version;
     return !zoom || app.engine!.depth(zoom.id) < MAX_TASK_DEPTH;
@@ -428,7 +428,7 @@
   {#if view.rows.length === 0}
     <div class="empty-state">
       <p class="empty-title">{zoom ? 'Nothing under this yet' : 'Nothing here yet'}</p>
-      <p class="dim">{view.canEdit ? (zoom ? (canAddHere ? 'Add a subtask below.' : 'Tasks go four levels deep, and this is the deepest.') : 'Add your first task below.') : 'Tasks added to this list will show up here.'}</p>
+      <p class="dim">{view.canEdit ? (zoom ? (canAddHere ? 'Add a subtask below.' : `Tasks go ${MAX_TASK_DEPTH} levels deep, and this is the deepest.`) : 'Add your first task below.') : 'Tasks added to this list will show up here.'}</p>
     </div>
   {/if}
 

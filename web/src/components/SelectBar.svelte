@@ -18,7 +18,7 @@
   const lists = $derived.by(() => {
     app.version;
     if (tasks.length === 0) return [];
-    return e().moveTargets(tasks[0]!.listId).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon }));
+    return e().moveTargets(tasks[0]!.listId, true).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon, here: id === tasks[0]!.listId }));
   });
   const allStarred = $derived(tasks.length > 0 && tasks.every((t) => t!.important));
   const plural = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
@@ -87,14 +87,22 @@
     return first ? e().moveToListTargets(first, dest).filter((t) => each.every((s) => s.has(t.id))).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id) })) : [];
   });
   const destName = $derived(dest ? e().listName(dest) : '');
+  /** Moving within the list the tasks are already in (up a level, under another task, or to the top level). */
+  const sameList = $derived(!!dest && tasks.length > 0 && dest === tasks[0]!.listId);
+  /** Whether going to the top of the list would change anything: not if every picked task is already there. */
+  const topUseful = $derived(!sameList || roots().some((id) => e().task(id)?.parentId !== null));
   function move(listId: string, name: string, parent: string | null = null, parentTitle = ''): void {
     dest = null;
+    const here = tasks[0]!.listId === listId; // read now: once they have moved, nothing is picked in this list any more
     act(() => {
       // At the top of a list each task lands first, so move them last-first and they arrive in the order they had here;
       // under a task they are added at the end, so in order.
-      const list = parent === null ? roots().reverse() : roots();
+      const inPlace = (id: string) => e().task(id)!.listId === listId && e().task(id)!.parentId === parent;
+      const list = (parent === null ? roots().reverse() : roots()).filter((id) => !inPlace(id));
+      if (list.length === 0) return null;
       const undos = list.map((id) => e().moveTask(id, listId, parent).undo);
-      return { message: `Moved ${plural(undos.length, 'task', 'tasks')} to ${name}${parent ? `, under “${parentTitle}”` : ''}`, undo: () => undos.reverse().forEach((u) => u()) };
+      const where = parent ? `under “${parentTitle}”` : 'to the top level';
+      return { message: here ? `Moved ${plural(undos.length, 'task', 'tasks')} ${where}` : `Moved ${plural(undos.length, 'task', 'tasks')} to ${name}${parent ? `, under “${parentTitle}”` : ''}`, undo: () => undos.reverse().forEach((u) => u()) };
     });
   }
   /** Pick every task on the level of the first one picked (its list, or the task it is under). */
@@ -137,7 +145,7 @@
       <Menu label="Move the selected tasks to another list" triggerClass="sb-btn" up>
         {#snippet trigger()}<Icon name="move" /><span>Move</span>{/snippet}
         {#snippet children(close)}
-          {#each lists as l (l.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); dest = l.id; }}>{l.icon} {l.name}</button>{/each}
+          {#each lists as l (l.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); dest = l.id; }}>{l.icon} {l.name}{l.here ? ' (this list)' : ''}</button>{/each}
         {/snippet}
       </Menu>
     {/if}
@@ -146,13 +154,13 @@
 </div>
 
 {#if dest}
-  <Sheet title="Move to {destName}" onclose={() => (dest = null)}>
+  <Sheet title={sameList ? `Move within ${destName}` : `Move to ${destName}`} onclose={() => (dest = null)}>
     <div class="action-list" role="group" aria-label="Place in {destName}">
-      <button type="button" onclick={() => move(dest!, destName)}>Top of {destName}</button>
+      {#if topUseful}<button type="button" onclick={() => move(dest!, destName)}>{sameList ? `Top level of ${destName}` : `Top of ${destName}`}</button>{/if}
       {#each places as t (t.id)}
         <button type="button" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 18}px`} onclick={() => move(dest!, destName, t.id, t.title)}>{t.title}</button>
       {/each}
     </div>
-    <p class="dim small">They move with everything under them and your own reminders. Places that would make them more than four levels deep are not shown.</p>
+    <p class="dim small">They move with everything under them and your own reminders. Places that would make them go past the nesting limit are not shown.</p>
   </Sheet>
 {/if}

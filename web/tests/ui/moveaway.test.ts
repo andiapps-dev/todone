@@ -30,7 +30,8 @@ describe('moving a task from its details page', () => {
     await ui.settle();
     expect(ui.$('.sheet')).not.toBeNull();
     await ui.click(ui.find('button', 'More…'));
-    await ui.click(action('Move under'));
+    await ui.click(action('Move…'));
+    await ui.click(action('Home'));
     await ui.click(action('Party'));
     await ui.settle();
     expect(t.e.tasks(t.list, t.party).map((x) => x.title)).toEqual(['Cake']);
@@ -169,7 +170,8 @@ describe('several popups at once, in every order', () => {
     ui.app.openTask(t.list, t.cake);
     await ui.settle();
     await ui.click(ui.find('button', 'More…'));
-    await ui.click(action('Move under'));
+    await ui.click(action('Move…'));
+    await ui.click(action('Home'));
     await ui.click(action('Party'));
     await ui.settle();
     expect(ui.$$('.sheet')).toHaveLength(0);
