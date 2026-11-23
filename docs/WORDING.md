@@ -18,7 +18,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **All tasks** (first step of the trail) | All tasks | The top of the list, as the list menu's name for it; the list's own name is already in the bar above. |
 | **Add under “Party”** (add bar inside a task) | Add under | Says where a new task will go (the bottom of its subtasks; at the top of a list a new task goes first). |
 | **counting every level** | in all, total | "2 of 8 done, counting every level": says what the number covers. |
-| **Import a checklist…** / **Import a checklist here…** (menu item; “here” inside a task) and **Import into “List”** / **Import under “Task”** (heading) | Import from Markdown, Paste outline | It takes Markdown or plain indented text, and only ever goes into an existing list. |
+| **Import a checklist…** / **Import here…** (menu item; “here” inside a task) and **Import into “List”** / **Import under “Task”** (heading) | Import from Markdown, Paste outline | It takes Markdown or plain indented text, and only ever goes into an existing list. |
 | **Where shared things go** (the section heading), **Ask me which list each time**, **Save straight to a list** | Default list, Quick save, Auto-save | It is where a share goes, not a list's property. The phone and the extension use the same words. |
 | **Overdue**, **Today**, **Upcoming** (views), **Reschedule** (the menu that moves every overdue task to a day) | Late, Past due, Calendar | Overdue is a section of Today (counted with it on the home page); Upcoming is the next 7 days, day by day. |
 | **Repeat** (on a task: Every day / week / month / year; shown as ↻) | Recurring, Recurrence, Habit | A repeating task is never "finished": ticking it moves it to the next date and says "Done. Next: …". Distinct from a reminder's repeat. |
@@ -28,6 +28,10 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **Trash**, **Restore** | Bin, Recycle bin, Undelete | Deleted tasks and lists wait here for 30 days, then are removed for good. Say "deleted" for the act and "removed for good" for the end. |
 | **People & use** | Admin, Users, Analytics | The administrators' page: who uses the app and whether notifications reach them. Read-only. |
 | **Copy list** | Export, Share as text | Puts the list's name and what is still to do on the clipboard as plain text, a little indented per level. |
+| **Done today** (card, sidebar and page) | Completed, Achievements, Log | What was ticked off since midnight, newest first, with when and (on shared lists) by whom; *Just me* appears when someone else finished things too. A repeating task done today shows with ↻ because it is open again. Read-only: it never deletes or clears anything. |
+| **Move to top** (task actions) | Send to top, Prioritise | Puts the task first among its siblings, in the list's own order. Only offered when the list is in *My order* and the task is not already first. |
+| **Task actions…** (list menu, inside a task) | Edit task, Task menu | Opens the same actions as pressing and holding the task, for the task whose subtasks you are looking at. |
+| **This task: “X”** / **Subtasks of “X”** / **Whole list “Y”** (headings in the list menu inside a task) | Current, Level | The list menu is the list's, so inside a task it says which items act on that task, on its subtasks (adding, importing, the done tasks) and on the whole list. At the top of a list there are no such headings. |
 | **Undo** | | Takes back the last action: a deletion, clearing done tasks, or what a spoken sentence added. |
 | **Delete** a task or list, **Remove** a reminder or link | | Delete is for things with a name; remove is for something attached to a thing. |
 

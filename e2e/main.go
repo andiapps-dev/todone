@@ -486,7 +486,7 @@ func main() {
 		eval(ctx, fmt.Sprintf(`Number([...document.querySelectorAll('.view-card')].find(c => c.innerText.includes(%q))?.querySelector('.view-count')?.innerText ?? -1)`, name), &n)
 		return n
 	}
-	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].length === 3`, 2*time.Second), "the main page has the Today, Upcoming and Important views")
+	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].map(c => c.querySelector('.view-name').innerText).join('|') === 'Today|Upcoming|Important|Done today'`, 2*time.Second), "the main page has the Today, Upcoming, Important and Done today views")
 	check(viewCount("Today") >= 1 && viewCount("Important") >= 1, "with counts (Today %d, Important %d)", viewCount("Today"), viewCount("Important"))
 	click(ctx, `[...document.querySelectorAll('.view-card')].find(c => c.innerText.includes('Today'))`)
 	check(waitJS(ctx, `[...document.querySelectorAll('ul.results .task')].some(li => li.innerText.includes('Salsa') && li.innerText.includes('Groceries'))`, 3*time.Second), "Today lists the task due today, with its list")

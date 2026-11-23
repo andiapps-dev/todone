@@ -137,6 +137,7 @@
       {#snippet trigger()}<Icon name="calendar" /><span>Date</span>{/snippet}
       {#snippet children(close)}
         {#each choices as c (c.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(c.date); }}>{c.label}</button>{/each}
+        <hr />
         <button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(null); }}>No date</button>
       {/snippet}
     </Menu>
@@ -155,6 +156,8 @@
 
 {#if dest}
   <Sheet title={sameList ? `Move within ${destName}` : `Move to ${destName}`} onclose={() => (dest = null)}>
+    <h2 class="actions-title">{sameList ? 'Move within' : 'Move to'} {destName}</h2>
+    <p class="dim small">Where should {roots().length === 1 ? 'this task' : 'these tasks'} go?</p>
     <div class="action-list" role="group" aria-label="Place in {destName}">
       {#if topUseful}<button type="button" onclick={() => move(dest!, destName)}>{sameList ? `Top level of ${destName}` : `Top of ${destName}`}</button>{/if}
       {#each places as t (t.id)}

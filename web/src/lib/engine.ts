@@ -12,7 +12,7 @@
 import { Api, AuthError, NetworkError, type ChangeResult, type ListInfo, type PullResult } from './api';
 import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
 import * as frac from './fracindex';
-import { Clock } from './hlc';
+import { Clock, parse as parseStamp } from './hlc';
 import { MAX_TASK_DEPTH, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
@@ -578,11 +578,32 @@ export class Engine {
           shared,
           archived: prefs.archived,
           important: t.important,
+          ...this.doneInfo(t),
           ...this.reminderDays(t.id),
         });
       }
     }
     return out;
+  }
+
+  /**
+   * When and by whom a task was last finished, read from the stamps each field carries (so it needs no storage of its
+   * own). A finished task uses `completed`; a repeating task that was ticked is open again, so it uses `last_done`.
+   * Only the latest tick is known: a task ticked and then unticked is not finished and shows nothing.
+   */
+  private doneInfo(t: Task): { doneMs?: number; doneBy?: string; doneByMe?: boolean; repeated?: boolean } {
+    const row = this.rows.get(key(TYPE_TASK, t.id));
+    if (!row) return {};
+    const repeated = !t.completed && !!t.repeat && !!t.lastDone;
+    const f = t.completed ? row.fields['completed'] : repeated ? row.fields['last_done'] : undefined;
+    if (!f) return {};
+    let ms: number;
+    try {
+      ms = parseStamp(f.stamp).wallMs;
+    } catch {
+      return {};
+    }
+    return { doneMs: ms, doneBy: this.personName(f.by), doneByMe: f.by === undefined || f.by === this.userId, ...(repeated ? { repeated: true } : {}) };
   }
 
   /**

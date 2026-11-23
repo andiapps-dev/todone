@@ -83,7 +83,7 @@
       <Reminders tab={app.route.tab} />
     {:else if app.route.name === 'search'}
       {#key app.route.list}<Search listId={app.route.list} />{/key}
-    {:else if app.route.name === 'today' || app.route.name === 'upcoming' || app.route.name === 'important'}
+    {:else if app.route.name === 'today' || app.route.name === 'upcoming' || app.route.name === 'important' || app.route.name === 'done'}
       {#key app.route.name}<TaskView kind={app.route.name} />{/key}
     {:else if app.route.name === 'share' && app.share}
       <ShareTarget payload={app.share} />

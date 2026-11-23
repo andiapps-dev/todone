@@ -5,6 +5,20 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.7.0] — 2026-11-23 — Done today, Move to top, and clearer menus
+
+- **Done today** (home card and sidebar): what you have ticked off since midnight, newest first, with the list and the
+  time; on a shared list it says who did each, and *Just me* narrows it to yours. A repeating task done today shows
+  with ↻ since it is open again for next time. Unticking a task there reopens it. It only shows; nothing in it
+  deletes or clears anything.
+- **Move to top** in a task's actions (press and hold, or right-click): first among its siblings, with Undo. Offered
+  when the list is in *My order* and the task is not already first.
+- **Menus are grouped and say what they act on.** Inside a task, the "⋯" menu now has *This task* (**Task
+  actions…**: move, duplicate, delete the task you are in), *Subtasks of the task* (add several, import, hide /
+  uncheck / **clear done** for that level) and *Whole list*, so it is clear what each does. The task actions, the list
+  menu and the account menu put related items together with a rule between groups, and the account menu keeps Sign
+  out apart at the end. *Import a checklist here…* is shortened to *Import here…*.
+
 ## [1.6.1] — 2026-11-23 — one Move for everything
 
 - **One Move for everything.** *Move…* (on a task, its details and the selection bar) asks for a list, with the one

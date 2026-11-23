@@ -364,47 +364,74 @@
       <SearchButton listId={id} /><Bell /><SyncStatus />
       <Menu label="List options">
         {#snippet children(close)}
-          <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
-          {#if view.shared}
-            <button role="menuitemcheckbox" aria-checked={onlyMine} onclick={() => { close(); onlyMine = !onlyMine; }}>
-              <span class="tick">{onlyMine ? '✓' : ''}</span>Only my tasks
-            </button>
-          {/if}
-          <div class="menu-label">Sort by</div>
-          {#each SORTS as s (s.mode)}
-            <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
-              <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
-            </button>
-          {/each}
-          {#if view.canEdit}
-            <hr />
-            {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>{/if}
-            {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}>{zoom ? 'Import a checklist here…' : 'Import a checklist…'}</button>{/if}
-          {/if}
-          {#if view.doneCount > 0 || hideDone}
-            <div class="menu-label">Done tasks</div>
-            <!-- A plain item that says what it will do (not a tick-box), so the four items of this section line up. -->
-            <button role="menuitem" onclick={() => { close(); toggleHideDone(); }}>{hideDone ? 'Show done' : 'Hide done'}{view.doneCount > 0 ? ` (${view.doneCount})` : ''}</button>
+          <!-- The menu is the list's, but inside a task some of it acts on that task's subtasks (adding, importing, the
+               done tasks) and the rest on the whole list. Say which, so "Clear done" is never a guess. -->
+          {#snippet head()}
+            <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
+            {#if view.shared}
+              <button role="menuitemcheckbox" aria-checked={onlyMine} onclick={() => { close(); onlyMine = !onlyMine; }}>
+                <span class="tick">{onlyMine ? '✓' : ''}</span>Only my tasks
+              </button>
+            {/if}
+            <div class="menu-label">Sort by</div>
+            {#each SORTS as s (s.mode)}
+              <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
+                <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
+              </button>
+            {/each}
+          {/snippet}
+          {#snippet level()}
             {#if view.canEdit}
-              {#if view.sort === 'manual' && view.doneAbove}
-                <button role="menuitem" onclick={() => { close(); moveDoneDown(); }}>Move done to bottom</button>
-              {/if}
-              {#if view.doneCount > 0}
-                <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
-                <button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}>Clear done ({view.doneCount})</button>
+              {#if !zoom}<hr />{/if}
+              {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>{/if}
+              {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}>{zoom ? 'Import here…' : 'Import a checklist…'}</button>{/if}
+            {/if}
+            {#if view.doneCount > 0 || hideDone}
+              <div class="menu-label">Done tasks</div>
+              <!-- A plain item that says what it will do (not a tick-box), so the four items of this section line up. -->
+              <button role="menuitem" onclick={() => { close(); toggleHideDone(); }}>{hideDone ? 'Show done' : 'Hide done'}{view.doneCount > 0 ? ` (${view.doneCount})` : ''}</button>
+              {#if view.canEdit}
+                {#if view.sort === 'manual' && view.doneAbove}
+                  <button role="menuitem" onclick={() => { close(); moveDoneDown(); }}>Move done to bottom</button>
+                {/if}
+                {#if view.doneCount > 0}
+                  <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
+                  <button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}>Clear done ({view.doneCount})</button>
+                {/if}
               {/if}
             {/if}
-          {/if}
-          <hr />
-          <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}>{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
-          <button role="menuitem" onclick={() => { close(); copyList(); }}>Copy list</button>
-          <button role="menuitem" onclick={() => { close(); showActivity = true; }}>Recent activity</button>
-          <button role="menuitem" onclick={() => { close(); showLook = true; }}>List appearance…</button>
-          <button role="menuitem" onclick={() => { close(); togglePref('archived'); }}>{view.prefs.archived ? 'Restore from archive' : 'Archive list'}</button>
-          {#if view.role === 'owner'}
+          {/snippet}
+          {#snippet tail()}
             <hr />
-            <button role="menuitem" onclick={() => { close(); startRename(); }}>Rename list</button>
-            <button role="menuitem" class="danger" onclick={() => { close(); removeList(); }}>Delete list</button>
+            <button role="menuitem" onclick={() => { close(); copyList(); }}>Copy list</button>
+            <button role="menuitem" onclick={() => { close(); showActivity = true; }}>Recent activity</button>
+            <hr />
+            <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}>{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
+            {#if view.role === 'owner'}<button role="menuitem" onclick={() => { close(); startRename(); }}>Rename list</button>{/if}
+            <button role="menuitem" onclick={() => { close(); showLook = true; }}>List appearance…</button>
+            <button role="menuitem" onclick={() => { close(); togglePref('archived'); }}>{view.prefs.archived ? 'Restore from archive' : 'Archive list'}</button>
+            {#if view.role === 'owner'}
+              <hr />
+              <button role="menuitem" class="danger" onclick={() => { close(); removeList(); }}>Delete list</button>
+            {/if}
+          {/snippet}
+
+          {#if zoom}
+            {#if view.canEdit}
+              <div class="menu-label scope">This task: “{zoom.title}”</div>
+              <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id); }}>Task actions…</button>
+            {/if}
+            {#if view.canEdit || view.doneCount > 0 || hideDone}
+              <div class="menu-label scope">Subtasks of “{zoom.title}”</div>
+              {@render level()}
+            {/if}
+            <div class="menu-label scope">Whole list “{view.name}”</div>
+            {@render head()}
+            {@render tail()}
+          {:else}
+            {@render head()}
+            {@render level()}
+            {@render tail()}
           {/if}
         {/snippet}
       </Menu>

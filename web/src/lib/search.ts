@@ -21,6 +21,13 @@ export interface SearchItem {
   remindDays?: string[];
   /** Soonest such reminder, in ms (undefined if none). */
   remindMs?: number;
+  /** When it was last finished (ms), and who by: from the stamp on `completed`, or on `last_done` for a repeating task. */
+  doneMs?: number;
+  doneBy?: string;
+  /** The person finishing it was me. */
+  doneByMe?: boolean;
+  /** Finished by repeating: it is open again (due next time), so it cannot be un-ticked from the list of what is done. */
+  repeated?: boolean;
 }
 
 export type StatusFilter = 'all' | 'open' | 'done';

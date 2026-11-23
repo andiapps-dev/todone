@@ -89,10 +89,11 @@ Requirements for the initial release.
   instead. Lists are never marked complete this way. The rule is an invariant of the data (a task that has live
   subtasks, all done, is done; repeating tasks excepted): migration 011 applied it once to data written before it
   existed, with no author, so nobody is told someone finished a task.
+- **Done today**: a view (home card and sidebar) of what was ticked off since midnight, newest first, from the data each device already holds; read-only.
 - **Quick actions** on any task without opening it: press and hold (touch) or right-click / the ⋯ button (desktop)
-  to schedule, star, tick, duplicate, move under another task (or back to the top level), move to another list, or delete.
-- **Picking several tasks** ("Select several"): tap to pick, then tick, schedule, star, move to another list or delete
-  them all at once. Every action has an Undo; Escape or ✕ cancels.
+  to schedule, star, tick, duplicate, move (to any list, including the one it is in: to the top, or under any task), or delete.
+- **Picking several tasks** ("Select several"): tap to pick, then tick, schedule, star, move (up a level, under another task, or to another list) or delete
+  them all at once, with **Select all** for a whole level. Every action has an Undo; Escape or ✕ cancels.
 - **Repeating tasks**: a task can repeat every N days, weeks (on chosen weekdays), months (on chosen days) or years.
   Completing it moves it to its next date instead of finishing it, unticks its subtasks and offers Undo.
 - **Assigned to** (shared lists only): a task can be given to the list owner or an editor, and a list can be narrowed

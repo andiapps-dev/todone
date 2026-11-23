@@ -28,7 +28,7 @@ describe('the lists on the left', () => {
   it('has the views and every list, with the open one marked', async () => {
     await twoLists();
     const names = ui.$$('.sidebar .side-name').map((n) => n.textContent);
-    expect(names).toEqual(['Today', 'Upcoming', 'Important', 'Chores', 'Groceries', 'Trash']); // the views, the lists, and the Trash at the bottom
+    expect(names).toEqual(['Today', 'Upcoming', 'Important', 'Done today', 'Chores', 'Groceries', 'Trash']); // the views, the lists, and the Trash at the bottom
     expect(ui.$('.sidebar a[aria-current="page"] .side-name')!.textContent).toBe('Chores');
   });
 
