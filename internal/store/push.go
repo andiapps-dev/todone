@@ -117,9 +117,7 @@ FROM entities e
 JOIN entities t ON t.type='task' AND t.id = (e.fields->'task_id'->>'value')::uuid
 LEFT JOIN entities l ON l.type='list' AND l.id = t.list_id
 LEFT JOIN entities pt ON pt.type='task' AND pt.id = (t.fields->'parent_id'->>'value')::uuid
-LEFT JOIN entities pt2 ON pt2.type='task' AND pt2.id = (pt.fields->'parent_id'->>'value')::uuid
-LEFT JOIN entities pt3 ON pt3.type='task' AND pt3.id = (pt2.fields->'parent_id'->>'value')::uuid
-LEFT JOIN reminder_state st ON st.reminder_id = e.id
+`+ancestorJoins()+`LEFT JOIN reminder_state st ON st.reminder_id = e.id
 LEFT JOIN user_settings us ON us.user_id = e.owner_id
 WHERE e.type='reminder'
   AND e.owner_id IS NOT NULL
@@ -129,11 +127,7 @@ WHERE e.type='reminder'
   AND COALESCE((t.fields->'completed'->>'value')::boolean, false) = false
   AND COALESCE((l.fields->'deleted'->>'value')::boolean, false) = false
   -- A task is gone from view when any task above it is deleted, so its reminders must not fire either.
-  -- Tasks nest at most merge.MaxTaskDepth (4) deep, so there are at most three ancestors to look at.
-  AND COALESCE((pt.fields->'deleted'->>'value')::boolean, false) = false
-  AND COALESCE((pt2.fields->'deleted'->>'value')::boolean, false) = false
-  AND COALESCE((pt3.fields->'deleted'->>'value')::boolean, false) = false
-  AND (e.fields->'remind_at'->>'value')::timestamptz <= $1
+`+ancestorsLive()+`  AND (e.fields->'remind_at'->>'value')::timestamptz <= $1
   AND st.fired_for IS DISTINCT FROM (e.fields->'remind_at'->>'value')
   AND (e.fields->'acked_for'->>'value') IS DISTINCT FROM (e.fields->'remind_at'->>'value')
   AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = e.owner_id)

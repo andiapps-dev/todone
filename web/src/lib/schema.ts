@@ -126,7 +126,7 @@ const nullable =
  * number. The server enforces it when a task is created; this copy lets the app refuse early and draw the right
  * screens. Must equal MaxTaskDepth in internal/merge/schema.go (a Go test checks they match).
  */
-export const MAX_TASK_DEPTH = 4;
+export const MAX_TASK_DEPTH = 10;
 
 /** How long something a person deleted stays in the Trash before the server empties it (store.TrashDays). */
 export const TRASH_DAYS = 30;

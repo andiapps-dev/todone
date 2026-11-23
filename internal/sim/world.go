@@ -25,6 +25,7 @@ type Config struct {
 	Faults      bool // lossy network (lost requests and responses)
 	Adversarial bool // devices that try forbidden things
 	Share       bool // owners share/unshare/leave during the run (sequential mode only)
+	Deep        bool // mostly nest tasks, so trees reach the nesting limit within a short run
 
 	// Wrap lets a test interpose a broken server to prove the checks catch it.
 	Wrap func(Server) Server
@@ -359,7 +360,11 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 	top := c.Tasks(l, "")
 	pick := func(rows []*rowT) *rowT { return rows[rng.Intn(len(rows))] }
 
-	switch n := rng.Intn(100); {
+	n := rng.Intn(100)
+	if w.Cfg.Deep && n < 28 && len(top) > 0 {
+		n = 30 // a plain add becomes "add under something"
+	}
+	switch {
 	case n < 28 || len(top) == 0:
 		id, ok := c.AddTask(l, "", titles[rng.Intn(len(titles))], rng.Intn(len(top)+1))
 		w.logf("%s adds task %s ok=%v", c.Name, short(id), ok)
@@ -367,19 +372,23 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 		// Any task with room beneath it. Half the time prefer one that is already nested, so the deeper levels
 		// (up to merge.MaxTaskDepth) are really built, not just reached by luck.
 		var room, nested, deepest []*rowT
+		bottom := 0 // the deepest level that still has room under it, among the tasks here
 		for _, t := range c.AllTasks(l) {
 			if d := c.Depth(t); d < merge.MaxTaskDepth {
 				room = append(room, t)
 				if d > 1 {
 					nested = append(nested, t)
 				}
-				if d == merge.MaxTaskDepth-1 {
-					deepest = append(deepest, t) // one more level fills the tree to its limit
+				if d > bottom {
+					bottom, deepest = d, nil
+				}
+				if d == bottom {
+					deepest = append(deepest, t) // extending the longest chain is how a tree reaches the limit
 				}
 			}
 		}
 		switch {
-		case len(deepest) > 0 && rng.Intn(2) == 0:
+		case len(deepest) > 0 && rng.Intn(4) != 0:
 			room = deepest
 		case len(nested) > 0 && rng.Intn(2) == 0:
 			room = nested

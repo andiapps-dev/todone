@@ -79,7 +79,7 @@ someone later un-deletes.
 
 ### Nesting rule
 
-Tasks nest at most `MaxTaskDepth` (4) levels deep: a task in the list is level 1, its subtask level 2, and so on.
+Tasks nest at most `MaxTaskDepth` (10) levels deep: a task in the list is level 1, its subtask level 2, and so on.
 It is enforced on the server at create time: a task's parent must exist in the same list, and the walk up through
 its parents must be shorter than the limit. A task's `list_id` and `parent_id` are immutable, which is what makes
 this safe under sync: a task's depth is fixed when it is created, so two devices can never merge into something too
@@ -244,7 +244,7 @@ not cascade.
 to another list, putting it under another task (`moveUnder`, which also brings a subtask back to the top level), and
 duplicating it (`duplicate`) all go through `Engine.relocate`: write a copy of the branch at the new place, then (for a
 move) delete the original, carrying the person's own reminders. `moveUnder` refuses a place inside the task's own branch
-and any place that would take its deepest descendant past four levels; the picker only lists places that work. A
+and any place that would take its deepest descendant past the limit; the picker only lists places that work. A
 duplicate sits right after the original with everything unticked and no reminders.
 
 **Quick actions and picking several.** `lib/longpress.ts` turns a 500ms press (movement of more than 10px cancels it, the

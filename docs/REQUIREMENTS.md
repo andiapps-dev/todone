@@ -17,7 +17,7 @@ shared between family members.
 
 ### Core data hierarchy
 
-The application has lists, and tasks that nest inside them up to **four levels** deep:
+The application has lists, and tasks that nest inside them up to **ten levels** deep:
 
 - **Lists** – top-level containers.
 - **Tasks** – items directly in a list (level 1).
@@ -77,7 +77,7 @@ Requirements for the initial release.
 - Tasks can be reordered within their parent list.
 - Completed tasks should be visually distinguishable.
 - Support adding subtasks to any task, down to the fourth level.
-- Tasks nest at most four levels deep.
+- Tasks nest at most ten levels deep.
 - Subtasks support the same basic operations as tasks.
 - Tasks and subtasks can be independently completed.
 - A task can hold one saved web link (shared in, or added by hand), starred as Important, and moved to another list

@@ -491,7 +491,7 @@ describe('works with no server at all', () => {
     expect(e.tasks(list, shop).filter((t) => !t.completed)).toHaveLength(1);
   });
 
-  it('lets tasks nest four levels deep and no deeper', async () => {
+  it('lets tasks nest to the limit and no deeper', async () => {
     const { e } = await device();
     const list = e.createList('L');
     let parent: string | null = null;
@@ -502,7 +502,7 @@ describe('works with no server at all', () => {
       ids.push(id);
       parent = id;
     }
-    expect(() => e.addTask(list, 'too deep', { parent: ids[ids.length - 1] })).toThrow(/at most 4 levels/);
+    expect(() => e.addTask(list, 'too deep', { parent: ids[ids.length - 1] })).toThrow(new RegExp(`at most ${MAX_TASK_DEPTH} levels`));
     // Siblings at the deepest level and a second branch are fine: the limit is depth, not a count.
     expect(e.addTask(list, 'sibling', { parent: ids[ids.length - 2] })).not.toBeNull();
     expect(e.addTask(list, 'new branch')).not.toBeNull();

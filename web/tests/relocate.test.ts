@@ -37,6 +37,12 @@ function plan(e: Engine) {
   const errands = add('Errands');
   return { list, party, dayOf, atHome, pies, napkins, before, other, errands };
 }
+/** Adds tasks under `from` until the branch reaches the nesting limit; returns the one at the bottom. */
+function deepen(e: Engine, list: string, from: string): string {
+  let id = from;
+  while (e.depth(id) < MAX_TASK_DEPTH) id = e.addTask(list, `Level ${e.depth(id) + 1}`, { parent: id, index: -1 })!;
+  return id;
+}
 const titles = (e: Engine, list: string, parent: string | null) => e.tasks(list, parent, 'manual').map((t) => t.title);
 
 describe('putting a task under another', () => {
@@ -81,8 +87,8 @@ describe('putting a task under another', () => {
     expect(() => e.moveUnder(t.party, t.party)).toThrow(/under itself/);
     expect(() => e.moveUnder(t.pies, t.atHome)).toThrow(/already/);
     expect(() => e.moveUnder(t.other, null)).toThrow(/already/);
-    // Party is four levels deep once Pies is under At home: moving Party under Errands would make five.
-    expect(e.depth(t.pies)).toBe(MAX_TASK_DEPTH);
+    // Make Party's branch as deep as tasks go: moving Party under Errands would then go one level too far.
+    deepen(e, t.list, t.pies);
     expect(() => e.moveUnder(t.party, t.errands)).toThrow(/at most/);
     expect(() => e.moveUnder(t.other, 'nope')).toThrow(/not available/);
   });
@@ -90,9 +96,11 @@ describe('putting a task under another', () => {
   it('offers only the places that work, parents before their children', async () => {
     const e = await offline();
     const t = plan(e);
-    // Other has nothing under it, so it fits anywhere that leaves room: not under Pies/Napkins (level 4 is full).
-    expect(e.moveUnderTargets(t.other).map((x) => x.title)).toEqual(['Party', 'Day of', 'At home', 'Before', 'Errands']);
-    // Party's branch is already four deep: it fits under nothing.
+    // Other has nothing under it, so it fits anywhere that leaves room.
+    expect(e.moveUnderTargets(t.other).map((x) => x.title)).toEqual(['Party', 'Day of', 'At home', 'Pies', 'Napkins', 'Before', 'Errands']);
+    const bottom = deepen(e, t.list, t.pies); // Party's branch now reaches the limit, and nothing fits under the bottom task
+    expect(e.moveUnderTargets(t.other).map((x) => x.id)).not.toContain(bottom);
+    // Party's branch is as deep as tasks go: it fits under nothing.
     expect(e.moveUnderTargets(t.party)).toEqual([]);
     // At home is under Day of already, so that is left out, as are itself and its own subtasks.
     expect(e.moveUnderTargets(t.atHome).map((x) => x.title)).toEqual(['Party', 'Before', 'Other', 'Errands']);

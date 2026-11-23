@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_TASK_DEPTH } from '../../src/lib/schema';
 import { boot } from './harness';
 
 let ui: Awaited<ReturnType<typeof boot>>;
@@ -35,6 +36,14 @@ async function plan(opts: { hash?: string } = {}) {
   return t;
 }
 /** Titles of the rows on the page now: the list's own tasks, or the subtasks of the task zoomed into. */
+/** A chain of tasks in its own list down to the nesting limit: the ids, shallowest first. */
+function chainToLimit(): { list: string; ids: string[] } {
+  const e = ui.app.engine!;
+  const list = e.createList('Deep');
+  const ids: string[] = [];
+  for (let d = 1; d <= MAX_TASK_DEPTH; d++) ids.push(e.addTask(list, `Level ${d}`, { parent: ids[d - 2] ?? null, index: -1 })!);
+  return { list, ids };
+}
 const top = () => ui.$$('ul.tasks > li.task > .task-line .title').map((x) => x.textContent!.trim());
 const row = (title: string) => ui.$$('li.task').find((li) => li.querySelector(':scope > .task-line .title')?.textContent?.trim() === title) as HTMLElement | undefined;
 const goInto = (title: string) => ui.click(row(title)?.querySelector(':scope > .task-line .task-main') ?? null);
@@ -152,10 +161,11 @@ describe('seeing the tree in a list', () => {
   });
 
   it('a task at the deepest level is a page as well: its details are one tap away and nothing can be added', async () => {
-    const t = await plan();
-    await ui.go(`#/l/${t.list}/z/${t.atHome}`);
-    await goInto('Pies');
-    expect(heading()).toBe('Pies');
+    await plan();
+    const c = chainToLimit();
+    await ui.go(`#/l/${c.list}/z/${c.ids[MAX_TASK_DEPTH - 2]}`);
+    await goInto(`Level ${MAX_TASK_DEPTH}`);
+    expect(heading()).toBe(`Level ${MAX_TASK_DEPTH}`);
     expect(ui.$('input[aria-label^="New task"]')).toBeNull();
     expect(ui.$('.empty-state')!.textContent).toContain('this is the deepest');
     expect(ui.$('.zoom-details')).not.toBeNull();
@@ -202,8 +212,9 @@ describe('seeing the tree in a list', () => {
   });
 
   it('at the deepest level there is nowhere to add, and it says why', async () => {
-    const t = await plan();
-    await ui.go(`#/l/${t.list}/z/${t.pies}`); // level 4: tasks stop here
+    await plan();
+    const c = chainToLimit();
+    await ui.go(`#/l/${c.list}/z/${c.ids[MAX_TASK_DEPTH - 1]}`); // the last level: tasks stop here
     expect(ui.$('input[aria-label^="New task"]')).toBeNull();
     expect(ui.$('.empty-state')!.textContent).toContain('this is the deepest');
     await menu('List appearance…'); // the menu is still there
@@ -393,16 +404,17 @@ describe('the details of a nested task', () => {
   });
 
   it('lets a subtask take subtasks of its own, up to the limit, then says why not', async () => {
-    const t = await plan();
-    await ui.go(`#/l/${t.list}/t/${t.atPlace}`); // level 3
+    await plan();
+    const c = chainToLimit();
+    await ui.go(`#/l/${c.list}/t/${c.ids[MAX_TASK_DEPTH - 2]}`); // one above the last level
     expect(ui.$('.sheet input[aria-label="New subtask"]')).not.toBeNull();
-    await ui.type(ui.$('.sheet input[aria-label="New subtask"]'), 'Tables'); // level 4
+    await ui.type(ui.$('.sheet input[aria-label="New subtask"]'), 'Tables'); // the last level
     ui.$<HTMLInputElement>('.sheet input[aria-label="New subtask"]')!.form!.requestSubmit();
     await ui.settle();
     await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for “Tables”"]'));
     expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Tables');
     expect(ui.$('.sheet input[aria-label="New subtask"]')).toBeNull();
-    expect(ui.$('.deepest')!.textContent).toContain('as deep as tasks go (4 levels)');
+    expect(ui.$('.deepest')!.textContent).toContain(`as deep as tasks go (${MAX_TASK_DEPTH} levels)`);
     expect(ui.$('.deepest')!.textContent).toContain('beside this task');
   });
 

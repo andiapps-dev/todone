@@ -255,7 +255,7 @@ func TestTheSimulationBuildsTheDeepestLevelAndTriesOneMore(t *testing.T) {
 	needDB(t)
 	builtDeepest, triedTooDeep := 0, 0
 	for seed := 1; seed <= 30; seed++ {
-		cfg := Config{Share: true, Adversarial: true, Seed: int64(seed), Steps: 400}
+		cfg := Config{Share: true, Adversarial: true, Deep: true, Seed: int64(seed), Steps: 400}
 		o := runOnce(t, cfg, false)
 		if len(o.violations) > 0 {
 			report(t, cfg, o)

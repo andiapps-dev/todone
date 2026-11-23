@@ -152,7 +152,7 @@ nothing changes. Then these invariants are checked:
    push time who may do what, so an accepted forbidden write is a violation.
 4. **No legitimate work rejected.** A change a user is allowed to make must
    never be refused (that silently discards their work).
-5. **Structure.** Nested at most `merge.MaxTaskDepth` (4) levels deep, parents exist in the same list, tasks
+5. **Structure.** Nested at most `merge.MaxTaskDepth` (10) levels deep, parents exist in the same list, tasks
    live in their own list.
 6. **No acknowledged create is lost** and none is duplicated.
 7. **No silent loss of an edit.** Every acknowledged write that did not survive

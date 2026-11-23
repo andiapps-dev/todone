@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestAuditCountsDepthsAndFindsNothingWrongInCleanData(t *testing.T) {
 			t.Errorf("depth %d: %d tasks, want 1 (%v)", depth, a.ByDepth[depth], a.ByDepth)
 		}
 	}
-	if !strings.Contains(a.String(), "4 tasks, deepest 4") {
+	if want := fmt.Sprintf("%d tasks, deepest %d", merge.MaxTaskDepth, merge.MaxTaskDepth); !strings.Contains(a.String(), want) {
 		t.Errorf("summary: %s", a)
 	}
 }
@@ -95,7 +96,7 @@ func TestAuditCountsTasksHiddenByADeletedAncestorButDoesNotCallThemProblems(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.HiddenByDeletedAncestor != 2 || a.Anomalies() != 0 { // levels 3 and 4 hang under the deleted level 2
+	if a.HiddenByDeletedAncestor != merge.MaxTaskDepth-2 || a.Anomalies() != 0 { // every level below 2 hangs under the deleted level 2
 		t.Fatalf("%+v", a)
 	}
 }
