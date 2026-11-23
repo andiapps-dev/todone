@@ -8,10 +8,10 @@ import type { SearchItem } from './search';
 
 const byTitle = (a: SearchItem, b: SearchItem) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id.localeCompare(b.id);
 
-/** Open tasks due today, or with one of my reminders today. Lists I archived are left out. */
+/** Open tasks due today, or with one of my reminders today (an overdue one is under Overdue instead). Lists I archived are left out. */
 export function todayItems(items: SearchItem[], today: string): SearchItem[] {
   return items
-    .filter((it) => !it.completed && !it.archived && (it.due === today || (it.remindDays ?? []).includes(today)))
+    .filter((it) => !it.completed && !it.archived && !(it.due !== null && it.due < today) && (it.due === today || (it.remindDays ?? []).includes(today)))
     .sort(
       (a, b) =>
         (a.remindMs ?? Infinity) - (b.remindMs ?? Infinity) || // timed reminders first, in order

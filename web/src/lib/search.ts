@@ -15,6 +15,10 @@ export interface SearchItem {
   shared: boolean;
   /** The signed-in person has archived the list. */
   archived: boolean;
+  /** Who it is assigned to (a user id) and their name, if anyone; `assignedToOther` when that is someone but me. */
+  assignee?: string | null;
+  assigneeName?: string;
+  assignedToOther?: boolean;
   /** Starred; shared by everyone on the list. */
   important?: boolean;
   /** Local dates (YYYY-MM-DD) of this person's reminders on the task that they have not acknowledged. */

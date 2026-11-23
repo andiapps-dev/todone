@@ -98,25 +98,37 @@ describe('giving a task to someone', () => {
   });
 });
 
-describe('only my tasks', () => {
-  const menu = async (item: string) => {
-    await ui.click(ui.$('button[aria-label="List options"]'));
-    await ui.clickText('[role="menuitemcheckbox"], [role="menuitem"]', item);
-  };
+describe('Everyone / Me on a shared list', () => {
+  const tab = (name: string) => ui.find('.seg > button', name)!;
+  afterEach(() => {
+    try {
+      localStorage.removeItem('todone.view.justme');
+    } catch {
+      /* none */
+    }
+  });
 
-  it('narrows a shared list to what is mine, and back', async () => {
+  it("hides what is given to someone else, keeps mine and nobody's, and shows everything again", async () => {
     await shared();
     expect(ui.$$('li.task')).toHaveLength(3);
-    await menu('Only my tasks');
-    expect(ui.$$('li.task').map((li) => li.querySelector('.title')!.textContent)).toEqual(['Laundry']);
-    await menu('Only my tasks');
+    await ui.click(tab('Me'));
+    expect(ui.$$('li.task').map((li) => li.querySelector('.title')!.textContent).sort()).toEqual(['Dishes', 'Laundry']);
+    await ui.click(tab('Everyone'));
     expect(ui.$$('li.task')).toHaveLength(3);
   });
 
   it('is not offered on a list that is not shared', async () => {
     ui = await boot();
     await ui.add('New list name', 'Mine');
+    expect(ui.$('.tabs')).toBeNull();
     await ui.click(ui.$('button[aria-label="List options"]'));
     expect(ui.find('[role="menuitemcheckbox"]', 'Only my tasks')).toBeNull();
+  });
+
+  it('is not offered when nothing in the list is given to someone else', async () => {
+    const e = await shared();
+    e.setAssignee(t2, null);
+    await ui.settle();
+    expect(ui.$('.tabs')).toBeNull();
   });
 });

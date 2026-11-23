@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Badge } from '../lib/whose';
+  import WhoChip from './WhoChip.svelte';
   import { app } from '../app.svelte';
   import type { Task } from '../lib/engine';
   import { describeDay, describeWhen } from '../lib/when';
@@ -14,10 +16,13 @@
     task,
     canEdit,
     draggable,
+    badges = null,
   }: {
     task: Task;
     canEdit: boolean;
     draggable: boolean;
+    /** Initials to show instead of names, when many people have tasks on this list. */
+    badges?: Map<string, Badge> | null;
   } = $props();
 
   const today = $derived(app.today());
@@ -91,7 +96,7 @@
       <span class="title">{task.title}</span>
       {#if hasMeta}
         <span class="chips">
-          {#if assignee}<span class="chip-s" class:mine={task.assignee === app.engine!.userId} title="Assigned to {assignee}">👤 {assignee}</span>{/if}
+          {#if assignee}<WhoChip id={task.assignee} name={assignee} {badges} mine={task.assignee === app.engine!.userId} />{/if}
           {#if task.url}<span class="chip-s">🔗 {site}</span>{/if}
           {#if task.due}<span class="chip-s" class:bad={overdue}>{task.repeat ? '↻ ' : ''}{describeDay(task.due, today)}</span>{/if}
           {#if remindAt}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}{remindExtra > 0 ? ` +${remindExtra}` : ''}</span>{/if}

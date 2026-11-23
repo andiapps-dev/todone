@@ -87,4 +87,17 @@ describe('Move… within the list the tasks are already in', () => {
     expect(t.e.tasks(t.list, null, 'manual').map((x) => x.title)).toContain('Draft');
     expect(ui.$('.toast')!.textContent).toContain('Moved to the top level');
   });
+
+  it("lists the task's current parent, marked and not pickable, instead of hiding it", async () => {
+    const t = await nested();
+    ui.app.openActions(t.a);
+    await ui.settle();
+    await ui.click(ui.find('.action-list button', 'Move…'));
+    await ui.click(ui.find('.action-list button', 'Home'));
+    const row = ui.find('.place-list button', 'Phase 1')!;
+    expect(row).not.toBeNull();
+    expect(row.textContent).toContain('where it is now');
+    expect((row as HTMLButtonElement).disabled).toBe(true);
+    expect((ui.find('.place-list button', 'Project') as HTMLButtonElement).disabled).toBe(false);
+  });
 });

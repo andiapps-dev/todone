@@ -88,18 +88,9 @@ describe('list appearance', () => {
 });
 
 describe('New list in the sidebar', () => {
-  it('puts the cursor in the add box, from another screen and from the lists screen itself', async () => {
+  it('has no New list link: a list is made on the home page', async () => {
     await plan();
-    const side = ui.$('.side-new')!;
-    expect(side).not.toBeNull();
-    await ui.click(side); // from inside a list: goes to the lists screen
-    await ui.go('#/');
-    await new Promise((r) => setTimeout(r, 10));
-    expect(document.activeElement).toBe(ui.$('form.composer input'));
-    (document.activeElement as HTMLElement).blur();
-    await ui.click(ui.$('.side-new')); // already there: the same hash, so nothing navigates, but the cursor still goes in
-    await new Promise((r) => setTimeout(r, 10));
-    expect(document.activeElement).toBe(ui.$('form.composer input'));
+    expect(ui.$('.side-new')).toBeNull();
   });
 
   it('asks the lists screen to focus its add box, and only once', async () => {
@@ -125,7 +116,7 @@ describe('Trash at the bottom of the sidebar', () => {
     await ui.settle();
     expect(link().querySelector('.side-count')!.textContent).toBe('2');
     const links = [...ui.$('.sidebar')!.children].filter((c) => c.matches('a'));
-    expect(links.map((c) => c.className)).toEqual(['brand sidebar-brand', 'side-new', 'side-trash']); // New list, then Trash, last
+    expect(links.map((c) => c.className)).toEqual(['brand sidebar-brand', 'side-trash']);
     await ui.click(link());
     expect(link().getAttribute('aria-current')).toBe('page');
     expect(location.hash).toBe('#/trash');

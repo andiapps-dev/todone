@@ -13,6 +13,7 @@ import { Api, AuthError, NetworkError, type ChangeResult, type ListInfo, type Pu
 import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
 import * as frac from './fracindex';
 import { Clock, parse as parseStamp } from './hlc';
+import type { Person } from './whose';
 import { MAX_TASK_DEPTH, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
@@ -554,6 +555,19 @@ export class Engine {
     return buildActivity(tasks, (u) => this.personName(u), limit);
   }
 
+  /** The other people with a live task in the list given to them, and how many each, by name. */
+  assignedPeople(listId: string): Person[] {
+    const tree = this.tree(listId);
+    const by = new Map<string, Person>();
+    for (const t of tree.byId.values()) {
+      if (!tree.visible.get(t.id) || !t.assignee || t.assignee === this.userId) continue;
+      const p = by.get(t.assignee) ?? { id: t.assignee, name: this.personName(t.assignee), count: 0 };
+      p.count++;
+      by.set(t.assignee, p);
+    }
+    return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /** Every live task and subtask in every visible list, for searching. Local data, so it works offline. */
   searchIndex(): SearchItem[] {
     const out: SearchItem[] = [];
@@ -578,6 +592,9 @@ export class Engine {
           shared,
           archived: prefs.archived,
           important: t.important,
+          assignee: t.assignee,
+          assigneeName: t.assignee ? this.personName(t.assignee) : undefined,
+          assignedToOther: !!t.assignee && t.assignee !== this.userId,
           ...this.doneInfo(t),
           ...this.reminderDays(t.id),
         });
@@ -1018,11 +1035,11 @@ export class Engine {
    * The tasks in another list a task could be moved under (any level, parents first), leaving room for its own
    * branch. Used after picking the list: the person may put it under one of these or at the top.
    */
-  moveToListTargets(taskId: string, listId: string): Task[] {
-    return this.placesFor(taskId, listId);
+  moveToListTargets(taskId: string, listId: string, withCurrent = false): Task[] {
+    return this.placesFor(taskId, listId, withCurrent);
   }
 
-  private placesFor(taskId: string, listId: string): Task[] {
+  private placesFor(taskId: string, listId: string, withCurrent = false): Task[] {
     const t = this.task(taskId);
     if (!t) return [];
     const same = t.listId === listId;
@@ -1032,7 +1049,7 @@ export class Engine {
     const walk = (parent: string | null): void => {
       for (const c of this.tasks(listId, parent, 'manual')) {
         if (below.has(c.id)) continue;
-        if (this.depth(c.id) < room && !(same && c.id === t.parentId)) out.push(c);
+        if (this.depth(c.id) < room && (withCurrent || !(same && c.id === t.parentId))) out.push(c);
         walk(c.id);
       }
     };

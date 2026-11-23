@@ -26,7 +26,7 @@
   });
   const places = $derived.by(() => {
     app.version;
-    return task && destList ? e().moveToListTargets(task.id, destList).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id) })) : [];
+    return task && destList ? e().moveToListTargets(task.id, destList, true).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id), here: t.id === task.parentId })) : [];
   });
   const destName = $derived(destList ? e().listName(destList) : '');
   /** Where it sits among its siblings, in the list's own order, and whether "Move to top" would change anything. */
@@ -154,11 +154,13 @@
         </div>
       {:else}
         <button type="button" class="link-btn" onclick={() => (view = 'list')}>‹ Back</button>
-        <p class="dim small">Where in {destName}?</p>
-        <div class="action-list" role="group" aria-label="Place in {destName}">
+        <p class="dim small place-head">Where in {destName}?</p>
+        <div class="action-list place-list" role="group" aria-label="Place in {destName}">
           {#if !sameList || task.parentId !== null}<button type="button" onclick={() => moveToList(destList!, destName)}>{sameList ? `Top level of ${destName}` : `Top of ${destName}`}</button>{/if}
           {#each places as t (t.id)}
-            <button type="button" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 18}px`} onclick={() => moveToList(destList!, destName, t.id, t.title)}>{t.title}</button>
+            <button type="button" class="place-row" class:here={t.here} disabled={t.here && sameList} style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 20}px`} onclick={() => moveToList(destList!, destName, t.id, t.title)}>
+              {#if t.depth > 1}<span class="place-elbow" aria-hidden="true">↳</span>{/if}<span class="place-title">{t.title}</span>{#if t.here && sameList}<span class="place-here">where it is now</span>{/if}
+            </button>
           {/each}
         </div>
         <p class="dim small">It moves with everything under it and your own reminders. Places that would make it go past the nesting limit are not shown.</p>

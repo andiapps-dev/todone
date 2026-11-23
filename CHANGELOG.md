@@ -5,6 +5,21 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.8.0] — 2026-11-23 — Today with Done, and who a task is for
+
+- **Done is now a section of Today** instead of its own page: *Today*, *Overdue*, then *Done* (collapsed, with a
+  count; open it to see what you ticked off since midnight). The Done today card and sidebar entry are gone; an old
+  `#/done` link opens Today.
+- **Everyone / Me on Today, Upcoming, Important and shared lists**: a small pill beside the task count. Tasks given to
+  someone else show who; *Me* hides them (your own and unassigned ones stay). One other person gets a segment of their own; with two or more a *People*
+  segment picks one person's tasks (tap their name to clear), and with three or more each person gets a coloured
+  initial, shown beside their name on the rows and in the People menu (two letters if two people share one). It only appears when something on the page is
+  someone else's. Everyone / Me is remembered per device; a chosen person is not. Shared lists get it too, replacing
+  *Only my tasks* in the list menu. An overdue task with a reminder today is no longer listed twice.
+- **The move picker shows where the task is now** (its parent, greyed out) instead of hiding it, with tighter rows.
+- **Account menu**: Sync now and Export my data are grouped as actions, apart from Trash and Stats.
+- **The sidebar no longer has a New list link**; new lists are made on the home page.
+
 ## [1.7.0] — 2026-11-23 — Done today, Move to top, and clearer menus
 
 - **Done today** (home card and sidebar): what you have ticked off since midnight, newest first, with the list and the

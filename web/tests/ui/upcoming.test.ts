@@ -39,12 +39,12 @@ async function plan() {
 const rows = (ul: Element) => [...ul.querySelectorAll('li.task .title')].map((x) => x.textContent!.trim());
 
 describe('Today with overdue', () => {
-  it('puts overdue tasks above today, oldest first, with a count', async () => {
+  it('puts today first, then overdue tasks (oldest first), with a count', async () => {
     await plan();
     await ui.go('#/today');
     const heads = ui.$$('h2.section');
-    expect(heads.map((h) => h.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Overdue 2', 'Today 1']);
-    const [overdue, today] = ui.$$('ul.results');
+    expect(heads.map((h) => h.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Today 1', 'Overdue 2']);
+    const [today, overdue] = ui.$$('ul.results');
     expect(rows(overdue)).toEqual(['Late one', 'Late two']);
     expect(rows(today)).toEqual(['Due today']);
   });
