@@ -359,7 +359,7 @@
     <a class="btn" href="#/">Back to lists</a>
   </div>
 {:else}
-  <TopBar title={view.name} icon={look.icon} color={look.color} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
+  <TopBar title={view.name} icon={look.icon} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
     {#snippet actions()}
       <SearchButton listId={id} /><Bell /><SyncStatus />
       <Menu label="List options">

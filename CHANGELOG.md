@@ -5,6 +5,14 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.5.1] — 2026-11-23 — moving tasks to a place in another list, Select all
+
+- **Move to another list now lets you choose where it lands.** After picking the list you can put the task at the top
+  of it or under any task already there (for example into a *CapitalEdge* task in *Tech Consulting*). A subtask can be
+  moved to another list too, not only tasks at the top of a list, and so can several picked tasks at once.
+- **Select all** in the selection bar picks every task on the same level, so a whole list's top level can be moved in
+  one go.
+
 ## [1.5.0] — 2026-11-23 — a Trash, an admin page, copy list, and fixes
 
 - **A Trash.** Deleting a task, clearing done tasks, deleting several at once, or deleting a list now puts it in the
@@ -24,9 +32,9 @@ versions below group the history (`git log`) into releases after the fact.
 - **The reorder handle is always there** while a list is in its own order; no more *Reorder tasks* mode. It is
   hidden in sorted views, while done tasks are hidden, with one task, and while picking several. Press and hold
   still opens a task's actions.
-- **A list's title shows its icon and a band in its colour.** In *List appearance* the chosen colour has a tick and a
+- **A list's title shows its icon.** In *List appearance* the chosen colour has a tick and a
   strong outline, and there are about 90 icons instead of 16.
-- **New list** in the sidebar puts the cursor in the add box.
+- **New list** in the sidebar puts the cursor in the add box, and **Trash** is at the bottom of the sidebar with how many things are in it.
 - **Fixed: moving a task from its details page left the app frozen.** The details and the actions menu are stacked, and
   closing both together left the page's scrolling locked. The details also close now if the task they show was moved
   or deleted.

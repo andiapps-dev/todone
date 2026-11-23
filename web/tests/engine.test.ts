@@ -287,7 +287,8 @@ describe('moving a task to another list (no server needed)', () => {
     const b = e.createList('B');
     const t = e.addTask(a, 'T')!;
     const sub = e.addTask(a, 'S', { parent: t })!;
-    expect(() => e.moveTask(sub, b)).toThrow(/in the list itself/);
+    expect(() => e.moveTask(sub, a)).toThrow(/already/);
+    expect(() => e.moveTask(t, b, sub)).toThrow(/not available/); // a task in another list is not a place in b
     expect(() => e.moveTask(t, a)).toThrow(/already/);
     expect(() => e.moveTask(t, '00000000-0000-4000-8000-000000000000')).toThrow();
   });

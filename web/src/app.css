@@ -88,7 +88,6 @@ input, select, textarea { font: inherit; color: inherit; font-size: 16px; /* 16p
 .bar-title { flex: 1; min-width: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 /* A long name wraps onto a second line (at a slightly smaller size) instead of being cut to "50th Pa…". */
 .bar-icon { margin-right: 8px; }
-.topbar.colored { border-bottom: 4px solid var(--lc); }
 .bar-title.long { font-size: 1.1rem; }
 .due-quick { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }
 .due-quick .presets { margin: 0; flex-wrap: wrap; }
@@ -548,8 +547,8 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
   .sidebar { display: flex; flex-direction: column; gap: 6px; position: fixed; z-index: 20; top: 0; bottom: 0; left: 0; width: var(--side); padding: calc(env(safe-area-inset-top) + 16px) 10px 16px calc(env(safe-area-inset-left) + 10px); background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; }
   .sidebar-brand { font-size: 1.4rem; font-weight: 800; padding: 0 10px 10px; text-decoration: none; }
   .side-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 2px; }
-  .side-list a, .side-new { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 10px; text-decoration: none; }
-  .side-list a:hover, .side-new:hover { background: var(--line); }
+  .side-list a, .side-new, .side-trash { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 10px; text-decoration: none; }
+  .side-list a:hover, .side-new:hover, .side-trash:hover { background: var(--line); }
   .side-list a[aria-current='page'] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
   .side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .side-count { color: var(--dim); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
@@ -557,6 +556,8 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
   .side-label { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); padding: 6px 10px 2px; }
   .side-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; margin: 0 5px; background: var(--lc, var(--line-strong)); }
   .side-new { margin-top: auto; color: var(--dim); }
+  .side-trash { color: var(--dim); }
+  .side-trash[aria-current='page'] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; color: var(--fg); }
   .side-resize { display: block; position: fixed; top: 0; bottom: 0; left: calc(var(--side) - 3px); width: 7px; cursor: col-resize; touch-action: none; z-index: 21; }
   .side-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; border-radius: 2px; background: transparent; transition: background 0.12s; }
   .side-resize:hover::after, .side-resize:focus-visible::after { background: var(--accent); }

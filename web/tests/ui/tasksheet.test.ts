@@ -244,8 +244,11 @@ describe('moving and deleting', () => {
     await ui.add('New task', 'Salsa');
     await ui.openDetails(ui.$('li.task'));
     await ui.click(ui.$('.move-btn'));
-    expect(ui.$$('.move-target').map((b) => b.textContent!.trim())).toEqual(['Finished']);
-    await ui.click(ui.$('.move-target'));
+    const picks = ui.$$('.action-list[aria-label="Move to"] button').map((b) => b.textContent!.trim());
+    expect(picks).toHaveLength(1);
+    expect(picks[0]).toContain('Finished');
+    await ui.click(ui.$('.action-list[aria-label="Move to"] button'));
+    await ui.click(ui.find('.action-list button', 'Top of Finished'));
     expect(ui.$('.toast')!.textContent).toContain('Moved to Finished');
     expect(ui.titles()).toEqual([]);
     await ui.click(ui.$('.toast .link')); // Undo puts the task back, and you are inside its page again

@@ -251,7 +251,7 @@ duplicate sits right after the original with everything unticked and no reminder
 click that follows is swallowed, checkboxes and links keep their own taps) or a right-click into "open the actions". The
 actions sheet and the selection bar share state on `app` (`actionsFor`, `selecting`, `selected`), so rows need no extra
 props; selecting ends when the list is left. Bulk actions loop over the single-task engine calls and return one combined
-Undo. Moving to another list is offered only when every picked task is in the list itself.
+Undo. Moving to another list works for any picked tasks, subtasks included; those whose parent is also picked travel with it. **Select all** picks the whole level of the first task picked.
 
 **Moving keeps everything.** A move is a copy into the new list, so every field has to be copied by name; a test
 compares all task fields before and after so a new field cannot be forgotten.
@@ -274,6 +274,9 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   it and which version counter it lives under), so a move is a copy into the new
   list followed by removal of the original, with Undo. Subtasks and the person's
   own reminders come along; others' reminders and the activity history do not.
+  Any task can go (a subtask too), either to the top of the other list or under a task
+  there (`moveTask(id, list, parent)`; `moveToListTargets` lists the places that leave room within
+  the nesting limit). The actions menu, the details page and the selection bar share the two-step picker.
 - **People picker**: `GET /api/people` suggests people by username or display name
   (and, with no text, those already shared with). Any signed-in person can find any
   other who has signed in, which suits a family app gated by an LDAP group.
@@ -446,6 +449,6 @@ seen first. Offered in the account menu only when `/api/me` says `isAdmin`; the 
 
 Every row has a drag handle while `reorderable` (own order, not hiding done tasks, more than one task, not selecting);
 a drag starts only from the handle, so press-and-hold on the row still opens the actions. The top bar shows the list's
-icon and colour (`TopBar` `icon`/`color`). `lib/listtext.ts` builds the Copy list text. Going back out of a task restores
+icon (`TopBar` `icon`; no colour line, which was tried and removed). The sidebar ends with New list and Trash (with its count). `lib/listtext.ts` builds the Copy list text. Going back out of a task restores
 the scroll position of the level (`lib/levelscroll.ts`); `Sheet` counts its scroll locks so stacked sheets cannot leave
 the page locked.

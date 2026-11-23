@@ -107,20 +107,11 @@
 
   let subTitle = $state('');
   let bulkText = $state<string | null>(null);
-  let moving = $state(false);
   const targets = $derived.by(() => {
     app.version;
     return e().moveTargets(task.listId).map((id) => ({ id, name: e().listName(id), prefs: e().prefs(id) }));
   });
 
-  function moveTo(listId: string, name: string): void {
-    const taskId = task.id;
-    app.run(() => {
-      const { undo } = e().moveTask(taskId, listId);
-      onclose();
-      app.say(`Moved to ${name}`, () => app.run(undo));
-    });
-  }
   const dueChoices = $derived(duePresets(app.today()));
 
   function pasteSubs(ev: ClipboardEvent): void {
@@ -442,8 +433,8 @@
 
   {#if canEdit}
     <div class="sheet-foot">
-      {#if !isSub && targets.length > 0}
-        <button type="button" class="link-btn move-btn" aria-expanded={moving} onclick={() => (moving = !moving)}>Move to another list…</button>
+      {#if targets.length > 0}
+        <button type="button" class="link-btn move-btn" onclick={() => app.openActions(task.id, 'list')}>Move to another list…</button>
       {:else}
         <span></span>
       {/if}
@@ -452,16 +443,6 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
       </button>
     </div>
-    {#if moving && !isSub && targets.length > 0}
-      <div class="move-list" role="group" aria-label="Move to">
-        {#each targets as t (t.id)}
-          <button type="button" class="move-target" onclick={() => moveTo(t.id, t.name)}>
-            <span>{t.prefs.icon}</span><span>{t.name}</span>
-          </button>
-        {/each}
-        <p class="dim small">It moves with its subtasks and your own reminders. Other people's reminders on it, and its activity history, stay behind.</p>
-      </div>
-    {/if}
   {/if}
 
   {#if bulkText !== null}

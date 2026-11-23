@@ -17,7 +17,8 @@
   });
   const canEdit = $derived(task ? e().canEdit(task.listId) : false);
   const dueChoices = $derived(duePresets(app.today()));
-  let view = $state<'menu' | 'under' | 'list'>('menu');
+  let view = $state<'menu' | 'under' | 'list' | 'place'>(app.actionsView);
+  let destList = $state<string | null>(null);
 
   const under = $derived.by(() => {
     app.version;
@@ -25,8 +26,13 @@
   });
   const lists = $derived.by(() => {
     app.version;
-    return task && task.parentId === null ? e().moveTargets(task.listId).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon })) : [];
+    return task ? e().moveTargets(task.listId).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon })) : [];
   });
+  const places = $derived.by(() => {
+    app.version;
+    return task && destList ? e().moveToListTargets(task.id, destList).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id) })) : [];
+  });
+  const destName = $derived(destList ? e().listName(destList) : '');
   const canGoUnder = $derived(!!task && (under.length > 0 || task.parentId !== null));
 
   /** Do something to the task, then close; `say` is the message (with Undo when there is one). */
@@ -81,10 +87,14 @@
       return { message: `Moved ${where}`, undo };
     });
   }
-  function moveToList(listId: string, name: string): void {
+  function pickList(listId: string): void {
+    destList = listId;
+    view = 'place';
+  }
+  function moveToList(listId: string, name: string, parent: string | null = null, parentTitle = ''): void {
     act(() => {
-      const { undo } = e().moveTask(taskId, listId);
-      return { message: `Moved to ${name}`, undo };
+      const { undo } = e().moveTask(taskId, listId, parent);
+      return { message: parent ? `Moved to ${name}, under “${parentTitle}”` : `Moved to ${name}`, undo };
     });
   }
   function select(): void {
@@ -133,11 +143,20 @@
           {/each}
         </div>
         <p class="dim small">It moves with everything under it. Places that would make it more than four levels deep are not shown.</p>
-      {:else}
+      {:else if view === 'list'}
         <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
         <div class="action-list" role="group" aria-label="Move to">
-          {#each lists as l (l.id)}<button type="button" onclick={() => moveToList(l.id, l.name)}>{l.icon} {l.name}</button>{/each}
+          {#each lists as l (l.id)}<button type="button" onclick={() => pickList(l.id)}>{l.icon} {l.name}</button>{/each}
         </div>
+      {:else}
+        <button type="button" class="link-btn" onclick={() => (view = 'list')}>‹ Back</button>
+        <div class="action-list" role="group" aria-label="Place in {destName}">
+          <button type="button" onclick={() => moveToList(destList!, destName)}>Top of {destName}</button>
+          {#each places as t (t.id)}
+            <button type="button" style:padding-left={`${12 + (t.depth - 1) * 18}px`} onclick={() => moveToList(destList!, destName, t.id, t.title)}>{t.title}</button>
+          {/each}
+        </div>
+        <p class="dim small">It moves with everything under it and your own reminders. Places that would make it more than four levels deep are not shown.</p>
       {/if}
     </div>
   {:else}

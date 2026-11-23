@@ -2,10 +2,10 @@
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
 
-  let { title = '', back, brand = false, icon = '', color = '', actions }: { title?: string; back?: string; brand?: boolean; icon?: string; color?: string; actions?: Snippet } = $props();
+  let { title = '', back, brand = false, icon = '', actions }: { title?: string; back?: string; brand?: boolean; icon?: string; actions?: Snippet } = $props();
 </script>
 
-<header class="topbar" class:colored={color !== ''} data-color={color || undefined}>
+<header class="topbar">
   {#if back}<a class="icon-btn back-btn" href={back} aria-label="Back">‹</a>{/if}
   {#if brand}
     <a class="brand" href="#/" aria-label="All lists">To<span>Done</span></a>

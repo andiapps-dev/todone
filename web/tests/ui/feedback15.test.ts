@@ -55,15 +55,14 @@ describe('copy list', () => {
 });
 
 describe('the list shows how it looks in its title', () => {
-  it('has the icon and a colour band once chosen, and neither when not', async () => {
+  it('has the icon once chosen, and no coloured line', async () => {
     const t = await plan();
     expect(ui.$('.topbar .bar-icon')).toBeNull();
-    expect(ui.$('.topbar')!.classList.contains('colored')).toBe(false);
     t.e.setPrefs(t.list, { icon: '🏠', color: 'teal' });
     await ui.settle();
     expect(ui.$('.topbar .bar-icon')!.textContent).toBe('🏠');
-    expect(ui.$('.topbar')!.getAttribute('data-color')).toBe('teal');
-    expect(ui.$('.topbar')!.classList.contains('colored')).toBe(true);
+    expect(ui.$('.topbar')!.getAttribute('data-color')).toBeNull(); // no line or band: just the icon
+    expect(ui.$('.topbar')!.classList.contains('colored')).toBe(false);
     expect(ui.$('.bar-title')!.textContent).toContain('Home projects');
   });
 });
@@ -111,5 +110,24 @@ describe('New list in the sidebar', () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(document.activeElement).toBe(ui.$('form.composer input'));
     expect(ui.app.wantNewListFocus).toBe(false);
+  });
+});
+
+describe('Trash at the bottom of the sidebar', () => {
+  it('is always there with a bin icon, shows how many things are in it, and is marked when open', async () => {
+    const t = await plan();
+    const link = () => ui.$('.sidebar a.side-trash')!;
+    expect(link().getAttribute('href')).toBe('#/trash');
+    expect(link().querySelector('svg.icon')).not.toBeNull();
+    expect(link().querySelector('.side-count')!.textContent).toBe(''); // nothing in it: no number
+    t.e.deleteTask(t.garage);
+    t.e.deleteTask(t.party);
+    await ui.settle();
+    expect(link().querySelector('.side-count')!.textContent).toBe('2');
+    const links = [...ui.$('.sidebar')!.children].filter((c) => c.matches('a'));
+    expect(links.map((c) => c.className)).toEqual(['brand sidebar-brand', 'side-new', 'side-trash']); // New list, then Trash, last
+    await ui.click(link());
+    expect(link().getAttribute('aria-current')).toBe('page');
+    expect(location.hash).toBe('#/trash');
   });
 });

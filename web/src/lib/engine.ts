@@ -948,18 +948,23 @@ export class Engine {
    * all of it, to another list. A task's list is fixed at creation, so this makes the
    * copy in the new list first and then removes the original; nothing is lost if
    * it is interrupted between the two. The copy is a new task (it reads as added
-   * now) and other people's reminders on the old one do not come along. Returns
-   * the new task's id and an undo.
+   * now) and other people's reminders on the old one do not come along. Any task can go, a subtask included. It
+   * lands at the top of the other list, or at the end of the subtasks of `toParent` (a task in that list) when given.
+   * Returns the new task's id and an undo.
    */
-  moveTask(taskId: string, toListId: string): { id: string; undo: () => void } {
+  moveTask(taskId: string, toListId: string, toParent: string | null = null): { id: string; undo: () => void } {
     const src = this.task(taskId);
     if (!src || src.deleted) throw new Error('unknown task');
-    if (src.parentId !== null) throw new Error('only a task in the list itself can be moved; open the task it is under and move that');
     if (src.listId === toListId) throw new Error('it is already in that list');
     this.requireEditable(src.listId);
     this.requireEditable(toListId);
     if (!this.listIds().includes(toListId)) throw new Error('that list is not available');
-    return this.relocate(src, toListId, null, 'move');
+    if (toParent !== null) {
+      const p = this.task(toParent);
+      if (!p || p.deleted || p.listId !== toListId) throw new Error('that task is not available');
+      if (this.depth(toParent) + 1 + this.height(taskId) > MAX_TASK_DEPTH) throw new Error(`tasks can be nested at most ${MAX_TASK_DEPTH} levels deep`);
+    }
+    return this.relocate(src, toListId, toParent, 'move');
   }
 
   /** How many levels the task's own branch has below it (0 for a task with nothing under it). */
@@ -975,13 +980,28 @@ export class Engine {
   moveUnderTargets(taskId: string): Task[] {
     const t = this.task(taskId);
     if (!t) return [];
+    return this.placesFor(taskId, t.listId);
+  }
+
+  /**
+   * The tasks in another list a task could be moved under (any level, parents first), leaving room for its own
+   * branch. Used after picking the list: the person may put it under one of these or at the top.
+   */
+  moveToListTargets(taskId: string, listId: string): Task[] {
+    return this.placesFor(taskId, listId);
+  }
+
+  private placesFor(taskId: string, listId: string): Task[] {
+    const t = this.task(taskId);
+    if (!t) return [];
+    const same = t.listId === listId;
     const below = new Set([t.id, ...this.descendants(taskId).map((d) => d.id)]);
     const room = MAX_TASK_DEPTH - this.height(taskId);
     const out: Task[] = [];
     const walk = (parent: string | null): void => {
-      for (const c of this.tasks(t.listId, parent, 'manual')) {
+      for (const c of this.tasks(listId, parent, 'manual')) {
         if (below.has(c.id)) continue;
-        if (this.depth(c.id) < room && c.id !== t.parentId) out.push(c);
+        if (this.depth(c.id) < room && !(same && c.id === t.parentId)) out.push(c);
         walk(c.id);
       }
     };

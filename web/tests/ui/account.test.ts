@@ -114,9 +114,12 @@ describe('replaced edits', () => {
   });
 
   it('counts several of them', async () => {
-    ui = await boot();
-    ui.app.conflicts = [1, 2, 3].map((id) => ({ id, listId: 'l', entityType: 'task', entityId: 't', field: 'title', yourValue: '"a"', keptValue: '"b"', yourStamp: 's', keptStamp: 's' }));
-    for (let i = 0; i < 60 && !ui.$('a.notice'); i++) await ui.settle(); // wait for it to appear, however busy the machine is
+    // Served by the (fake) server rather than set on the app: the app loads its conflicts in the background, and
+    // on a busy machine that load could land after a value set by hand and wipe it.
+    const three = [1, 2, 3].map((id) => ({ id, listId: 'l', entityType: 'task', entityId: 't', field: 'title', yourValue: '"a"', keptValue: '"b"', yourStamp: 's', keptStamp: 's' }));
+    ui = await boot({ setup: (server) => server.on('/api/conflicts', () => ({ json: { conflicts: three } })) });
+    await ui.app.loadConflicts();
+    for (let i = 0; i < 60 && !ui.$('a.notice'); i++) await ui.settle();
     expect(ui.$('a.notice')!.textContent).toContain('3 of your edits were replaced');
   });
 
