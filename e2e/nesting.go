@@ -36,7 +36,7 @@ func nestingScenarios() {
 	click(sam, `document.querySelector('.sheet li.sub button[aria-label^="Details for"]')`) // Pies, the fourth level
 	check(waitJS(sam, `document.querySelector('.sheet .sheet-title')?.value === 'Pies' && document.querySelectorAll('.crumbs .crumb').length === 2 && !!document.querySelector('.crumbs .crumb-more')`, 3*time.Second), "the fourth level opens, with the last two tasks above it in the trail and the first folded into a …")
 	check(waitJS(sam, `[...document.querySelectorAll('.crumbs .crumb')].map(c => c.textContent.trim()).join('>') === 'Day of>At home'`, 2*time.Second), "the trail names them outermost first")
-	check(waitJS(sam, `!document.querySelector('input[aria-label="New subtask"]') && /4 levels/.test(document.querySelector('.deepest')?.innerText ?? '')`, 2*time.Second), "at the deepest level there is no add box, and it says why")
+	check(waitJS(sam, `!!document.querySelector('input[aria-label="New subtask"]') && !document.querySelector('.deepest')`, 2*time.Second), "four levels down is nowhere near the limit, so a subtask can still be added")
 
 	// Back up the trail: the first step shown opens that task.
 	click(sam, `document.querySelectorAll('.crumbs .crumb')[0]`)

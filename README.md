@@ -14,7 +14,7 @@ it is shown in the web app's account menu, the phone app's home and Admin screen
 ## What it does
 
 **Lists and tasks**
-- Lists with tasks and subtasks **four levels deep** (tap a task to go into it and see just what is under it, one level at a time, with how much is done across every level); pin and archive (your own); colour, icon and finished-task views (set by the list's owner, the same for everyone on it); Today and Important views.
+- Lists with tasks and subtasks **ten levels deep** (tap a task to go into it and see just what is under it, one level at a time, with how much is done across every level); pin and archive (your own); colour, icon and finished-task views (set by the list's owner, the same for everyone on it); Today and Important views.
 - Share a link from your phone or Chrome: choose a default list and it is saved there and you are returned to the app you were in, or have it ask which list each time.
 - **Today** shows what is overdue (with one-tap *Reschedule*) above what is due today; **Upcoming** shows the next 7 days day by day; due dates are one tap from the task (Today, Tomorrow, This weekend, Next week).
 - **Repeating tasks**: a task can repeat every N days, weeks (on chosen weekdays), months or years. Ticking it moves it to its next date (shown with ↻), unticks its subtasks and offers Undo. The next date is the first one after both the old due date and today, so a missed week does not leave it overdue forever; month ends and leap years are clamped, and the TypeScript app and the Go server are checked against the same 5,500 generated cases.

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -148,10 +149,13 @@ func TestPushRefusals(t *testing.T) {
 	check("reminder on a task that does not exist", "task not found", d.change(merge.TypeReminder, merge.ReminderID(owner.ID, newID()), "task_id", newID(), "remind_at", "2030-01-01T00:00:00Z"), owner)
 	check("edit of an entity that does not exist", "unknown entity", d.change(merge.TypeTask, newID(), "title", "ghost"), owner)
 	// Build down to the limit (sub is level 2), then one more level is refused.
-	s3, s4 := newID(), newID()
-	mustOK(t, push(t, s, owner, d.task(s3, lid, "level 3", "V", sub)))
-	mustOK(t, push(t, s, owner, d.task(s4, lid, "level 4", "V", s3)))
-	check("a fifth level", "at most 4 levels", d.task(newID(), lid, "Deep", "V", s4), owner)
+	parent := sub
+	for level := 3; level <= merge.MaxTaskDepth; level++ {
+		id := newID()
+		mustOK(t, push(t, s, owner, d.task(id, lid, fmt.Sprintf("level %d", level), "V", parent)))
+		parent = id
+	}
+	check("one level too many", fmt.Sprintf("at most %d levels", merge.MaxTaskDepth), d.task(newID(), lid, "Deep", "V", parent), owner)
 	check("subtask under a missing parent", "parent task not found", d.task(newID(), lid, "Orphan", "V", newID()), owner)
 	check("list settings under someone else's id", "your own settings id", d.change(merge.TypeListPref, newID(), "list_id", lid, "color", "red"), owner)
 	check("a stranger writing to the list", "", d.task(newID(), lid, "Sneak", "V", nil), other)

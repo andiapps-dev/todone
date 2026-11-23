@@ -79,7 +79,7 @@ describe('the depth limit', () => {
   });
 
   it('folds anything deeper into a sibling at the last level, titled with its path', () => {
-    const o = parseOutline(['A', '  B', '    C', '      D', '        E', '          F', '      G'].join('\n'));
+    const o = parseOutline(['A', '  B', '    C', '      D', '        E', '          F', '      G'].join('\n'), 4);
     // A > B > C > D is four levels. E and F are too deep: they sit beside D, named from D down.
     const c = o.tasks[0].children[0].children[0];
     expect(c.title).toBe('C');
@@ -89,7 +89,7 @@ describe('the depth limit', () => {
   });
 
   it('does not carry one branch\'s path into the next', () => {
-    const o = parseOutline(['A', '  b', '    c', '      d', '        e', '    c2', '      d2', '        e2'].join('\n'));
+    const o = parseOutline(['A', '  b', '    c', '      d', '        e', '    c2', '      d2', '        e2'].join('\n'), 4);
     const b = o.tasks[0].children[0];
     expect(b.children.map((x) => x.title)).toEqual(['c', 'c2']);
     expect(b.children[0].children.map((x) => x.title)).toEqual(['d', 'd › e']);

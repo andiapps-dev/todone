@@ -54,7 +54,7 @@ describe('how deep a task sits', () => {
     const t = party(e);
     expect([t.partyT, t.dayOf, t.atHome, t.pies].map((id) => e.depth(id))).toEqual([1, 2, 3, 4]);
     expect(e.depth('00000000-0000-4000-8000-000000000000')).toBe(0);
-    expect(MAX_TASK_DEPTH).toBe(4);
+    expect(MAX_TASK_DEPTH).toBe(10);
   });
 
   it('names the tasks above, outermost first, as a path', async () => {
@@ -232,7 +232,7 @@ describe('moving a task takes everything under it', () => {
     expect(e.tasks(dest, cap, 'manual')).toEqual([]);
     // A big branch (this one is several levels deep) leaves no room under a task that is already a few levels down.
     let deep = cap;
-    for (let i = 0; i < 3; i++) deep = e.addTask(dest, `L${i}`, { parent: deep })!;
+    for (let i = 0; i < MAX_TASK_DEPTH - 1; i++) deep = e.addTask(dest, `L${i}`, { parent: deep })!;
     expect(e.moveToListTargets(t.partyT, dest).map((x) => x.id)).not.toContain(deep);
     expect(() => e.moveTask(t.partyT, dest, deep)).toThrow(/levels deep/);
   });

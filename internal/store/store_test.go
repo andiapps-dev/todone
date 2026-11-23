@@ -329,8 +329,8 @@ func TestTasksNestToTheLimitAndNoFurther(t *testing.T) {
 	}
 	// ...and one level more is refused, with a message that says what the limit is.
 	res := push(t, s, sam, d.task(newID(), list, "too deep", "V", chain[len(chain)-1]))
-	if res[0].OK || !strings.Contains(res[0].Error, "at most 4 levels") {
-		t.Fatalf("a fifth level was not refused as expected: %+v", res[0])
+	if res[0].OK || !strings.Contains(res[0].Error, fmt.Sprintf("at most %d levels", merge.MaxTaskDepth)) {
+		t.Fatalf("one level too many was not refused as expected: %+v", res[0])
 	}
 	// The limit is about depth, not about how many tasks: siblings at the deepest level are fine, and so is
 	// another branch that goes just as deep.
@@ -352,19 +352,23 @@ func TestAWholeBranchMayArriveInOnePush(t *testing.T) {
 	sam := mkUser(t, s, "sam")
 	d := newDev(t, "samphone")
 	list := newID()
-	ids := []string{newID(), newID(), newID(), newID(), newID()}
+	ids := make([]string, merge.MaxTaskDepth+1)
+	for i := range ids {
+		ids[i] = newID()
+	}
 	changes := []merge.Change{d.list(list, "L"), d.task(ids[0], list, "1", "V", nil)}
 	for i := 1; i < len(ids); i++ {
 		changes = append(changes, d.task(ids[i], list, "n", "V", ids[i-1]))
 	}
 	res := push(t, s, sam, changes...)
-	for i := 0; i < 5; i++ { // list, then depths 1-4
+	for i := 0; i <= merge.MaxTaskDepth; i++ { // the list, then every depth up to the limit
 		if !res[i].OK {
 			t.Fatalf("change %d refused: %+v", i, res[i])
 		}
 	}
-	if res[5].OK || !strings.Contains(res[5].Error, "at most 4 levels") {
-		t.Fatalf("the fifth level in the same push: %+v", res[5])
+	last := res[merge.MaxTaskDepth+1]
+	if last.OK || !strings.Contains(last.Error, fmt.Sprintf("at most %d levels", merge.MaxTaskDepth)) {
+		t.Fatalf("the level past the limit in the same push: %+v", last)
 	}
 }
 

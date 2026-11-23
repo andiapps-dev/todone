@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_TASK_DEPTH } from '../../src/lib/schema';
 import { boot } from './harness';
 
 let ui: Awaited<ReturnType<typeof boot>>;
@@ -119,16 +120,17 @@ describe('importing a checklist into a list', () => {
     expect(topTitles()).toEqual(['Garage', 'Kitchen']);
   });
 
-  it('folds anything deeper than four levels beside its parent, and says so', async () => {
+  it('folds anything deeper than the limit beside its parent, and says so', async () => {
     await listOpen();
     await openImport();
-    await paste('A\n  B\n    C\n      D\n        E');
-    expect(ui.$('.import-note')!.textContent).toContain('Tasks go 4 levels deep, so 1 deeper line was added next to its parent');
-    expect(preview().map((r) => r[0])).toEqual(['☐ A', '☐ B', '☐ C', '☐ D', '☐ D › E']);
+    const names = Array.from({ length: MAX_TASK_DEPTH + 1 }, (_, i) => `T${i + 1}`);
+    await paste(names.map((n, i) => `${'  '.repeat(i)}${n}`).join('\n'));
+    expect(ui.$('.import-note')!.textContent).toContain(`Tasks go ${MAX_TASK_DEPTH} levels deep, so 1 deeper line was added next to its parent`);
+    expect(preview().map((r) => r[0]).slice(-2)).toEqual([`☐ T${MAX_TASK_DEPTH}`, `☐ T${MAX_TASK_DEPTH} › T${MAX_TASK_DEPTH + 1}`]);
     await ui.click(ui.find('.import .btn.primary', 'Import'));
     const e = ui.app.engine!;
-    const folded = e.searchIndex().find((i) => i.title === 'D › E')!;
-    expect(e.depth(folded.id)).toBe(4);
+    const folded = e.searchIndex().find((i) => i.title === `T${MAX_TASK_DEPTH} › T${MAX_TASK_DEPTH + 1}`)!;
+    expect(e.depth(folded.id)).toBe(MAX_TASK_DEPTH);
   });
 
   it('shows only the first rows of a long import and counts the rest', async () => {
@@ -244,12 +246,13 @@ describe('importing inside a task', () => {
   });
 
   it('counts the levels left, and folds what is deeper than that', async () => {
-    const t = await inside(); // Party is level 1, so three levels remain
+    const t = await inside(); // Party is level 1, so one fewer than the limit remains
     await openHere();
-    await paste('- A\n  - B\n    - C\n      - D');
-    expect(ui.text()).toContain('up to 3 levels here');
-    expect(preview().map((r) => r[1])).toEqual(['1', '2', '3', '3']);
-    expect(ui.text()).toContain('Tasks go 3 levels deep from here');
+    const left = MAX_TASK_DEPTH - 1;
+    await paste(Array.from({ length: left + 1 }, (_, i) => `${'  '.repeat(i)}- L${i + 1}`).join('\n'));
+    expect(ui.text()).toContain(`up to ${left} levels here`);
+    expect(preview().map((r) => r[1]).slice(-2)).toEqual([String(left), String(left)]);
+    expect(ui.text()).toContain(`Tasks go ${left} levels deep from here`);
     void t;
   });
 });

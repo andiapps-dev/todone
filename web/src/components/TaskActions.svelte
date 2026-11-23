@@ -139,7 +139,7 @@
         <div class="action-list" role="group" aria-label="Move under">
           {#if task.parentId !== null}<button type="button" onclick={() => moveUnder(null, 'to the top level')}>Top level of the list</button>{/if}
           {#each under as t (t.id)}
-            <button type="button" style:padding-left={`${12 + (t.depth - 1) * 18}px`} onclick={() => moveUnder(t.id, `under “${t.title}”`)}>{t.title}</button>
+            <button type="button" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 18}px`} onclick={() => moveUnder(t.id, `under “${t.title}”`)}>{t.title}</button>
           {/each}
         </div>
         <p class="dim small">It moves with everything under it. Places that would make it more than four levels deep are not shown.</p>
@@ -153,7 +153,7 @@
         <div class="action-list" role="group" aria-label="Place in {destName}">
           <button type="button" onclick={() => moveToList(destList!, destName)}>Top of {destName}</button>
           {#each places as t (t.id)}
-            <button type="button" style:padding-left={`${12 + (t.depth - 1) * 18}px`} onclick={() => moveToList(destList!, destName, t.id, t.title)}>{t.title}</button>
+            <button type="button" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 18}px`} onclick={() => moveToList(destList!, destName, t.id, t.title)}>{t.title}</button>
           {/each}
         </div>
         <p class="dim small">It moves with everything under it and your own reminders. Places that would make it more than four levels deep are not shown.</p>

@@ -150,7 +150,7 @@
     <div class="action-list" role="group" aria-label="Place in {destName}">
       <button type="button" onclick={() => move(dest!, destName)}>Top of {destName}</button>
       {#each places as t (t.id)}
-        <button type="button" style:padding-left={`${12 + (t.depth - 1) * 18}px`} onclick={() => move(dest!, destName, t.id, t.title)}>{t.title}</button>
+        <button type="button" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 18}px`} onclick={() => move(dest!, destName, t.id, t.title)}>{t.title}</button>
       {/each}
     </div>
     <p class="dim small">They move with everything under them and your own reminders. Places that would make them more than four levels deep are not shown.</p>

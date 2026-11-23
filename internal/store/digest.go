@@ -64,18 +64,13 @@ SELECT t.id::text, t.list_id::text, COALESCE(t.fields->'title'->>'value',''), CO
 FROM entities t
 JOIN entities l ON l.type='list' AND l.id = t.list_id
 LEFT JOIN entities pt ON pt.type='task' AND pt.id = (t.fields->'parent_id'->>'value')::uuid
-LEFT JOIN entities pt2 ON pt2.type='task' AND pt2.id = (pt.fields->'parent_id'->>'value')::uuid
-LEFT JOIN entities pt3 ON pt3.type='task' AND pt3.id = (pt2.fields->'parent_id'->>'value')::uuid
-WHERE t.type='task'
+`+ancestorJoins()+`WHERE t.type='task'
   AND t.fields->'due_date'->>'value' IS NOT NULL
   AND t.fields->'due_date'->>'value' <= $2
   AND COALESCE((t.fields->'deleted'->>'value')::boolean, false) = false
   AND COALESCE((t.fields->'completed'->>'value')::boolean, false) = false
   AND COALESCE((l.fields->'deleted'->>'value')::boolean, false) = false
-  AND COALESCE((pt.fields->'deleted'->>'value')::boolean, false) = false
-  AND COALESCE((pt2.fields->'deleted'->>'value')::boolean, false) = false
-  AND COALESCE((pt3.fields->'deleted'->>'value')::boolean, false) = false
-  AND (t.fields->'assignee'->>'value' IS NULL OR t.fields->'assignee'->>'value' = $1)
+`+ancestorsLive()+`  AND (t.fields->'assignee'->>'value' IS NULL OR t.fields->'assignee'->>'value' = $1)
   AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = $1::uuid)
        OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = $1::uuid))
 ORDER BY t.fields->'due_date'->>'value', t.id

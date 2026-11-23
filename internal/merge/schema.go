@@ -27,7 +27,7 @@ type FieldSpec struct {
 // MaxTaskDepth is how deep tasks may nest inside a list: 1 is a task directly in the list, 2 a subtask of
 // that, and so on up to this number. It is enforced when a task is created (a task's parent never changes, so
 // its depth never does either) and must equal MAX_TASK_DEPTH in web/src/lib/schema.ts; a test checks they match.
-const MaxTaskDepth = 4
+const MaxTaskDepth = 10
 
 const (
 	TypeList     = "list"
