@@ -442,7 +442,8 @@ describe('the details of a nested task', () => {
     ui.app.engine!.createList('Elsewhere');
     await ui.go(`#/l/${t.list}/t/${t.party}`);
     await ui.click(ui.$('.move-btn'));
-    await ui.click(ui.$('.move-target'));
+    await ui.click(ui.$('.action-list[aria-label="Move to"] button'));
+    await ui.click(ui.find('.action-list button', 'Top of Elsewhere'));
     expect(ui.$('.toast')!.textContent).toContain('Moved to Elsewhere');
     expect(top()).toEqual(['Other']);
   });

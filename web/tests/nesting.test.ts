@@ -207,11 +207,34 @@ describe('moving a task takes everything under it', () => {
     expect(e.reminderAt(t.napkins)).not.toBeNull();
   });
 
-  it('only a task in the list itself can be moved', async () => {
+  it('a subtask can be moved to another list too, on its own', async () => {
     const e = await offline();
     const t = party(e);
     const dest = e.createList('Elsewhere');
-    expect(() => e.moveTask(t.atHome, dest)).toThrow(/in the list itself/);
+    const { id } = e.moveTask(t.atHome, dest);
+    expect(e.task(id)).toMatchObject({ listId: dest, parentId: null });
+    expect(e.task(t.atHome)!.deleted).toBe(true);
+  });
+
+  it('moves under a task in the other list, with its subtasks, and refuses a place that is too deep', async () => {
+    const e = await offline();
+    const t = party(e);
+    const dest = e.createList('Tech Consulting');
+    const cap = e.addTask(dest, 'CapitalEdge', { index: -1 })!;
+    const src = e.createList('Source');
+    const one = e.addTask(src, 'Quote', { index: -1 })!;
+    e.addTask(src, 'Rates', { parent: one });
+    expect(e.moveToListTargets(one, dest).map((x) => x.title)).toEqual(['CapitalEdge']);
+    const { id, undo } = e.moveTask(one, dest, cap);
+    expect(e.task(id)).toMatchObject({ listId: dest, parentId: cap });
+    expect(e.descendants(id)).toHaveLength(1);
+    undo();
+    expect(e.tasks(dest, cap, 'manual')).toEqual([]);
+    // A big branch (this one is several levels deep) leaves no room under a task that is already a few levels down.
+    let deep = cap;
+    for (let i = 0; i < 3; i++) deep = e.addTask(dest, `L${i}`, { parent: deep })!;
+    expect(e.moveToListTargets(t.partyT, dest).map((x) => x.id)).not.toContain(deep);
+    expect(() => e.moveTask(t.partyT, dest, deep)).toThrow(/levels deep/);
   });
 });
 

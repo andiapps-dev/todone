@@ -2,6 +2,7 @@
   // The lists on the left of a wide screen (see "wide screens" in app.css; it is hidden on a phone, where the home
   // page does this job). One click switches list instead of going back and opening another.
   import { app } from '../app.svelte';
+  import Icon from './Icon.svelte';
   import { importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
 
   const counts = $derived.by(() => {
@@ -16,6 +17,12 @@
       upcoming: upcomingGroups(items, day).reduce((n, g) => n + g.items.length, 0),
       important: importantItems(items).length,
     };
+  });
+
+  // What is in the Trash (worked out from the local copy, so it is right offline too).
+  const trashCount = $derived.by(() => {
+    app.version;
+    return app.engine!.trash(app.nowMs).length;
   });
 
   const lists = $derived.by(() => {
@@ -102,6 +109,7 @@
     {/each}
   </ul>
   <a class="side-new" href="#/" onclick={() => (app.wantNewListFocus = true)}>＋ New list</a>
+  <a class="side-trash" href="#/trash" aria-current={here === 'trash' ? 'page' : undefined}><Icon name="trash" size={18} /><span class="side-name">Trash</span><span class="side-count">{trashCount || ''}</span></a>
 </nav>
 <!-- A focusable separator is a window splitter (WAI-ARIA), which is interactive; Svelte cannot tell. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

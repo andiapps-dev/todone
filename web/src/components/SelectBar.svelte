@@ -6,6 +6,7 @@
   import { describeCompletion } from '../lib/completion';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
+  import Sheet from './Sheet.svelte';
 
   const e = () => app.engine!;
   const tasks = $derived.by(() => {
@@ -16,8 +17,7 @@
   const choices = $derived(duePresets(app.today()));
   const lists = $derived.by(() => {
     app.version;
-    // Moving to another list is for tasks in the list itself (a subtask is moved from inside its parent's task).
-    if (tasks.length === 0 || tasks.some((t) => t!.parentId !== null)) return [];
+    if (tasks.length === 0) return [];
     return e().moveTargets(tasks[0]!.listId).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon }));
   });
   const allStarred = $derived(tasks.length > 0 && tasks.every((t) => t!.important));
@@ -70,12 +70,38 @@
     const order = new Map(e().tasks(first.listId, first.parentId, 'manual').map((t, i) => [t.id, i] as const));
     return [...list].sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
   }
-  function move(listId: string, name: string): void {
-    act(() => {
-      // Each task lands at the top of the other list, so move them last-first: they arrive in the order they had here.
-      const undos = inListOrder(ids()).reverse().map((id) => e().moveTask(id, listId).undo);
-      return { message: `Moved ${plural(undos.length, 'task', 'tasks')} to ${name}`, undo: () => undos.reverse().forEach((u) => u()) };
+  /** What is picked, without anything whose parent (at any level) is picked too: that one travels with its parent. */
+  const roots = (): string[] => {
+    const picked = new Set(ids());
+    return inListOrder(ids()).filter((id) => {
+      for (let p = e().task(id)?.parentId ?? null; p !== null; p = e().task(p)?.parentId ?? null) if (picked.has(p)) return false;
+      return true;
     });
+  };
+  let dest = $state<string | null>(null); // the list picked to move to; its places are then offered
+  const places = $derived.by(() => {
+    app.version;
+    if (!dest) return [];
+    const each = roots().map((id) => new Set(e().moveToListTargets(id, dest!).map((t) => t.id)));
+    const first = roots()[0];
+    return first ? e().moveToListTargets(first, dest).filter((t) => each.every((s) => s.has(t.id))).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id) })) : [];
+  });
+  const destName = $derived(dest ? e().listName(dest) : '');
+  function move(listId: string, name: string, parent: string | null = null, parentTitle = ''): void {
+    dest = null;
+    act(() => {
+      // At the top of a list each task lands first, so move them last-first and they arrive in the order they had here;
+      // under a task they are added at the end, so in order.
+      const list = parent === null ? roots().reverse() : roots();
+      const undos = list.map((id) => e().moveTask(id, listId, parent).undo);
+      return { message: `Moved ${plural(undos.length, 'task', 'tasks')} to ${name}${parent ? `, under “${parentTitle}”` : ''}`, undo: () => undos.reverse().forEach((u) => u()) };
+    });
+  }
+  /** Pick every task on the level of the first one picked (its list, or the task it is under). */
+  function selectAll(): void {
+    const first = tasks[0];
+    if (!first) return;
+    app.selected = e().tasks(first.listId, first.parentId, 'manual').map((t) => t.id);
   }
   function remove(): void {
     act(() => {
@@ -95,6 +121,7 @@
   <div class="sb-top">
     <button type="button" class="icon-btn" aria-label="Cancel selecting" onclick={() => app.endSelect()}><Icon name="x" /></button>
     <span class="count" aria-live="polite">{n === 0 ? 'Pick tasks' : `${n} selected`}</span>
+    <button type="button" class="link-btn" disabled={n === 0} onclick={selectAll}>Select all</button>
   </div>
   <div class="sb-actions">
     <button type="button" class="sb-btn" disabled={n === 0} aria-label="Mark the selected done" title="Mark done" onclick={done}><Icon name="check" /><span>Done</span></button>
@@ -110,10 +137,22 @@
       <Menu label="Move the selected tasks to another list" triggerClass="sb-btn" up>
         {#snippet trigger()}<Icon name="move" /><span>Move</span>{/snippet}
         {#snippet children(close)}
-          {#each lists as l (l.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); move(l.id, l.name); }}>{l.icon} {l.name}</button>{/each}
+          {#each lists as l (l.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); dest = l.id; }}>{l.icon} {l.name}</button>{/each}
         {/snippet}
       </Menu>
     {/if}
     <button type="button" class="sb-btn danger" disabled={n === 0} aria-label="Delete the selected tasks" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
   </div>
 </div>
+
+{#if dest}
+  <Sheet title="Move to {destName}" onclose={() => (dest = null)}>
+    <div class="action-list" role="group" aria-label="Place in {destName}">
+      <button type="button" onclick={() => move(dest!, destName)}>Top of {destName}</button>
+      {#each places as t (t.id)}
+        <button type="button" style:padding-left={`${12 + (t.depth - 1) * 18}px`} onclick={() => move(dest!, destName, t.id, t.title)}>{t.title}</button>
+      {/each}
+    </div>
+    <p class="dim small">They move with everything under them and your own reminders. Places that would make them more than four levels deep are not shown.</p>
+  </Sheet>
+{/if}

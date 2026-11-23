@@ -104,7 +104,10 @@ class App {
   selecting = $state(false);
   selected: string[] = $state([]);
 
-  openActions(taskId: string): void {
+  /** Which page of the quick actions to open on ('list' = the move-to-another-list picker). */
+  actionsView: 'menu' | 'list' = $state('menu');
+  openActions(taskId: string, view: 'menu' | 'list' = 'menu'): void {
+    this.actionsView = view;
     this.actionsFor = taskId;
   }
   startSelect(taskId?: string): void {
