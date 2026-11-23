@@ -18,7 +18,7 @@ export interface FakeServer {
 
 let seq = 0;
 
-export async function boot(opts: { user?: { id: string; username: string; displayName: string } | null; hash?: string; online?: boolean; before?: () => void; setup?: (server: FakeServer) => void } = {}) {
+export async function boot(opts: { user?: { id: string; username: string; displayName: string } | null; hash?: string; online?: boolean; before?: () => void; configure?: (app: typeof import('../../src/app.svelte').app) => void; setup?: (server: FakeServer) => void } = {}) {
   vi.resetModules();
   document.body.innerHTML = '<div id="app"></div>';
   location.hash = opts.hash ?? '';
@@ -79,6 +79,7 @@ export async function boot(opts: { user?: { id: string; username: string; displa
   const [{ app }, { default: App }, { install }] = await Promise.all([import('../../src/app.svelte'), import('../../src/App.svelte'), import('../../src/lib/install.svelte')]);
   const component = mount(App, { target: document.getElementById('app')! });
   install.init();
+  opts.configure?.(app);
   await app.init();
   await settle();
 

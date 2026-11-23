@@ -98,15 +98,14 @@ describe('hiding done tasks', () => {
     expect(got.some((i) => i.includes('Show done'))).toBe(true); // still offered, so it can be turned off
   });
 
-  it('turns reordering off, and does not offer it while done tasks are hidden', async () => {
+  it('takes the drag handles away while done tasks are hidden, and brings them back', async () => {
     await listWith('Groceries', ['Milk', 'Eggs', 'Bread']);
     await tick('Eggs');
-    expect(await items()).toContain('Reorder tasks');
-    await menu('Reorder tasks');
-    expect(ui.$('.reorder-bar')).not.toBeNull();
+    expect(ui.$$('li.task .handle')).toHaveLength(3);
     await menu('Hide done (1)');
-    expect(ui.$('.reorder-bar')).toBeNull();
-    expect(await items()).not.toContain('Reorder tasks');
+    expect(ui.$('.handle')).toBeNull();
+    await menu('Show done (1)');
+    expect(ui.$$('li.task .handle')).toHaveLength(3);
   });
 });
 

@@ -2,6 +2,7 @@
 // the engine can tell "you are offline" from "you must sign in again" from
 // "the server refused this".
 
+import type { AdminUser } from './admin';
 import type { Change, FieldState } from './types';
 
 export class AuthError extends Error {
@@ -116,6 +117,8 @@ export interface Me {
   id: string;
   username: string;
   displayName: string;
+  /** In the admin group: the People & use page is offered. */
+  isAdmin?: boolean;
 }
 
 export interface ApiOptions {
@@ -177,6 +180,10 @@ export class Api {
   }
 
   me = () => this.call<Me>('GET', '/api/me');
+  /** Administrators only: everyone who uses the app, and how. */
+  async adminUsers(): Promise<AdminUser[]> {
+    return (await this.call<{ users: AdminUser[] }>('GET', '/api/admin/users')).users;
+  }
   async push(changes: Change[]): Promise<ChangeResult[]> {
     return (await this.call<{ results: ChangeResult[] }>('POST', '/api/sync/push', { changes })).results;
   }

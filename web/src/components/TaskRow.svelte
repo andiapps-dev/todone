@@ -68,8 +68,8 @@
 </script>
 
 <li class="task tree" class:selectable={selecting} class:selected={selecting && selected} class:done={task.completed} class:parent={kidCount > 0} data-id={task.id}>
-  <div class="task-line" use:longpress={{ enabled: canEdit && !app.selecting && !draggable, onpress: () => app.openActions(task.id) }}>
-    {#if draggable}
+  <div class="task-line" use:longpress={{ enabled: canEdit && !app.selecting, onpress: () => app.openActions(task.id) }}>
+    {#if draggable && !selecting}
       <span class="handle" data-handle aria-label="Drag to reorder" title="Drag to reorder">⠿</span>
     {/if}
     {#if selecting}

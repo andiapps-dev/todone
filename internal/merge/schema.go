@@ -56,6 +56,9 @@ var Schemas = map[string]map[string]FieldSpec{
 	TypeList: {
 		"name":    {Required: true, Validate: str(1, 200)},
 		"deleted": {Validate: boolean},
+		// Set with deleted when a person deletes the list themselves (not for the app's own housekeeping): it
+		// is what the Trash lists, and for TrashDays it can be brought back (see store.PurgeTrash).
+		"trashed": {Validate: boolean},
 		// How the list looks, set by its owner and the same for everyone on it (only the owner may change a list):
 		// colour, icon, how finished tasks show, and whether finished subtasks show.
 		"color":              {Validate: oneOf(ListColors)},
@@ -82,6 +85,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"last_done":    {Validate: nullable(date)},
 		"position":     {Required: true, Validate: position},
 		"deleted":      {Validate: boolean},
+		"trashed":      {Validate: boolean}, // see the list's: deleted by a person, so it is in the Trash
 	},
 	// A reminder belongs to the user who set it; the server fills in the
 	// owner, so it is not a client-writable field.

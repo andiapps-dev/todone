@@ -19,36 +19,39 @@ const menu = async (item: string) => {
 };
 
 describe('reordering a list', () => {
-  it('has no drag handles until asked, so titles get the whole row', async () => {
+  it('has a drag handle on every task, with nothing to switch on first', async () => {
     await listWith(['Milk', 'Eggs', 'Bread']);
-    expect(ui.$('.handle')).toBeNull();
-    expect(ui.$('.reorder-bar')).toBeNull();
-  });
-
-  it('Reorder tasks shows the handles and a bar, and Done (or the menu) hides them again', async () => {
-    await listWith(['Milk', 'Eggs', 'Bread']);
-    await menu('Reorder tasks');
     expect(ui.$$('li.task .handle')).toHaveLength(3);
-    expect(ui.$('.reorder-bar')!.textContent).toContain('to put tasks in order');
-    await ui.click(ui.$('.reorder-bar .btn'));
+    expect(ui.$('.reorder-bar')).toBeNull(); // the old reorder mode is gone
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    expect(ui.find('[role="menuitem"]', 'Reorder tasks')).toBeNull();
+  });
+
+  it('is there only when it makes sense: two or more tasks, in My order', async () => {
+    await listWith(['Only one']);
     expect(ui.$('.handle')).toBeNull();
-    await menu('Reorder tasks');
-    await menu('Done reordering');
+    await ui.add('New task', 'Second');
+    expect(ui.$$('li.task .handle')).toHaveLength(2);
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    await ui.clickText('[role="menuitemradio"]', 'A → Z'); // sorted another way: dragging would not mean anything
+    expect(ui.$('.handle')).toBeNull();
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    await ui.clickText('[role="menuitemradio"]', 'My order');
+    expect(ui.$$('li.task .handle')).toHaveLength(2);
+  });
+
+  it('is not there while picking several tasks, which have their own checkboxes', async () => {
+    await listWith(['Milk', 'Eggs']);
+    ui.app.startSelect(ui.app.engine!.tasks(ui.app.engine!.listIds()[0], null)[0].id);
+    await ui.settle();
     expect(ui.$('.handle')).toBeNull();
   });
 
-  it('is only offered when it makes sense: two or more tasks, in My order', async () => {
-    await listWith(['Only one']);
-    await ui.click(ui.$('button[aria-label="List options"]'));
-    expect(ui.find('[role="menuitem"]', 'Reorder tasks')).toBeNull();
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  it('still lets press-and-hold open the actions, since a drag starts only from the handle', async () => {
+    await listWith(['Milk', 'Eggs']);
+    ui.$('li.task .task-line')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await ui.settle();
-    await ui.add('New task', 'Second');
-    await ui.click(ui.$('button[aria-label="List options"]'));
-    expect(ui.find('[role="menuitem"]', 'Reorder tasks')).not.toBeNull();
-    await ui.clickText('[role="menuitemradio"]', 'A → Z'); // sorted another way: dragging would not mean anything
-    await ui.click(ui.$('button[aria-label="List options"]'));
-    expect(ui.find('[role="menuitem"]', 'Reorder tasks')).toBeNull();
+    expect(ui.$('.actions-title')).not.toBeNull();
   });
 });
 

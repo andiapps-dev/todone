@@ -5,14 +5,44 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.5.0] — 2026-11-23 — a Trash, an admin page, copy list, and fixes
+
+- **A Trash.** Deleting a task, clearing done tasks, deleting several at once, or deleting a list now puts it in the
+  Trash (account menu → *Trash*) for 30 days, with who deleted it, how long it has left and a **Restore** button (with
+  Undo). On a shared list anyone who can edit it sees what anyone deleted from it; a deleted list is the owner's to
+  bring back. A task comes back with everything under it, and reopens a finished task above it if what returns is
+  still open. After 30 days the server empties it for good: the title, notes and the rest are removed everywhere (a
+  bare "deleted" mark stays, so a phone that was offline for a month cannot bring it back), and each device clears its
+  own copy too. What the app itself takes away (moving a task, the Undo of an import) never shows up in the Trash, and
+  nothing deleted before this release is in it.
+- **People & use** (account menu, administrators only): who uses the app, newest activity first, with when they were
+  last here, whether notifications can reach them (a device and the switch on), what they use it on (Android ·
+  Chrome, iPhone · Safari…), lists they own, connected apps and when they joined. Read-only, about use only: nothing
+  from inside anyone's lists. "Last used" is accurate to about an hour.
+- **Copy list** (list menu) puts the list on the clipboard as plain text: its name, then what is still to do, a
+  little indented for each level. Done tasks are left out unless something under them is still open.
+- **The reorder handle is always there** while a list is in its own order; no more *Reorder tasks* mode. It is
+  hidden in sorted views, while done tasks are hidden, with one task, and while picking several. Press and hold
+  still opens a task's actions.
+- **A list's title shows its icon and a band in its colour.** In *List appearance* the chosen colour has a tick and a
+  strong outline, and there are about 90 icons instead of 16.
+- **New list** in the sidebar puts the cursor in the add box.
+- **Fixed: moving a task from its details page left the app frozen.** The details and the actions menu are stacked, and
+  closing both together left the page's scrolling locked. The details also close now if the task they show was moved
+  or deleted.
+- **Fixed: moving something open under a finished task left that task finished.** It is reopened, and the finished
+  tasks above it, and Undo finishes them again.
+- **Fixed: swiping back out of a task threw the list to the top.** Going into a task still starts at its top; coming
+  back lands where you were.
+
 ## [1.4.0] — 2026-11-22 — every task is a page, a home button, and keyboard navigation
 
 - **Every task is a page.** Tapping a task that has nothing under it used to open its details while tapping one with
   subtasks went into it. Now every task goes into its own page: its subtasks (if it has any), an add bar ready for the
   first one, and its details behind the **Details** button (or ⋯ → *Open details*, or `e`). Adding the first subtask is
   one tap, and the same tap does the same thing on every row.
-- **A home button** joins the top bar once you are inside a task, and goes straight to the lists (‹ still steps up one
-  level at a time).
+- **A home button** is in the top bar of every screen except the lists themselves, and goes straight there from
+  anywhere, however deep you are (‹ still steps up one level at a time).
 - **Keyboard.** Move between tasks with ↑ ↓ (or `j` `k`), Home and End; → goes into a task and ← or Backspace goes up;
   `x` ticks, `s` stars, `e` opens the details, `m` opens its menu, Delete deletes (with Undo), and Shift+↑/↓ moves the
   task, which also gives the drag handles a keyboard equivalent. Esc backs out one step: a sheet, a menu or picking
@@ -20,6 +50,12 @@ versions below group the history (`git log`) into releases after the fact.
   row you came out of, the first task, or the add bar), and a sheet gives it back to what opened it. Screen readers are
   told what a key did that does not show elsewhere. The Lists screen's cards work with the arrow keys too, and `?`
   lists every key.
+- **Signing in no longer hangs on “Loading…” when another window of ToDone is open.** Signing out deletes the device's
+  local copy of your data, and a second open window kept that from finishing, so the next load waited behind it for
+  ever. A window now lets go of its copy when another one deletes it and starts over; and if the local database still
+  cannot be opened within 10 seconds the app says so and tells you to close the other ToDone windows, instead of
+  showing “Loading…” for good.
+- **A browser console warning is gone** (the share target in the web manifest now names how it is encoded).
 
 ## [1.3.0] — 2026-11-22 — zoom into nested tasks, progress rings, finished tasks stay in place, new tasks on top, and a cleaner layout
 

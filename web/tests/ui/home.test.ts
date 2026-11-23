@@ -25,12 +25,12 @@ async function plan() {
   await ui.go(`#/l/${list}`);
   return { list, party, dayOf, atHome, pies, atPlace };
 }
-const homeButton = () => ui.$('.topbar a[aria-label="All lists"]');
+const homeButton = () => ui.$('.topbar a.home-btn');
 
 describe('the way back to the lists', () => {
-  it('a home button joins the top bar once you are inside a task, and goes straight to the lists', async () => {
+  it('a home button is always in the top bar, at the top of a list and inside any task, and goes straight to the lists', async () => {
     const t = await plan();
-    expect(homeButton()).toBeNull(); // at the top of a list the ‹ is already one tap
+    expect(homeButton()).not.toBeNull(); // even at the top of a list, where ‹ is also one tap
     await ui.go(`#/l/${t.list}/z/${t.atHome}`);
     const home = homeButton()!;
     expect(home).not.toBeNull();
@@ -61,7 +61,33 @@ describe('the way back to the lists', () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
     const actions = ui.$('.topbar .bar-actions')!;
-    expect(actions.querySelectorAll('a[aria-label="All lists"]')).toHaveLength(1);
+    expect(actions.querySelectorAll('a.home-btn')).toHaveLength(1);
     expect(actions.querySelectorAll('button, a').length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('on every screen but the lists themselves', () => {
+  it('is in the top bar of Today, Upcoming, Important, Search, Reminders, Notifications and the rest', async () => {
+    await plan();
+    for (const hash of ['#/today', '#/upcoming', '#/important', '#/search', '#/reminders', '#/notifications', '#/stats', '#/connect']) {
+      await ui.go(hash);
+      const home = homeButton();
+      expect(home, hash).not.toBeNull();
+      expect(home!.getAttribute('href'), hash).toBe('#/');
+    }
+  });
+
+  it('is not on the lists screen, which is where it goes (the ToDone name is there instead)', async () => {
+    await plan();
+    await ui.go('#/');
+    expect(homeButton()).toBeNull();
+    expect(ui.$('.topbar a.brand')).not.toBeNull();
+  });
+
+  it('is the first thing in the top bar\'s buttons, before search and the bell', async () => {
+    const t = await plan();
+    await ui.go(`#/l/${t.list}`);
+    const first = ui.$('.topbar .bar-actions')!.firstElementChild!;
+    expect(first.getAttribute('aria-label')).toBe('All lists');
   });
 });

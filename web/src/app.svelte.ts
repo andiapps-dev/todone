@@ -35,6 +35,8 @@ export type Route =
   | { name: 'reminders'; tab: 'due' | 'upcoming' | 'overdue' }
   | { name: 'notifications' }
   | { name: 'stats' }
+  | { name: 'admin' }
+  | { name: 'trash' }
   | { name: 'search'; list?: string };
 
 const SEARCH_ROUTE = /^#\/search(?:\/([0-9a-f-]{36}))?$/;
@@ -56,6 +58,8 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/reminders/overdue') return { name: 'reminders', tab: 'overdue' };
   if (hash === '#/notifications') return { name: 'notifications' };
   if (hash === '#/stats') return { name: 'stats' };
+  if (hash === '#/admin') return { name: 'admin' };
+  if (hash === '#/trash') return { name: 'trash' };
   const sm = SEARCH_ROUTE.exec(hash);
   if (sm) return { name: 'search', list: sm[1] };
   const m = LIST_ROUTE.exec(hash);
@@ -63,6 +67,23 @@ export function parseRoute(hash: string): Route {
 }
 
 const USER_KEY = 'todone.user';
+
+/** Settles with `p`, or fails with `message` if it takes longer than `ms` (a promise that never settles must not leave a screen waiting). */
+export function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(message)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
 
 class App {
   /** The sync engine; raw so Svelte does not wrap the whole data model in proxies. */
@@ -73,6 +94,9 @@ class App {
   user: Me | null = $state(null);
   error = $state('');
   toast: Toast | null = $state(null);
+
+  /** Set by the sidebar's "New list": the lists screen puts the cursor in its add box as soon as it is showing. */
+  wantNewListFocus = $state(false);
 
   /** The task whose quick actions are open (press and hold, or right-click, on a row). */
   actionsFor: string | null = $state(null);
@@ -118,6 +142,14 @@ class App {
   private toastSeq = 0;
   private lastConflictCheck: number | null = null;
 
+  /** How long opening the local database may take before the app says so instead of waiting for ever. */
+  openTimeoutMs = 10_000;
+
+  /** Start the app over (a reload). Its own method so a test can watch for it. */
+  restart(): void {
+    location.reload();
+  }
+
   async init(): Promise<void> {
     window.addEventListener('hashchange', () => {
       if (this.share && !location.hash) return; // still on the share screen
@@ -156,7 +188,14 @@ class App {
     this.user = me;
     try {
       // One local database per person, so a shared device never mixes accounts.
-      const engine = await Engine.open({ api: this.api, dbName: `todone-${me.id}`, userId: me.id });
+      const engine = await withTimeout(
+        Engine.open({ api: this.api, dbName: `todone-${me.id}`, userId: me.id }),
+        this.openTimeoutMs,
+        'The local database did not open. Another window of ToDone on this device may be holding it: close the other ToDone windows and reload.',
+      );
+      // Another window signed out and deleted this device's copy: start over, which shows the sign-in page, or reopens
+      // a fresh copy if this person is still signed in.
+      engine.onDatabaseRemoved = () => this.restart();
       engine.subscribe(() => {
         this.version++;
         // After each successful sync, see whether anyone's edit replaced mine.
@@ -196,7 +235,7 @@ class App {
       });
     } catch (e) {
       this.phase = 'error';
-      this.error = `Could not open the local database: ${(e as Error).message}`;
+      this.error = (e as Error).message.startsWith('The local database did not open') ? (e as Error).message : `Could not open the local database: ${(e as Error).message}`;
     }
   }
 

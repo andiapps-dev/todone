@@ -227,3 +227,21 @@ people's reminders. A signed-in session only: a connection code gets `401`.
 Rate limiting (relies on the proxy), and Postgres LISTEN/NOTIFY for events and
 the reminder scheduler (needed only with more than one replica: both are
 in-process, so a second replica would announce reminders twice).
+## The Trash
+
+Deleting is a soft delete: `deleted: true` on a task or list. A person's own deletion (Delete, Clear done, Delete
+list) also writes `trashed: true`, which is what the app's Trash lists; the app's own housekeeping (moving a task, the
+Undo of an import, the server's undo of a spoken sentence) writes only `deleted`, so it is never shown there. Bringing
+something back writes `deleted: false, trashed: false`.
+
+The server empties what has been in the Trash for `store.TrashDays` (30) once a day (and two minutes after it starts):
+the row is kept as a stub with only `deleted`, `trashed`, `list_id`, `parent_id` (and `task_id` for a reminder), its
+list version moves on so devices pull it, and any conflict that quoted the old content is deleted. A list that was
+emptied takes all of its tasks and their reminders with it. Rows from before `trashed` existed are never emptied.
+
+## `GET /api/admin/users`
+
+Administrators only (the `App-ToDone-Admin` group). Each person: `id, username, displayName, isAdmin, disabled,
+groups, lastLoginAt, sessions, devices` (devices with notifications set up), `lists` (owned), and since 1.5.0
+`createdAt`, `lastSeenAt` (latest session activity to within an hour; null if never), `notificationsOn` (their own
+switch), `platforms` (for example `"Android · Chrome"`, one per kind of current session) and `tokens` (connected apps).

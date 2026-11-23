@@ -128,10 +128,14 @@ const nullable =
  */
 export const MAX_TASK_DEPTH = 4;
 
+/** How long something a person deleted stays in the Trash before the server empties it (store.TrashDays). */
+export const TRASH_DAYS = 30;
+
 export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
   [TYPE_LIST]: {
     name: { required: true, validate: str(1, 200) },
     deleted: { validate: boolean },
+    trashed: { validate: boolean }, // deleted by a person, so it is in the Trash for TRASH_DAYS
     // How the list looks, set by its owner and the same for everyone on it.
     color: { validate: oneOf(LIST_COLORS) },
     icon: { validate: str(0, 8) },
@@ -155,6 +159,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     last_done: { validate: nullable(date) }, // the day it was last completed
     position: { required: true, validate: position },
     deleted: { validate: boolean },
+    trashed: { validate: boolean }, // deleted by a person (not moved or undone), so it is in the Trash
   },
   // A reminder belongs to the user who set it; the server fills in the owner.
   [TYPE_REMINDER]: {

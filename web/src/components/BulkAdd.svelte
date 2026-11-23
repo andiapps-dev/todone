@@ -19,7 +19,7 @@
       const ids = app.engine!.addMany(listId, shown, { parent });
       onclose();
       if (ids.length < shown.length) app.say(`Added ${ids.length} of ${shown.length}; the rest could not be placed.`);
-      else app.say(`Added ${ids.length} ${noun}${ids.length === 1 ? '' : 's'}`, () => app.run(() => app.engine!.deleteMany(ids)));
+      else app.say(`Added ${ids.length} ${noun}${ids.length === 1 ? '' : 's'}`, () => app.run(() => app.engine!.deleteMany(ids, false)));
     });
   }
 </script>

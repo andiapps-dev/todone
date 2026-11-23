@@ -101,7 +101,7 @@
       </li>
     {/each}
   </ul>
-  <a class="side-new" href="#/">＋ New list</a>
+  <a class="side-new" href="#/" onclick={() => (app.wantNewListFocus = true)}>＋ New list</a>
 </nav>
 <!-- A focusable separator is a window splitter (WAI-ARIA), which is interactive; Svelte cannot tell. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

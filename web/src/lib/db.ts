@@ -56,9 +56,23 @@ export interface Batch {
 }
 
 export class Db {
+  /**
+   * Called when another window of the app deletes (signing out there) or upgrades this database. By then this
+   * connection has been closed, because holding it open would make the other window wait for ever, and the next load
+   * of the app would queue up behind that and sit on "Loading…" for good.
+   */
+  onRemoved: (() => void) | null = null;
+  private gone = false;
+
   private constructor(private readonly db: IDBPDatabase<Schema>) {}
 
   static async open(name = 'todone'): Promise<Db> {
+    let self: Db | null = null;
+    let early = false; // told to let go before the connection was handed back
+    const letGo = (): void => {
+      if (self) self.removed();
+      else early = true;
+    };
     const db = await openDB<Schema>(name, 1, {
       upgrade(d) {
         const rows = d.createObjectStore('rows', { keyPath: 'key' });
@@ -67,8 +81,24 @@ export class Db {
         d.createObjectStore('lists', { keyPath: 'id' });
         d.createObjectStore('meta');
       },
+      blocking: letGo, // someone else wants to delete or upgrade it
+      terminated: letGo, // the browser closed it under us (site data cleared)
     });
-    return new Db(db);
+    self = new Db(db);
+    if (early) self.removed();
+    return self;
+  }
+
+  /** Let go of the database and say so, once. */
+  private removed(): void {
+    if (this.gone) return;
+    this.gone = true;
+    try {
+      this.db.close();
+    } catch {
+      /* already closed */
+    }
+    this.onRemoved?.();
   }
 
   async load(): Promise<Snapshot> {

@@ -33,7 +33,9 @@
     {/each}
     <hr />
     <button role="menuitem" onclick={() => { close(); location.hash = '#/notifications'; }}>Notifications</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}>Trash</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}>Stats &amp; storage</button>
+    {#if app.user?.isAdmin}<button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}>People &amp; use</button>{/if}
     <button role="menuitem" onclick={() => { close(); location.hash = '#/connect'; }}>Save links &amp; connect apps</button>
     {#if install.canOfferInstall}
       <button role="menuitem" onclick={() => { close(); void install.start(); }}>Install ToDone</button>

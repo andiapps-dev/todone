@@ -25,7 +25,9 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **Assigned to** / **Only my tasks** | Owner, Responsible, Delegate | Only on shared lists; people are the owner and editors. "Nobody" clears it. |
 | **Select several**, **Move under…**, **Duplicate** | Multi-select, Reparent, Clone | "Move under…" puts a task beneath another in the same list; "Move to another list…" is a different list. Duplicate copies it and everything under it, unticked. |
 | **Keep as typed** (the ✕ on the quick-add preview) | Undo parsing, Ignore | Leaves the sentence exactly as typed, with no date. |
-| **Reorder tasks** / **Done reordering** | Edit order, Sort mode | The drag handles are hidden until you ask for them. |
+| **Trash**, **Restore** | Bin, Recycle bin, Undelete | Deleted tasks and lists wait here for 30 days, then are removed for good. Say "deleted" for the act and "removed for good" for the end. |
+| **People & use** | Admin, Users, Analytics | The administrators' page: who uses the app and whether notifications reach them. Read-only. |
+| **Copy list** | Export, Share as text | Puts the list's name and what is still to do on the clipboard as plain text, a little indented per level. |
 | **Undo** | | Takes back the last action: a deletion, clearing done tasks, or what a spoken sentence added. |
 | **Delete** a task or list, **Remove** a reminder or link | | Delete is for things with a name; remove is for something attached to a thing. |
 
