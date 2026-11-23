@@ -76,11 +76,16 @@ describe('quick actions on a row', () => {
     expect(e.tasks(id, null)).toHaveLength(1);
   });
 
-  it('put it under another task, and back to the top level', async () => {
+  it('Move… within its own list: put it under another task, and back to the top level', async () => {
     const { e, id, task } = await list(['Party', 'Cake']);
     await rightClick('Cake');
-    await ui.click(action('Move under'));
-    expect(ui.$$('[aria-label="Move under"] button').map((b) => b.textContent!.trim())).toEqual(['Party']);
+    await ui.click(action('Move…'));
+    const here = ui.$$('[aria-label="Move to"] button').map((b) => b.textContent!.trim());
+    expect(here).toHaveLength(1); // only the list it is in: moving within it is allowed
+    expect(here[0]).toContain('(this list)');
+    await ui.click(action('(this list)'));
+    // At the top level already, so there is no "top level" choice; the other task is the one place to go.
+    expect(ui.$$('[aria-label^="Place in"] button').map((b) => b.textContent!.trim())).toEqual(['Party']);
     await ui.click(action('Party'));
     expect(e.tasks(id, null).map((t) => t.title)).toEqual(['Party']);
     expect(e.tasks(id, task('Party').id).map((t) => t.title)).toEqual(['Cake']);
@@ -88,7 +93,8 @@ describe('quick actions on a row', () => {
     const cake = e.tasks(id, task('Party').id)[0];
     ui.app.openActions(cake.id);
     await ui.settle();
-    await ui.click(action('Move under'));
+    await ui.click(action('Move…'));
+    await ui.click(action('(this list)'));
     await ui.click(action('Top level'));
     expect(e.tasks(id, null).map((t) => t.title).sort()).toEqual(['Cake', 'Party']);
   });
@@ -98,7 +104,7 @@ describe('quick actions on a row', () => {
     const other = e.createList('Garage');
     await ui.settle();
     await rightClick('Dishes');
-    await ui.click(action('Move to another list'));
+    await ui.click(action('Move…'));
     await ui.click(action('Garage'));
     await ui.click(action('Top of Garage'));
     expect(e.tasks(id, null)).toHaveLength(0);

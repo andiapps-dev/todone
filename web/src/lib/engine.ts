@@ -944,9 +944,12 @@ export class Engine {
     };
   }
 
-  /** Lists a task could be moved to: visible lists the person can edit, other than the one it is in. */
-  moveTargets(fromListId: string): string[] {
-    return this.listIds().filter((id) => id !== fromListId && this.canEdit(id));
+  /**
+   * Lists a task could be moved to: visible lists the person can edit, other than the one it is in, or including it
+   * when `withCurrent` (moving to a place in the list it is already in is moving it under another task, or up a level).
+   */
+  moveTargets(fromListId: string, withCurrent = false): string[] {
+    return this.listIds().filter((id) => (withCurrent || id !== fromListId) && this.canEdit(id));
   }
 
   /**
@@ -954,14 +957,15 @@ export class Engine {
    * all of it, to another list. A task's list is fixed at creation, so this makes the
    * copy in the new list first and then removes the original; nothing is lost if
    * it is interrupted between the two. The copy is a new task (it reads as added
-   * now) and other people's reminders on the old one do not come along. Any task can go, a subtask included. It
+   * now) and other people's reminders on the old one do not come along. Any task can go, a subtask included. Given its own list it
+   * is moved under `toParent` (or to the top level) as `moveUnder` does. It
    * lands at the top of the other list, or at the end of the subtasks of `toParent` (a task in that list) when given.
    * Returns the new task's id and an undo.
    */
   moveTask(taskId: string, toListId: string, toParent: string | null = null): { id: string; undo: () => void } {
     const src = this.task(taskId);
     if (!src || src.deleted) throw new Error('unknown task');
-    if (src.listId === toListId) throw new Error('it is already in that list');
+    if (src.listId === toListId) return this.moveUnder(taskId, toParent); // the same list: only the place within it changes
     this.requireEditable(src.listId);
     this.requireEditable(toListId);
     if (!this.listIds().includes(toListId)) throw new Error('that list is not available');

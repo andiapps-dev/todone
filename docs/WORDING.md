@@ -23,7 +23,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **Overdue**, **Today**, **Upcoming** (views), **Reschedule** (the menu that moves every overdue task to a day) | Late, Past due, Calendar | Overdue is a section of Today (counted with it on the home page); Upcoming is the next 7 days, day by day. |
 | **Repeat** (on a task: Every day / week / month / year; shown as ↻) | Recurring, Recurrence, Habit | A repeating task is never "finished": ticking it moves it to the next date and says "Done. Next: …". Distinct from a reminder's repeat. |
 | **Assigned to** / **Only my tasks** | Owner, Responsible, Delegate | Only on shared lists; people are the owner and editors. "Nobody" clears it. |
-| **Select several**, **Move under…**, **Duplicate** | Multi-select, Reparent, Clone | "Move under…" puts a task beneath another in the same list; "Move to another list…" is a different list. Duplicate copies it and everything under it, unticked. |
+| **Select several**, **Move…**, **Duplicate** | Multi-select, Reparent, Clone | "Move…" is the one way to move: pick a list (the current one is marked "(this list)"), then the top of it or any task in it. Duplicate copies it and everything under it, unticked. |
 | **Keep as typed** (the ✕ on the quick-add preview) | Undo parsing, Ignore | Leaves the sentence exactly as typed, with no date. |
 | **Trash**, **Restore** | Bin, Recycle bin, Undelete | Deleted tasks and lists wait here for 30 days, then are removed for good. Say "deleted" for the act and "removed for good" for the end. |
 | **People & use** | Admin, Users, Analytics | The administrators' page: who uses the app and whether notifications reach them. Read-only. |

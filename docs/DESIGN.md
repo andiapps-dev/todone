@@ -251,7 +251,7 @@ duplicate sits right after the original with everything unticked and no reminder
 click that follows is swallowed, checkboxes and links keep their own taps) or a right-click into "open the actions". The
 actions sheet and the selection bar share state on `app` (`actionsFor`, `selecting`, `selected`), so rows need no extra
 props; selecting ends when the list is left. Bulk actions loop over the single-task engine calls and return one combined
-Undo. Moving to another list works for any picked tasks, subtasks included; those whose parent is also picked travel with it. **Select all** picks the whole level of the first task picked.
+Undo. **Move…** works for any picked tasks, subtasks included, to any list including the one they are in (then it only changes their place, as `moveUnder` does); those whose parent is also picked travel with it. **Select all** picks the whole level of the first task picked.
 
 **Moving keeps everything.** A move is a copy into the new list, so every field has to be copied by name; a test
 compares all task fields before and after so a new field cannot be forgotten.

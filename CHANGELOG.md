@@ -5,6 +5,14 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.6.1] — 2026-11-23 — one Move for everything
+
+- **One Move for everything.** *Move…* (on a task, its details and the selection bar) asks for a list, with the one
+  you are in marked *(this list)*, and then for the place: the top, or under any task there. Moving to the list you
+  are in is how you move tasks up a level, under another task, or to the top level, so it works on several at once
+  (*Select all* first to take a whole level). It replaces *Move under…* and *Move to another list…*.
+- Fixed leftover "four levels" wording now that tasks go ten deep.
+
 ## [1.6.0] — 2026-11-23 — ten levels of tasks, and import where you are
 
 - **Tasks can nest ten levels deep** (it was four). Zoom keeps a deep plan readable, since each task's subtasks are the

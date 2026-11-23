@@ -96,14 +96,14 @@ describe('the bar for picking several tasks', () => {
     expect(ui.$('.select-bar .sb-top button[aria-label="Cancel selecting"]')).not.toBeNull();
   });
 
-  it('offers Unstar when everything picked is starred, and drops Move when there is no other list', async () => {
+  it('offers Unstar when everything picked is starred, and still offers Move (within the one list there is)', async () => {
     await listWith('A');
     const id = ui.app.engine!.listIds()[0];
     const t = ui.app.engine!.tasks(id, null)[0].id;
     ui.app.engine!.setImportant(t, true);
     ui.app.startSelect(t);
     await ui.settle();
-    expect(labels()).toEqual(['Done', 'Date', 'Unstar', 'Delete']);
+    expect(labels()).toEqual(['Done', 'Date', 'Unstar', 'Move', 'Delete']);
   });
 
   it('shows no stars on the rows while picking, but keeps their place so nothing shifts', async () => {
@@ -141,7 +141,7 @@ describe('the quick actions list', () => {
     ui.app.openActions(ui.app.engine!.tasks(ui.app.engine!.listIds()[0], null)[0].id);
     await ui.settle();
     const buttons = ui.$$('.action-list button');
-    expect(buttons.length).toBeGreaterThanOrEqual(6); // (Move under and Move to another list appear when there is somewhere to go)
+    expect(buttons.length).toBeGreaterThanOrEqual(6); // (Move… appears when there is somewhere to go)
     for (const b of buttons) {
       expect(b.querySelector('svg.icon'), b.textContent!).not.toBeNull();
       expect(b.querySelector('span')!.textContent!.trim().length).toBeGreaterThan(0);

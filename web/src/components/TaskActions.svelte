@@ -17,23 +17,20 @@
   });
   const canEdit = $derived(task ? e().canEdit(task.listId) : false);
   const dueChoices = $derived(duePresets(app.today()));
-  let view = $state<'menu' | 'under' | 'list' | 'place'>(app.actionsView);
+  let view = $state<'menu' | 'list' | 'place'>(app.actionsView);
   let destList = $state<string | null>(null);
 
-  const under = $derived.by(() => {
-    app.version;
-    return task ? e().moveUnderTargets(task.id).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id) })) : [];
-  });
   const lists = $derived.by(() => {
     app.version;
-    return task ? e().moveTargets(task.listId).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon })) : [];
+    return task ? e().moveTargets(task.listId, true).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon, here: id === task.listId })) : [];
   });
   const places = $derived.by(() => {
     app.version;
     return task && destList ? e().moveToListTargets(task.id, destList).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id) })) : [];
   });
   const destName = $derived(destList ? e().listName(destList) : '');
-  const canGoUnder = $derived(!!task && (under.length > 0 || task.parentId !== null));
+  /** Moving within the list it is in: only its place changes. */
+  const sameList = $derived(!!task && destList === task.listId);
 
   /** Do something to the task, then close; `say` is the message (with Undo when there is one). */
   function act(fn: () => { undo?: () => void; message?: string } | void): void {
@@ -81,19 +78,15 @@
       return { message: below > 0 ? `Deleted it and ${below} subtask${below === 1 ? '' : 's'}` : 'Task deleted', undo: () => e().restoreTask(id) };
     });
   }
-  function moveUnder(parent: string | null, where: string): void {
-    act(() => {
-      const { undo } = e().moveUnder(taskId, parent);
-      return { message: `Moved ${where}`, undo };
-    });
-  }
   function pickList(listId: string): void {
     destList = listId;
     view = 'place';
   }
   function moveToList(listId: string, name: string, parent: string | null = null, parentTitle = ''): void {
+    const within = task!.listId === listId; // read before the move: the old task is gone afterwards
     act(() => {
       const { undo } = e().moveTask(taskId, listId, parent);
+      if (within) return { message: parent ? `Moved under “${parentTitle}”` : 'Moved to the top level', undo };
       return { message: parent ? `Moved to ${name}, under “${parentTitle}”` : `Moved to ${name}`, undo };
     });
   }
@@ -126,37 +119,27 @@
             <button type="button" onclick={star}><Icon name="star" /><span>{task.important ? 'Remove from Important' : 'Mark as important'}</span></button>
             <button type="button" onclick={select}><Icon name="checksquare" /><span>Select several</span></button>
             <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
-            {#if canGoUnder}<button type="button" onclick={() => (view = 'under')}><Icon name="indent" /><span>Move under…</span></button>{/if}
-            {#if lists.length > 0}<button type="button" onclick={() => (view = 'list')}><Icon name="move" /><span>Move to another list…</span></button>{/if}
+            {#if lists.length > 0}<button type="button" onclick={() => (view = 'list')}><Icon name="move" /><span>Move…</span></button>{/if}
             <button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>
             <button type="button" class="danger" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
           </div>
         {:else}
           <div class="action-list"><button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button></div>
         {/if}
-      {:else if view === 'under'}
-        <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
-        <div class="action-list" role="group" aria-label="Move under">
-          {#if task.parentId !== null}<button type="button" onclick={() => moveUnder(null, 'to the top level')}>Top level of the list</button>{/if}
-          {#each under as t (t.id)}
-            <button type="button" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 18}px`} onclick={() => moveUnder(t.id, `under “${t.title}”`)}>{t.title}</button>
-          {/each}
-        </div>
-        <p class="dim small">It moves with everything under it. Places that would make it more than four levels deep are not shown.</p>
       {:else if view === 'list'}
         <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
         <div class="action-list" role="group" aria-label="Move to">
-          {#each lists as l (l.id)}<button type="button" onclick={() => pickList(l.id)}>{l.icon} {l.name}</button>{/each}
+          {#each lists as l (l.id)}<button type="button" onclick={() => pickList(l.id)}>{l.icon} {l.name}{l.here ? ' (this list)' : ''}</button>{/each}
         </div>
       {:else}
         <button type="button" class="link-btn" onclick={() => (view = 'list')}>‹ Back</button>
         <div class="action-list" role="group" aria-label="Place in {destName}">
-          <button type="button" onclick={() => moveToList(destList!, destName)}>Top of {destName}</button>
+          {#if !sameList || task.parentId !== null}<button type="button" onclick={() => moveToList(destList!, destName)}>{sameList ? `Top level of ${destName}` : `Top of ${destName}`}</button>{/if}
           {#each places as t (t.id)}
             <button type="button" style:padding-left={`${12 + Math.min(t.depth - 1, 6) * 18}px`} onclick={() => moveToList(destList!, destName, t.id, t.title)}>{t.title}</button>
           {/each}
         </div>
-        <p class="dim small">It moves with everything under it and your own reminders. Places that would make it more than four levels deep are not shown.</p>
+        <p class="dim small">It moves with everything under it and your own reminders. Places that would make it go past the nesting limit are not shown.</p>
       {/if}
     </div>
   {:else}

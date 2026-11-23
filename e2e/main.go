@@ -450,10 +450,11 @@ func main() {
 
 	// Move a task to another list.
 	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
-	click(ctx, `[...document.querySelectorAll('.sheet .move-btn')].find(b => b.innerText.startsWith('Move to another list'))`)
-	check(waitJS(ctx, `!![...document.querySelectorAll('.move-target')].find(b => b.innerText.includes('Finished'))`, 3*time.Second), "the other lists are offered as destinations")
-	check(waitJS(ctx, `![...document.querySelectorAll('.move-target')].some(b => b.innerText.includes('Groceries'))`, 1*time.Second), "but not the list it is already in")
-	click(ctx, `[...document.querySelectorAll('.move-target')].find(b => b.innerText.includes('Finished'))`)
+	click(ctx, `[...document.querySelectorAll('.sheet .move-btn')].find(b => b.innerText.startsWith('Move…'))`)
+	check(waitJS(ctx, `!![...document.querySelectorAll('[aria-label="Move to"] button')].find(b => b.innerText.includes('Finished'))`, 3*time.Second), "the other lists are offered as destinations")
+	check(waitJS(ctx, `[...document.querySelectorAll('[aria-label="Move to"] button')].some(b => b.innerText.includes('Groceries') && b.innerText.includes('this list'))`, 1*time.Second), "and the list it is already in, marked as such, for moving within it")
+	click(ctx, `[...document.querySelectorAll('[aria-label="Move to"] button')].find(b => b.innerText.includes('Finished'))`)
+	click(ctx, `[...document.querySelectorAll('[aria-label^="Place in"] button')].find(b => b.innerText.startsWith('Top of'))`)
 	check(waitJS(ctx, `document.body.innerText.includes('Moved to Finished') && ![...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Salsa')`, 4*time.Second), "the task leaves this list with a confirmation")
 	click(ctx, `document.querySelector('.toast button')`)
 	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Salsa')`, 4*time.Second), "and Undo puts it back")
