@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  let locks = 0;
+  let before = '';
+</script>
+
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { usingKeyboard } from '../lib/focusmode';
@@ -23,10 +28,13 @@
       document.body.classList.add('docked');
       return () => document.body.classList.remove('docked');
     }
-    const prev = document.body.style.overflow;
+    // Sheets can stack (details, then its actions) and close together; each one saving and restoring the previous
+    // value left the page locked when the last one restored "hidden". So the first lock remembers the value and the
+    // last one out puts it back.
+    if (locks++ === 0) before = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      document.body.style.overflow = prev;
+      if (--locks === 0) document.body.style.overflow = before;
     };
   });
 

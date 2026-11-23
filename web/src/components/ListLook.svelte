@@ -4,7 +4,15 @@
 
   let { listId }: { listId: string } = $props();
 
-  const ICONS = ['', '🛒', '🏠', '🎁', '✈️', '🍽️', '💼', '📚', '🎉', '🧹', '💊', '🐶', '🚗', '💡', '⭐', '❤️'];
+  // Grouped for the eye only; the list is flat. Each is one emoji, well within the 8 characters a list may store.
+  const ICONS = [
+    '', '🛒', '🏠', '🎁', '✈️', '🍽️', '💼', '📚', '🎉', '🧹', '💊', '🐶', '🚗', '💡', '⭐', '❤️',
+    '🛠️', '🔧', '🌱', '🌳', '🪴', '🛋️', '🛏️', '🚿', '🧺', '🧼', '🔑', '📦', '🏡', '🏗️',
+    '🥕', '🍎', '🥖', '🍕', '🍳', '☕', '🍷', '🛍️', '💰', '💳', '🧾', '📈',
+    '👶', '🧸', '🎒', '🎓', '🎨', '🎮', '🎬', '🎵', '📷', '⚽', '🏀', '🏃', '🚴', '🏊', '🧘', '🎣', '⛺',
+    '🐱', '🐟', '🐴', '🐦', '🌍', '🏖️', '🏔️', '🗺️', '🧳', '🚌', '🚆', '⛽', '🚲',
+    '📞', '💻', '📱', '📅', '📝', '📋', '📌', '🔔', '✅', '🎯', '🧠', '🔬', '⚕️', '🩺', '🙏', '💒', '🎄', '🎃', '🔥', '⚡',
+  ];
 
   const p = $derived.by(() => {
     app.version;
@@ -37,7 +45,7 @@
   <div class="swatches" role="radiogroup" aria-label="List color">
     {#each LIST_COLORS as c (c)}
       <button type="button" role="radio" aria-checked={p.color === c} aria-label={c || 'No color'} disabled={!canChange} class="swatch" class:on={p.color === c} data-color={c} onclick={() => set({ color: c })}>
-        {#if c === ''}∅{/if}
+        {#if p.color === c}{c === '' ? '∅' : '✓'}{:else if c === ''}∅{/if}
       </button>
     {/each}
   </div>

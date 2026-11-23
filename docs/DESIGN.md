@@ -104,7 +104,7 @@ count of how much is done across every level and a ›; tapping it *goes into it
 back up ("All tasks › Party › Day of"), its title with a **Details** button, a progress bar ("3 of 6 done, counting
 every level"), and only its direct subtasks as rows, with the add bar adding under it. **Every task is a page**, including one with nothing under it: tapping it
 opens an empty page with the add bar ready (so the first subtask is one tap away), and its details are behind the
-**Details** button, ⋯ → Open details, or the `e` key. Inside any task a **home** button joins the top bar and goes
+**Details** button, ⋯ → Open details, or the `e` key. A **home** button is in the top bar of every screen but the lists screen (`TopBar`) and goes
 straight to the lists, since ‹ steps up one level at a time. While a task still has open subtasks its checkbox is a **progress ring** (`ProgressRing`: the count
 of everything under it, with an arc): it is finished by finishing what is under it, so there is nothing to tick by
 accident, and tapping the ring goes into the task like the rest of the row. Finishing it early is ⋯ → *Mark done*; a task
@@ -417,3 +417,35 @@ maps keys to actions as a pure function (no Ctrl/Cmd/Alt, nothing in a text box,
 
 Not built yet: a quick switcher (Ctrl/Cmd+K), multi-select from the keyboard, inline rename.
 
+
+## Opening the local database with other windows open
+
+Signing out deletes the device's IndexedDB. A second window holding it open blocks that delete, and the next `open`
+then queues behind it for ever. So `Db.open` passes `blocking`/`terminated` handlers that close the connection and call
+`onRemoved` once; the engine stops and reports `onDatabaseRemoved`, and the app restarts (`app.restart()`), landing on the
+sign-in page. As a backstop `app.init` gives `Engine.open` `openTimeoutMs` (10 s) and then shows an error that names the
+cause. Tests: `tests/dblet.test.ts`, `tests/ui/dbwindows.test.ts`, and the e2e `twoWindowsScenarios` (real Chrome, two tabs).
+
+## The Trash
+
+`deleteTask`, `deleteMany`, `deleteList` write `deleted` and `trashed`; `restoreTask`/`restoreList` clear both. Silent
+deletions (`relocate`'s old rows, Undo of an import via `deleteMany(ids, false)`) write `deleted` only, so
+`Engine.trash(now)` (deleted **and** trashed, within `TRASH_DAYS`, with a title, in a list the person can edit, with no
+deleted ancestor; lists only for their owner) never lists them. `restoreFromTrash` reopens finished ancestors when
+something open returns. Content is emptied at 30 days by the server (`store.PurgeTrash`, daily, leaving a stub) and on
+each device (`Engine.emptyExpiredTrash`, at open and after every pull). `SCHEMA_EPOCH` is 3 because of the new field.
+Screen: `Trash.svelte` at `#/trash`; tests `tests/trash.test.ts`, `tests/ui/trash.test.ts`,
+`internal/store/trash_test.go`, e2e `trashScenarios`.
+
+## People & use
+
+`#/admin` (`Admin.svelte`, `lib/admin.ts`) calls `GET /api/admin/users` and shows one card per person, most recently
+seen first. Offered in the account menu only when `/api/me` says `isAdmin`; the server enforces it anyway.
+
+## Reordering, the list look, and Copy list
+
+Every row has a drag handle while `reorderable` (own order, not hiding done tasks, more than one task, not selecting);
+a drag starts only from the handle, so press-and-hold on the row still opens the actions. The top bar shows the list's
+icon and colour (`TopBar` `icon`/`color`). `lib/listtext.ts` builds the Copy list text. Going back out of a task restores
+the scroll position of the level (`lib/levelscroll.ts`); `Sheet` counts its scroll locks so stacked sheets cannot leave
+the page locked.

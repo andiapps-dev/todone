@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -19,6 +21,16 @@ type AdminUser struct {
 	Sessions    int        `json:"sessions"`
 	Devices     int        `json:"devices"` // devices with reminders turned on
 	Lists       int        `json:"lists"`   // lists they own
+	CreatedAt   time.Time  `json:"createdAt"`
+	// LastSeenAt is the latest request any of their sessions made (to within an hour: it is the session's sliding
+	// expiry clock), so it also covers a person whose session has since expired. Nil if they never signed in here.
+	LastSeenAt *time.Time `json:"lastSeenAt"`
+	// NotificationsOn is their own switch for notifications; with Devices == 0 nothing can actually reach them.
+	NotificationsOn bool `json:"notificationsOn"`
+	// Platforms names what their current sessions run on ("Android · Chrome"), one entry per kind.
+	Platforms []string `json:"platforms"`
+	// Tokens is how many connected apps (the extension, the Android app, a script) hold a token for them.
+	Tokens int `json:"tokens"`
 }
 
 func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
@@ -26,7 +38,12 @@ func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
 SELECT u.id, u.username, u.display_name, u.is_admin, u.disabled, u.groups, u.last_login_at,
   (SELECT count(*) FROM sessions WHERE user_id=u.id AND expires_at > $1),
   (SELECT count(*) FROM push_subscriptions WHERE user_id=u.id),
-  (SELECT count(*) FROM lists WHERE owner_id=u.id)
+  (SELECT count(*) FROM lists WHERE owner_id=u.id),
+  u.created_at,
+  (SELECT max(last_seen) FROM sessions WHERE user_id=u.id),
+  COALESCE((SELECT push_enabled FROM user_settings WHERE user_id=u.id), true),
+  COALESCE((SELECT array_agg(user_agent) FROM sessions WHERE user_id=u.id AND expires_at > $1), '{}'),
+  (SELECT count(*) FROM api_tokens WHERE user_id=u.id)
 FROM users u ORDER BY u.username`, s.now())
 	if err != nil {
 		return nil, err
@@ -35,11 +52,15 @@ FROM users u ORDER BY u.username`, s.now())
 	out := []AdminUser{}
 	for rows.Next() {
 		var a AdminUser
-		var last *time.Time
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.IsAdmin, &a.Disabled, pq.Array(&a.Groups), &last, &a.Sessions, &a.Devices, &a.Lists); err != nil {
+		var last, seen *time.Time
+		var agents []string
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.IsAdmin, &a.Disabled, pq.Array(&a.Groups), &last, &a.Sessions, &a.Devices, &a.Lists,
+			&a.CreatedAt, &seen, &a.NotificationsOn, pq.Array(&agents), &a.Tokens); err != nil {
 			return nil, err
 		}
 		a.LastLoginAt = last
+		a.LastSeenAt = seen
+		a.Platforms = platformsOf(agents)
 		if a.Groups == nil {
 			a.Groups = []string{}
 		}
@@ -86,4 +107,70 @@ func (s *Store) RestoreUser(ctx context.Context, userID string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// platformsOf turns the browsers' User-Agent strings of someone's sessions into short, distinct, sorted labels such as
+// "Android · Chrome" or "iPhone · Safari". Only what an administrator needs to tell a phone from a computer; it is
+// not a parser for every agent there is.
+func platformsOf(agents []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, ua := range agents {
+		l := platformOf(ua)
+		if !seen[l] {
+			seen[l] = true
+			out = append(out, l)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func platformOf(ua string) string {
+	has := func(subs ...string) bool {
+		for _, x := range subs {
+			if strings.Contains(ua, x) {
+				return true
+			}
+		}
+		return false
+	}
+	var os, browser string
+	switch {
+	case has("Android"):
+		os = "Android"
+	case has("iPhone"):
+		os = "iPhone"
+	case has("iPad"):
+		os = "iPad"
+	case has("Windows"):
+		os = "Windows"
+	case has("Macintosh", "Mac OS"):
+		os = "Mac"
+	case has("CrOS"):
+		os = "Chromebook"
+	case has("Linux"):
+		os = "Linux"
+	}
+	switch {
+	case has("Edg/", "EdgA/", "EdgiOS/"):
+		browser = "Edge"
+	case has("Firefox/", "FxiOS/"):
+		browser = "Firefox"
+	case has("SamsungBrowser/"):
+		browser = "Samsung Internet"
+	case has("Chrome/", "CriOS/"):
+		browser = "Chrome"
+	case has("Safari/"):
+		browser = "Safari"
+	}
+	switch {
+	case os != "" && browser != "":
+		return os + " · " + browser
+	case os != "":
+		return os
+	case browser != "":
+		return browser
+	}
+	return "Unknown"
 }

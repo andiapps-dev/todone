@@ -145,3 +145,39 @@ describe('duplicating a task', () => {
     for (const k of ['title', 'url', 'important', 'repeat', 'repeatEvery', 'due'] as const) expect(b[k], k).toEqual(a[k]);
   });
 });
+
+describe('putting something open under a task that was finished', () => {
+  const finish = (e: Engine, ids: string[]) => ids.forEach((id) => e.setCompleted(id, true));
+
+  it('reopens the task, and every finished one above it, and undo finishes them again', async () => {
+    const e = await offline();
+    const t = plan(e);
+    finish(e, [t.pies, t.napkins, t.atHome, t.dayOf, t.before, t.party]);
+    expect(e.task(t.party)!.completed).toBe(true);
+    const { undo } = e.moveUnder(t.other, t.atHome);
+    for (const id of [t.atHome, t.dayOf, t.party]) expect(e.task(id)!.completed, e.task(id)!.title).toBe(false);
+    expect(e.task(t.pies)!.completed).toBe(true); // what was done stays done
+    undo();
+    for (const id of [t.atHome, t.dayOf, t.party]) expect(e.task(id)!.completed, e.task(id)!.title).toBe(true);
+  });
+
+  it('leaves it finished when what goes under it is finished too', async () => {
+    const e = await offline();
+    const t = plan(e);
+    finish(e, [t.other, t.party, t.before, t.dayOf, t.atHome, t.pies, t.napkins]);
+    e.moveUnder(t.other, t.dayOf);
+    expect(e.task(t.dayOf)!.completed).toBe(true);
+    expect(e.task(t.party)!.completed).toBe(true);
+  });
+
+  it('does not touch a parent that is still open, and a copy under a finished one reopens it', async () => {
+    const e = await offline();
+    const t = plan(e);
+    const { id } = e.moveUnder(t.other, t.before);
+    expect(e.task(t.party)!.completed).toBe(false);
+    finish(e, [id]);
+    finish(e, [t.before]);
+    e.duplicate(id); // an unticked copy lands beside it, under the finished "Before"
+    expect(e.task(t.before)!.completed).toBe(false);
+  });
+});

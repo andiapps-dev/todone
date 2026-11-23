@@ -13,7 +13,7 @@ import { Api, AuthError, NetworkError, type ChangeResult, type ListInfo, type Pu
 import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
 import * as frac from './fracindex';
 import { Clock } from './hlc';
-import { MAX_TASK_DEPTH, SCHEMAS } from './schema';
+import { MAX_TASK_DEPTH, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
@@ -34,6 +34,19 @@ export interface Status {
 }
 
 export type SortMode = 'manual' | 'alpha' | 'due' | 'status';
+
+/** Something in the Trash: a task or a whole list a person deleted, and when and by whom. */
+export interface TrashItem {
+  kind: 'task' | 'list';
+  id: string;
+  title: string;
+  listId: string;
+  listName: string;
+  deletedMs: number;
+  by: string;
+  /** Tasks that come back with it (not counting itself). */
+  subtasks: number;
+}
 
 export interface Task {
   id: string;
@@ -101,9 +114,9 @@ const key = (type: string, id: string): string => `${type}/${id}`;
  * its sync bookmark past it, so after it updates it would never fetch those rows.
  * On the first start under a new epoch the app therefore re-fetches every list it
  * holds (the one safe way to do that; edits not yet sent are kept and re-applied).
- *   1: before 2026-11-20.  2: tasks gained `important` and `url`.
+ *   1: before 2026-11-20.  2: tasks gained `important` and `url`.  3: tasks and lists gained `trashed` (the Trash).
  */
-export const SCHEMA_EPOCH = 2;
+export const SCHEMA_EPOCH = 3;
 
 /** What makes two saved links "the same page": the address without its #fragment. */
 export function linkKey(url: string): string {
@@ -230,6 +243,12 @@ export class Engine {
    */
   onAssignedToMe: ((events: OthersDone[]) => void) | null = null;
 
+  /**
+   * Called when this device's copy was deleted by another window (signing out there) and this one has let go of it.
+   * The engine has stopped; the app should start over.
+   */
+  onDatabaseRemoved: (() => void) | null = null;
+
   /** Changes the server refused (kept for diagnostics and the UI). */
   readonly rejections: Rejection[] = [];
 
@@ -257,6 +276,10 @@ export class Engine {
     if (snap.meta.clock?.high) clock.restore(snap.meta.clock.high);
 
     const e = new Engine(db, opts.api, clock, nowMs, opts.userId);
+    db.onRemoved = () => {
+      e.stop();
+      e.onDatabaseRemoved?.();
+    };
     for (const s of snap.rows) {
       e.rows.set(s.key, s.row);
       e.listOf.set(s.key, s.listId);
@@ -268,6 +291,7 @@ export class Engine {
       for (const id of e.lists.keys()) e.dirty.add(id); // see SCHEMA_EPOCH
       await db.write({ meta: { epoch: SCHEMA_EPOCH } });
     }
+    e.emptyExpiredTrash();
     e.outbox = snap.outbox;
     e.nextSeq = snap.outbox.reduce((m, o) => Math.max(m, o.seq), 0) + 1;
     e.status.pending = e.outbox.length;
@@ -735,12 +759,75 @@ export class Engine {
 
   deleteList(listId: string): void {
     if (this.role(listId) !== 'owner') throw new Error('only the owner can delete a list');
-    this.commit([this.mk(TYPE_LIST, listId, [['deleted', true]])], listId);
+    this.commit([this.mk(TYPE_LIST, listId, [['deleted', true], ['trashed', true]])], listId);
   }
 
   restoreList(listId: string): void {
     if (this.role(listId) !== 'owner') throw new Error('only the owner can restore a list');
-    this.commit([this.mk(TYPE_LIST, listId, [['deleted', false]])], listId);
+    this.commit([this.mk(TYPE_LIST, listId, [['deleted', false], ['trashed', false]])], listId);
+  }
+
+  /**
+   * What is in the Trash: the tasks and lists people deleted (with Delete, Clear done or Delete list) in the last
+   * TRASH_DAYS, newest first. A task whose parent or list is deleted is not listed on its own (bringing the parent
+   * back brings it); only what this person could bring back is listed: tasks in lists they can edit, and their own lists.
+   */
+  trash(nowMs: number): TrashItem[] {
+    const cutoff = nowMs - TRASH_DAYS * 86_400_000;
+    const out: TrashItem[] = [];
+    const mine = (r: Row): { atMs: number; by: string } | null => {
+      const d = r.fields['deleted'];
+      if (!d || d.value !== true || r.fields['trashed']?.value !== true) return null;
+      const atMs = stampMs(d.stamp);
+      return atMs >= cutoff ? { atMs, by: this.personName(d.by) } : null;
+    };
+    for (const r of this.rows.values()) {
+      if (r.type === TYPE_LIST) {
+        const m = mine(r);
+        const name = val<string>(r, 'name', '');
+        if (!m || !name || this.role(r.id) !== 'owner') continue;
+        out.push({ kind: 'list', id: r.id, title: name, listId: r.id, listName: name, deletedMs: m.atMs, by: m.by, subtasks: this.allTasks(r.id).filter((t) => !t.deleted).length });
+      } else if (r.type === TYPE_TASK) {
+        const m = mine(r);
+        const t = m ? this.toTask(r) : null;
+        if (!m || !t || !t.title || !t.listId || !this.canEdit(t.listId)) continue;
+        const list = this.rows.get(key(TYPE_LIST, t.listId));
+        if (!list || val(list, 'deleted', false)) continue;
+        let blocked = false;
+        for (let p = t.parentId; p !== null && !blocked; ) {
+          const up = this.task(p);
+          if (!up || up.deleted) blocked = true;
+          else p = up.parentId;
+        }
+        if (blocked) continue;
+        out.push({ kind: 'task', id: t.id, title: t.title, listId: t.listId, listName: this.listName(t.listId), deletedMs: m.atMs, by: m.by, subtasks: this.descendants(t.id).length });
+      }
+    }
+    return out.sort((a, b) => b.deletedMs - a.deletedMs || a.id.localeCompare(b.id));
+  }
+
+  /** Bring something back from the Trash, with an undo that puts it back. */
+  restoreFromTrash(item: TrashItem): { undo: () => void } {
+    if (item.kind === 'list') {
+      this.restoreList(item.id);
+      return { undo: () => this.deleteList(item.id) };
+    }
+    // Something open coming back under a task that was finished since: that task is no longer finished.
+    const t = this.task(item.id);
+    const reopened: string[] = [];
+    if (t && t.parentId !== null && (!t.completed || this.descendants(t.id).some((d) => !d.completed))) {
+      for (let cur = this.task(t.parentId); cur && !cur.deleted; cur = cur.parentId === null ? undefined : this.task(cur.parentId)) {
+        if (cur.completed) reopened.push(cur.id);
+      }
+      for (const id of reopened) this.edit(id, [['completed', false]]);
+    }
+    this.restoreTask(item.id);
+    return {
+      undo: () => {
+        this.deleteTask(item.id);
+        for (const id of reopened) this.edit(id, [['completed', true]]);
+      },
+    };
   }
 
   /** The position key that places something at `idx` among siblings (excluding `exclude`). */
@@ -835,15 +922,18 @@ export class Engine {
     return ids;
   }
 
-  /** Delete several tasks at once (soft delete); returns an undo. */
-  deleteMany(ids: string[]): () => void {
+  /**
+   * Delete several tasks at once (soft delete); returns an undo. They go to the Trash, unless `trash` is false: that is
+   * for taking back what the app itself just added (Undo of an import), which was never anyone's to restore.
+   */
+  deleteMany(ids: string[], trash = true): () => void {
     const live = ids.filter((id) => this.task(id));
     if (live.length === 0) return () => {};
     const listId = this.task(live[0])!.listId;
     this.requireEditable(listId);
-    this.commit(live.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), listId);
+    this.commit(live.map((id) => this.mk(TYPE_TASK, id, trash ? [['deleted', true], ['trashed', true]] : [['deleted', true]])), listId);
     return () => {
-      const back = live.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, [['deleted', false]]));
+      const back = live.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, trash ? [['deleted', false], ['trashed', false]] : [['deleted', false]]));
       if (back.length) this.commit(back, listId);
     };
   }
@@ -985,6 +1075,15 @@ export class Engine {
       }
     }
 
+    // Something open now sits under a ticked task (or a copy, which is always unticked): it is no longer finished.
+    const reopened: string[] = [];
+    if (toParent !== null && (mode === 'copy' || [src, ...subs].some((t) => !t.completed))) {
+      for (let cur = this.task(toParent); cur && !cur.deleted; cur = cur.parentId === null ? undefined : this.task(cur.parentId)) {
+        if (cur.completed) reopened.push(cur.id);
+      }
+      for (const id of reopened) this.edit(id, [['completed', false]]);
+    }
+
     this.commit(creates, toListId);
     if (mode === 'move') {
       this.commit(
@@ -999,6 +1098,7 @@ export class Engine {
       if (mode === 'move') {
         this.commit([...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', false]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', false]]))], src.listId);
       }
+      for (const id of reopened) this.edit(id, [['completed', true]]); // and what was finished is finished again
     };
     return { id: newId, undo };
   }
@@ -1195,8 +1295,10 @@ export class Engine {
   setImportant = (id: string, on: boolean) => this.edit(id, [['important', on]]);
   setUrl = (id: string, url: string | null) => this.edit(id, [['url', url]]);
   setDue = (id: string, due: string | null) => this.edit(id, [['due_date', due]]);
-  deleteTask = (id: string) => this.edit(id, [['deleted', true]]);
-  restoreTask = (id: string) => this.edit(id, [['deleted', false]]);
+  /** A person deleting a task: it goes to the Trash (deleted, and marked so the Trash lists it). */
+  deleteTask = (id: string) => this.edit(id, [['deleted', true], ['trashed', true]]);
+  /** Bring a task back, from the Trash or by Undo. */
+  restoreTask = (id: string) => this.edit(id, [['deleted', false], ['trashed', false]]);
 
   /**
    * Give several tasks a new due date at once (null clears it): "reschedule everything overdue to today". Tasks in
@@ -1589,6 +1691,7 @@ export class Engine {
 
     const pr = await this.api.pull({ ...this.cursors });
     this.ingest(pr);
+    this.emptyExpiredTrash();
 
     // Unsent edits to a rebuilt list go back on top of the server's version.
     for (const l of dropped) {
@@ -1609,6 +1712,38 @@ export class Engine {
     await this.flush();
     this.adoptOwnLook();
     this.emit();
+  }
+
+  /**
+   * Forget the content of what has been in the Trash for more than TRASH_DAYS, here on this device too (the server
+   * does the same for its copy). What stays is the bare mark that it is deleted, so an old copy cannot bring it back.
+   */
+  private emptyExpiredTrash(): void {
+    const cutoff = this.nowMs() - TRASH_DAYS * 86_400_000;
+    const expired = (r: Row): boolean => {
+      const d = r.fields['deleted'];
+      return !!d && d.value === true && r.fields['trashed']?.value === true && stampMs(d.stamp) > 0 && stampMs(d.stamp) < cutoff;
+    };
+    const goneLists = new Map<string, FieldState>(); // list id -> the stamp of its deletion
+    for (const r of this.rows.values()) if (r.type === TYPE_LIST && expired(r)) goneLists.set(r.id, r.fields['deleted']);
+    const goneTasks = new Set<string>();
+    for (const r of this.rows.values()) {
+      if (r.type === TYPE_TASK && 'title' in r.fields && (expired(r) || goneLists.has(this.listOf.get(key(r.type, r.id)) ?? ''))) goneTasks.add(r.id);
+    }
+    const keep = ['deleted', 'trashed', 'list_id', 'parent_id', 'task_id'];
+    const put: { key: string; listId: string; row: Row }[] = [];
+    for (const [k, r] of this.rows) {
+      const content = r.type === TYPE_LIST ? 'name' : r.type === TYPE_TASK ? 'title' : 'remind_at';
+      const goes = r.type === TYPE_LIST ? goneLists.has(r.id) : r.type === TYPE_TASK ? goneTasks.has(r.id) : goneTasks.has(val<string>(r, 'task_id', ''));
+      if (!goes || !(content in r.fields)) continue;
+      const row: Row = { ...r, fields: Object.fromEntries(Object.entries(r.fields).filter(([f]) => keep.includes(f))) };
+      // What was emptied because its whole list was is deleted from then on (the server's stub says the same).
+      if (row.fields['deleted']?.value !== true) row.fields['deleted'] = goneLists.get(this.listOf.get(k) ?? '') ?? row.fields['deleted'];
+      if (row.fields['deleted']?.value !== true) continue;
+      this.rows.set(k, row);
+      put.push({ key: k, listId: this.listOf.get(k) ?? '', row });
+    }
+    if (put.length) void this.enqueue({ putRows: put });
   }
 
   private dropRows(listId: string): void {

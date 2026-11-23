@@ -150,12 +150,16 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" {
+	if only := os.Getenv("E2E_ONLY"); only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
 		case "keyboard":
 			keyboardScenarios()
+		case "windows":
+			twoWindowsScenarios()
+		case "trash":
+			trashScenarios()
 		case "voice":
 			voiceScenarios()
 		case "sharedefault":
@@ -235,10 +239,7 @@ func main() {
 
 	// ---------------------------------------------------------------- drag reorder
 	fmt.Println("drag to reorder")
-	check(waitJS(ctx, `!document.querySelector('[data-handle]')`, 2*time.Second), "the drag handles are out of the way until asked for")
-	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
-	click(ctx, `[...document.querySelectorAll('[role="menuitem"]')].find(b => b.innerText.includes('Reorder tasks'))`)
-	check(waitJS(ctx, `!!document.querySelector('[data-handle]') && !!document.querySelector('.reorder-bar')`, 2*time.Second), "Reorder tasks shows the handles, and a bar to say so")
+	check(waitJS(ctx, `document.querySelectorAll('li.task [data-handle]').length === 3`, 2*time.Second), "every task has a drag handle, with no mode to switch on first")
 	var hx, hy, ty float64
 	eval(ctx, `(() => { const h = document.querySelectorAll('li.task')[2].querySelector('[data-handle]').getBoundingClientRect(); return h.x + h.width/2 })()`, &hx)
 	eval(ctx, `(() => { const h = document.querySelectorAll('li.task')[2].querySelector('[data-handle]').getBoundingClientRect(); return h.y + h.height/2 })()`, &hy)
@@ -604,6 +605,8 @@ func main() {
 	keyboardScenarios()
 	voiceScenarios()
 	installScenarios()
+	trashScenarios()
+	twoWindowsScenarios() // last: it signs the shared test user out, which ends that session for anything after it
 
 	fmt.Println()
 	if failed > 0 {

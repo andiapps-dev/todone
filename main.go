@@ -146,17 +146,31 @@ func main() {
 	} else {
 		slog.Warn("VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY not set: push reminders are disabled")
 	}
-	go func() { // tidy expired sessions once a day
+	go func() { // once a day: tidy expired sessions, and empty what has been in the Trash too long
 		t := time.NewTicker(24 * time.Hour)
 		defer t.Stop()
+		tidy := func() {
+			if n, err := st.PurgeSessions(ctx); err == nil && n > 0 {
+				slog.Info("purged expired sessions", "count", n)
+			}
+			if n, err := st.PurgeTrash(ctx); err != nil {
+				slog.Error("purging the trash failed", "err", err)
+			} else if n > 0 {
+				slog.Info("emptied what had been in the trash for over 30 days", "count", n)
+			}
+		}
+		select { // and shortly after start, so a server that is restarted often still gets there
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Minute):
+			tidy()
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if n, err := st.PurgeSessions(ctx); err == nil && n > 0 {
-					slog.Info("purged expired sessions", "count", n)
-				}
+				tidy()
 			}
 		}
 	}()

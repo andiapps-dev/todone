@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { app } from '../app.svelte';
   import AccountMenu from './AccountMenu.svelte';
   import Bell from './Bell.svelte';
@@ -52,6 +53,13 @@
   // Both groups are collapsed by default, every time the app opens.
   let completedOpen = $state(false);
   let archivedOpen = $state(false);
+
+  // "New list" in the sidebar lands here (or, if already here, just asks): put the cursor in the add box.
+  $effect(() => {
+    if (!app.wantNewListFocus) return;
+    app.wantNewListFocus = false;
+    tick().then(() => document.querySelector<HTMLInputElement>('form.composer input')?.focus());
+  });
 
   function create(name: string): boolean {
     let ok = true;

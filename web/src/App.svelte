@@ -6,6 +6,8 @@
   import ListView from './components/ListView.svelte';
   import Lists from './components/Lists.svelte';
   import Notifications from './components/Notifications.svelte';
+  import Admin from './components/Admin.svelte';
+  import Trash from './components/Trash.svelte';
   import Stats from './components/Stats.svelte';
   import Reminders from './components/Reminders.svelte';
   import SayPanel from './components/SayPanel.svelte';
@@ -91,6 +93,10 @@
       <Notifications />
     {:else if app.route.name === 'stats'}
       <Stats />
+    {:else if app.route.name === 'trash'}
+      <Trash />
+    {:else if app.route.name === 'admin'}
+      <Admin />
     {:else if app.route.name === 'review'}
       <Conflicts />
     {:else if app.route.name === 'list'}

@@ -224,11 +224,9 @@ describe('seeing the tree in a list', () => {
     expect(ring('Party')).toBe('1/6');
   });
 
-  it('reorders the tasks of whichever level you are on, only after asking for it', async () => {
+  it('reorders the tasks of whichever level you are on, by the handles that are always there', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.party}`);
-    expect(ui.$('.task-line .handle')).toBeNull(); // hidden until asked for
-    await menu('Reorder tasks');
     expect(ui.$$('.task-line .handle')).toHaveLength(2);
     ui.app.engine!.reorder(t.before, 0);
     await ui.settle();

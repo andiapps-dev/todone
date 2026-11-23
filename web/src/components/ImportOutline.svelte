@@ -66,7 +66,7 @@
       const subs = outline.subCount;
       const what = `${tasks} task${tasks === 1 ? '' : 's'}${subs > 0 ? ` and ${subs} subtask${subs === 1 ? '' : 's'}` : ''}`;
       if (ids.length < total) app.say(`Imported ${ids.length} of ${total}; the rest could not be placed.`);
-      else app.say(`Imported ${what}`, () => app.run(() => app.engine!.deleteMany(ids)));
+      else app.say(`Imported ${what}`, () => app.run(() => app.engine!.deleteMany(ids, false)));
     });
   }
 </script>

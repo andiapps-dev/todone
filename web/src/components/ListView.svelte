@@ -8,7 +8,6 @@
   import { MAX_TASK_DEPTH } from '../lib/schema';
   import type { SortMode, Task } from '../lib/engine';
   import Bell from './Bell.svelte';
-  import Icon from './Icon.svelte';
   import BulkAdd from './BulkAdd.svelte';
   import ImportOutline from './ImportOutline.svelte';
   import Composer from './Composer.svelte';
@@ -25,6 +24,8 @@
   import SyncStatus from './SyncStatus.svelte';
   import TaskRow from './TaskRow.svelte';
   import TaskSheet from './TaskSheet.svelte';
+  import { LevelScroll } from '../lib/levelscroll';
+  import { listAsText } from '../lib/listtext';
   import TopBar from './TopBar.svelte';
 
   let { id, taskId, zoomId }: { id: string; taskId?: string; zoomId?: string } = $props();
@@ -48,7 +49,6 @@
   function toggleHideDone(): void {
     hideDone = !hideDone;
     saveHideDone(id, hideDone);
-    if (hideDone) reordering = false; // what is on screen is no longer every task, so a drop position would mean the wrong place
   }
 
   // The task whose subtasks are the page, when the list has been zoomed into one. A link straight to a nested task
@@ -80,13 +80,27 @@
       app.shownZoom = null;
     };
   });
-  // Going into a task starts at the top of what is there, not part-way down the level it came from.
+  // Going into a task starts at the top of what is there; coming back out lands where you were in the level you left.
+  const scrolls = new LevelScroll();
   let lastZoom: string | null = null;
+  let leaving: string | null = null;
+  // Before the page changes (while the old level is still on screen) note how far down it was.
+  $effect.pre(() => {
+    const now = zoom?.id ?? null;
+    if (now !== lastZoom) {
+      scrolls.leave(lastZoom, window.scrollY);
+      leaving = lastZoom;
+    }
+  });
   $effect(() => {
     const now = zoom?.id ?? null;
     if (now !== lastZoom) {
+      const from = leaving;
       lastZoom = now;
-      document.scrollingElement?.scrollTo?.({ top: 0 });
+      // Back out of a deeper level: the level we left is somewhere beneath the one we are on.
+      const e = app.engine!;
+      const cameBack = from !== null && (now === null || e.ancestors(from).some((a) => a.id === now));
+      document.scrollingElement?.scrollTo?.({ top: scrolls.arrive(now, cameBack) });
     }
   });
 
@@ -210,6 +224,11 @@
 
   const shown = $derived(view ? (hideDone ? view.rows.filter((r) => !r.task.completed) : view.rows) : []);
 
+  const look = $derived.by(() => {
+    app.version;
+    return app.engine!.prefs(id);
+  });
+
   const sheet = $derived.by(() => {
     app.version;
     if (!taskId) return null;
@@ -219,8 +238,31 @@
     return { task: t, subs: e.tasks(id, taskId) };
   });
 
-  // Drag handles take a third of a phone row, and most visits are not about reordering: they appear only in this mode.
-  let reordering = $state(false);
+  /** Put the whole list on the clipboard as plain text. */
+  async function copyList(): Promise<void> {
+    const e = app.engine!;
+    const text = listAsText(view!.name, (parent) => e.tasks(id, parent));
+    try {
+      await navigator.clipboard.writeText(text);
+      app.say('List copied');
+    } catch {
+      app.say('Could not copy; your browser did not allow it');
+    }
+  }
+
+  // A task that was open in the details and then moved (it becomes a new row) or was deleted leaves the address
+  // pointing at nothing: close the details so Back and the page are not left on a task that is gone.
+  $effect(() => {
+    app.version;
+    if (!taskId || sheet) return;
+    const t = app.engine!.task(taskId);
+    if (t?.deleted) app.closeTask(id, zoom?.id);
+  });
+
+  // Drag handles are always there while the list is in its own order (there is nothing to switch on). They go while done
+  // tasks are hidden (what is on screen is then not every task, so a drop position would mean the wrong place), in any
+  // sorted order (the order is not the person's to set), and when there is nothing to put in order.
+  const reorderable = $derived(!!view && view.canEdit && view.sort === 'manual' && !hideDone && view.rows.length > 1);
 
   let showPeople = $state(false);
   let showLook = $state(false);
@@ -317,9 +359,9 @@
     <a class="btn" href="#/">Back to lists</a>
   </div>
 {:else}
-  <TopBar title={view.name} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
+  <TopBar title={view.name} icon={look.icon} color={look.color} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
     {#snippet actions()}
-      {#if zoom}<a class="icon-btn" href="#/" aria-label="All lists" title="All lists"><Icon name="home" size={22} /></a>{/if}<SearchButton listId={id} /><Bell /><SyncStatus />
+      <SearchButton listId={id} /><Bell /><SyncStatus />
       <Menu label="List options">
         {#snippet children(close)}
           <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
@@ -334,9 +376,6 @@
               <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
             </button>
           {/each}
-          {#if view.canEdit && view.sort === 'manual' && view.rows.length > 1 && !hideDone}
-            <button role="menuitem" onclick={() => { close(); reordering = !reordering; }}>{reordering ? 'Done reordering' : 'Reorder tasks'}</button>
-          {/if}
           {#if view.canEdit}
             <hr />
             {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>{/if}
@@ -358,6 +397,7 @@
           {/if}
           <hr />
           <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}>{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
+          <button role="menuitem" onclick={() => { close(); copyList(); }}>Copy list</button>
           <button role="menuitem" onclick={() => { close(); showActivity = true; }}>Recent activity</button>
           <button role="menuitem" onclick={() => { close(); showLook = true; }}>List appearance…</button>
           <button role="menuitem" onclick={() => { close(); togglePref('archived'); }}>{view.prefs.archived ? 'Restore from archive' : 'Archive list'}</button>
@@ -392,13 +432,6 @@
     </div>
   {/if}
 
-  {#if reordering}
-    <div class="reorder-bar" role="status">
-      <span>Drag <span aria-hidden="true">⠿</span> to put tasks in order</span>
-      <button class="btn small primary" onclick={() => (reordering = false)}>Done</button>
-    </div>
-  {/if}
-
   {#if view.rows.length > 0 && view.doneCount === view.rows.length && !hideDone}
     <div class="empty-state slim"><p class="empty-title">All done 🎉</p></div>
   {/if}
@@ -406,9 +439,9 @@
   {#if shown.length > 0}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <!-- The keys are pressed on the focusable controls inside the rows and bubble up to here, one handler for the whole list. -->
-    <ul class="tasks" onkeydown={onRowKey} use:dragSort={{ enabled: reordering && view.canEdit && view.sort === 'manual', onDrop: dropped }}>
+    <ul class="tasks" onkeydown={onRowKey} use:dragSort={{ enabled: reorderable && !app.selecting, onDrop: dropped }}>
       {#each shown as row (row.task.id)}
-        <TaskRow task={row.task} canEdit={view.canEdit} draggable={reordering && view.canEdit && view.sort === 'manual'} />
+        <TaskRow task={row.task} canEdit={view.canEdit} draggable={reorderable} />
       {/each}
     </ul>
   {/if}
