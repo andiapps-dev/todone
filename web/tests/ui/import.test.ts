@@ -213,3 +213,43 @@ describe('who may import', () => {
     expect(ui.find('[role="menuitem"]', 'Add several')).toBeNull();
   });
 });
+
+describe('importing inside a task', () => {
+  async function inside() {
+    await listOpen();
+    const e = ui.app.engine!;
+    const list = e.listIds()[0];
+    const party = e.addTask(list, 'Party', { index: -1 })!;
+    e.addTask(list, 'Existing', { parent: party, index: -1 });
+    await ui.go(`#/l/${list}/z/${party}`);
+    return { e, list, party };
+  }
+  const openHere = async () => {
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    await ui.clickText('[role="menuitem"]', 'Import a checklist here');
+  };
+
+  it('puts the outline under the task you are in, after what is there, and Undo removes it', async () => {
+    const t = await inside();
+    await openHere();
+    expect(ui.$('.sheet h2')!.textContent).toBe('Import under “Party”');
+    await paste('- Cake\n  - Candles\n- Drinks');
+    await ui.click(ui.find('button', 'Import 3 items'));
+    expect(t.e.tasks(t.list, null).map((x) => x.title)).toEqual(['Party']); // nothing added at the top of the list
+    expect(t.e.tasks(t.list, t.party, 'manual').map((x) => x.title)).toEqual(['Existing', 'Cake', 'Drinks']);
+    const cake = t.e.tasks(t.list, t.party, 'manual')[1];
+    expect(t.e.tasks(t.list, cake.id, 'manual').map((x) => x.title)).toEqual(['Candles']);
+    await ui.click(ui.$('.toast button'));
+    expect(t.e.tasks(t.list, t.party, 'manual').map((x) => x.title)).toEqual(['Existing']);
+  });
+
+  it('counts the levels left, and folds what is deeper than that', async () => {
+    const t = await inside(); // Party is level 1, so three levels remain
+    await openHere();
+    await paste('- A\n  - B\n    - C\n      - D');
+    expect(ui.text()).toContain('up to 3 levels here');
+    expect(preview().map((r) => r[1])).toEqual(['1', '2', '3', '3']);
+    expect(ui.text()).toContain('Tasks go 3 levels deep from here');
+    void t;
+  });
+});

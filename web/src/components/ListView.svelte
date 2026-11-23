@@ -379,7 +379,7 @@
           {#if view.canEdit}
             <hr />
             {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>{/if}
-            {#if !zoom}<button role="menuitem" onclick={() => { close(); showImport = true; }}>Import a checklist…</button>{/if}
+            {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}>{zoom ? 'Import a checklist here…' : 'Import a checklist…'}</button>{/if}
           {/if}
           {#if view.doneCount > 0 || hideDone}
             <div class="menu-label">Done tasks</div>
@@ -467,7 +467,7 @@
   {/if}
 
   {#if showImport}
-    <Sheet title="Import a checklist" onclose={() => (showImport = false)}><ImportOutline listId={id} listName={view.name} onclose={() => (showImport = false)} /></Sheet>
+    <Sheet title="Import a checklist" onclose={() => (showImport = false)}><ImportOutline listId={id} listName={view.name} under={zoom ? { id: zoom.id, title: zoom.title } : null} onclose={() => (showImport = false)} /></Sheet>
   {/if}
 
   {#if showActivity}

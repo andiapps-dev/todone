@@ -101,9 +101,9 @@ function depths(ls: Line[]): number[] {
  * - Indentation sets the level (tabs count as four spaces; any consistent amount works).
  * - A Markdown heading becomes a task, and the lines below it nest under it. A single `#` heading on the very
  *   first line, with other headings or no headings after it, is the document's title and is left out.
- * - Tasks nest MAX_TASK_DEPTH levels; anything deeper becomes a task at the last level titled "parent › child".
+ * - Tasks nest `levels` levels (MAX_TASK_DEPTH, or fewer when the outline goes under a task); anything deeper becomes a task at the last level titled "parent › child".
  */
-export function parseOutline(text: string): Outline {
+export function parseOutline(text: string, levels: number = MAX_TASK_DEPTH): Outline {
   let ls = lines(text);
   let skippedTitle: string | null = null;
   if (ls.length > 1 && ls[0].heading && ls[0].level === 1 && ls.filter((l) => l.heading && l.level === 1).length === 1) {
@@ -144,7 +144,7 @@ export function parseOutline(text: string): Outline {
 
     // A line below the last level cannot be a child of the last level's task, so it becomes that task's sibling,
     // titled with the path from there ("At home › Pies"): the same place on screen, and nothing is lost.
-    const parent = d === 0 ? undefined : stack[Math.min(d, MAX_TASK_DEPTH - 1) - 1];
+    const parent = d === 0 ? undefined : stack[Math.min(d, levels - 1) - 1];
     const attachTo = d === 0 ? roots : parent?.children;
     if (attachTo === undefined || count >= MAX_IMPORT) {
       // Nothing to hang it on (its parent was dropped) or the import is full.
@@ -153,8 +153,8 @@ export function parseOutline(text: string): Outline {
       continue;
     }
     let title = l.text;
-    if (d >= MAX_TASK_DEPTH) {
-      title = titles.slice(MAX_TASK_DEPTH - 1, d + 1).join(' › ');
+    if (d >= levels) {
+      title = titles.slice(levels - 1, d + 1).join(' › ');
       folded++;
     }
     const node: OutlineNode = { title: cut(title), done: l.heading ? false : l.done, children: [] };

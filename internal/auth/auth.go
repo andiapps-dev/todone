@@ -305,6 +305,8 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(claims.Groups, &groups)
 	}
 	isAdmin := a.cfg.AdminGroup != "" && inGroup(groups, a.cfg.AdminGroup)
+	// Group names are not secret, and "why am I not an admin" is otherwise unanswerable from the server's side.
+	slog.Info("sign-in", "user", claims.Username, "groups", groups, "admin", isAdmin, "admin_group", a.cfg.AdminGroup)
 	if a.gated() {
 		// Fail closed: if the provider told us nothing about groups we cannot
 		// tell a family member from a stranger, so nobody gets in.

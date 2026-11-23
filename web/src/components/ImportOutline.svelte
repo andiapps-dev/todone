@@ -3,7 +3,10 @@
   import { MAX_IMPORT, parseOutline } from '../lib/outline';
   import { MAX_TASK_DEPTH } from '../lib/schema';
 
-  let { listId, listName, onclose }: { listId: string; listName: string; onclose: () => void } = $props();
+  let { listId, listName, under = null, onclose }: { listId: string; listName: string; under?: { id: string; title: string } | null; onclose: () => void } = $props();
+
+  /** Levels an import can use: all of them at the top of a list, fewer when it goes under a task. */
+  const levels = $derived(under ? MAX_TASK_DEPTH - app.engine!.depth(under.id) : MAX_TASK_DEPTH);
 
   let text = $state('');
   let fileError = $state('');
@@ -11,7 +14,7 @@
   /** Most preview rows shown; the rest are counted, not drawn (a long import would fill the screen). */
   const SHOWN = 14;
 
-  const outline = $derived(parseOutline(text));
+  const outline = $derived(parseOutline(text, levels));
   const total = $derived(outline.taskCount + outline.subCount);
 
   // Rows for the preview: every task in order, with how deep it sits (so the preview is indented like the result).
@@ -60,7 +63,7 @@
   function run(): void {
     if (total === 0) return;
     app.run(() => {
-      const ids = app.engine!.addOutline(listId, outline.tasks);
+      const ids = app.engine!.addOutline(listId, outline.tasks, under?.id ?? null);
       onclose();
       const tasks = outline.taskCount;
       const subs = outline.subCount;
@@ -72,9 +75,9 @@
 </script>
 
 <div class="look import">
-  <h2>Import into “{listName}”</h2>
+  <h2>Import {under ? `under “${under.title}”` : `into “${listName}”`}</h2>
   <p class="dim small">
-    Paste a checklist or an outline, or choose a file (.md or .txt). Indent a line to nest it under the one above (up to {MAX_TASK_DEPTH} levels). <code>[x]</code> marks a task done, and
+    Paste a checklist or an outline, or choose a file (.md or .txt). Indent a line to nest it under the one above (up to {levels} level{levels === 1 ? '' : 's'}{under ? ' here' : ''}). <code>[x]</code> marks a task done, and
     bullets, numbers and <code>#</code> headings are understood.
   </p>
   <!-- svelte-ignore a11y_autofocus -->
@@ -103,7 +106,7 @@
   {#if outline.skippedTitle}<p class="dim small import-note">Left out the title line “{outline.skippedTitle}”.</p>{/if}
   {#if outline.folded > 0}
     <p class="dim small import-note">
-      Tasks go {MAX_TASK_DEPTH} levels deep, so {outline.folded} deeper line{outline.folded === 1 ? ' was' : 's were'} added next to {outline.folded === 1 ? 'its' : 'their'} parent, named like “Parent › Child”.
+      Tasks go {levels} level{levels === 1 ? '' : 's'} deep{under ? ' from here' : ''}, so {outline.folded} deeper line{outline.folded === 1 ? ' was' : 's were'} added next to {outline.folded === 1 ? 'its' : 'their'} parent, named like “Parent › Child”.
     </p>
   {/if}
   {#if outline.shortened > 0}<p class="dim small import-note">{outline.shortened} very long title{outline.shortened === 1 ? ' was' : 's were'} cut to 500 characters.</p>{/if}
