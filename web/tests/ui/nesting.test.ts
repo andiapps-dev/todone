@@ -321,7 +321,7 @@ describe('seeing the tree in a list', () => {
     expect(top()).toEqual(['At home', 'At place']);
   });
 
-  it('keeps the list menu honest: importing is for the top of a list only, and there is no show-all / hide-all', async () => {
+  it('keeps the list menu honest: importing is offered inside a task too (as “here”), and there is no show-all / hide-all', async () => {
     const t = await plan();
     await ui.click(ui.$('button[aria-label="List options"]'));
     expect(ui.find('[role="menuitem"]', 'Import a checklist…')).not.toBeNull();
@@ -330,7 +330,7 @@ describe('seeing the tree in a list', () => {
     await ui.click(ui.$('button[aria-label="List options"]')); // close it again
     await ui.go(`#/l/${t.list}/z/${t.party}`);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    expect(ui.find('[role="menuitem"]', 'Import a checklist…')).toBeNull();
+    expect(ui.find('[role="menuitem"]', 'Import a checklist here…')).not.toBeNull();
     expect(ui.find('[role="menuitem"]', 'Add several…')).not.toBeNull();
   });
 

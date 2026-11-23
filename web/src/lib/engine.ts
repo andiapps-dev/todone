@@ -905,11 +905,16 @@ export class Engine {
   }
 
   /**
-   * Add an outline (see lib/outline.ts) as a block at the top of a list, in its own order: each task with everything
+   * Add an outline (see lib/outline.ts) as a block at the top of a list, or at the end of a task's subtasks when `under` is given
+   * (the task the person is looking inside), in its own order: each task with everything
    * nested under it, and which are already done. Returns every id created, at every level, so the whole import can be undone at once.
    */
-  addOutline(listId: string, nodes: OutlineNode[]): string[] {
+  addOutline(listId: string, nodes: OutlineNode[], under: string | null = null): string[] {
     this.requireEditable(listId);
+    if (under !== null) {
+      const p = this.task(under);
+      if (!p || p.deleted || p.listId !== listId) throw new Error('that task is not available');
+    }
     const ids: string[] = [];
     const add = (node: OutlineNode, parent: string | null): void => {
       const id = this.addTask(listId, node.title, { parent });
@@ -918,7 +923,8 @@ export class Engine {
       for (const child of node.children) add(child, id);
       if (node.done) this.setCompleted(id, true); // after its children: adding one under a ticked task would reopen it
     };
-    for (const node of [...nodes].reverse()) add(node, null); // last first, so the block keeps its order at the top
+    // At the top of a list each goes in last first so the block keeps its order; under a task they join the end, in order.
+    for (const node of under === null ? [...nodes].reverse() : nodes) add(node, under); // last first, so the block keeps its order at the top
     return ids;
   }
 

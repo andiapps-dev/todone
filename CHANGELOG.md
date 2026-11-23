@@ -5,6 +5,12 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.5.2] — 2026-11-23 — import a checklist under the task you are in
+
+- **Import a checklist works where you are.** Inside a task, the list menu offers *Import a checklist here…*, and the
+  outline goes under that task (after what is already there) instead of at the top of the list. It uses only the
+  levels still free below that task, and anything deeper is folded as usual. Undo removes it.
+
 ## [1.5.1] — 2026-11-23 — moving tasks to a place in another list, Select all
 
 - **Move to another list now lets you choose where it lands.** After picking the list you can put the task at the top
