@@ -46,6 +46,23 @@ function addDays(day: string, n: number): string {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
+/** The local calendar day (YYYY-MM-DD, this device's time zone) a moment in ms falls on. */
+export function localDay(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * What was finished today, newest first: tasks ticked today (subtasks count as tasks of their own), and repeating
+ * tasks done today. Lists I archived are left out. `justMe` keeps only what I finished myself.
+ */
+export function doneTodayItems(items: SearchItem[], today: string, justMe = false): SearchItem[] {
+  return items
+    .filter((it) => !it.archived && it.doneMs !== undefined && localDay(it.doneMs) === today && (!justMe || it.doneByMe === true))
+    .sort((a, b) => b.doneMs! - a.doneMs! || byTitle(a, b));
+}
+
 export interface DayGroup {
   date: string;
   items: SearchItem[];

@@ -29,6 +29,14 @@
     return task && destList ? e().moveToListTargets(task.id, destList).map((t) => ({ id: t.id, title: t.title, depth: e().depth(t.id) })) : [];
   });
   const destName = $derived(destList ? e().listName(destList) : '');
+  /** Where it sits among its siblings, in the list's own order, and whether "Move to top" would change anything. */
+  const place = $derived.by(() => {
+    app.version;
+    if (!task || e().sortMode(task.listId) !== 'manual') return null; // only a list in its own order has a top
+    const sibs = e().tasks(task.listId, task.parentId, 'manual');
+    const i = sibs.findIndex((s) => s.id === task.id);
+    return i > 0 ? i : null;
+  });
   /** Moving within the list it is in: only its place changes. */
   const sameList = $derived(!!task && destList === task.listId);
 
@@ -90,6 +98,15 @@
       return { message: parent ? `Moved to ${name}, under “${parentTitle}”` : `Moved to ${name}`, undo };
     });
   }
+  function toTop(): void {
+    const id = taskId;
+    const was = place;
+    if (was === null) return;
+    act(() => {
+      e().reorder(id, 0);
+      return { message: 'Moved to the top', undo: () => e().reorder(id, was) };
+    });
+  }
   function select(): void {
     const id = taskId; // closing clears the prop, so take it first
     onclose();
@@ -117,10 +134,14 @@
           <div class="action-list">
             <button type="button" onclick={done}><Icon name={task.completed ? 'undo' : 'check'} /><span>{task.completed ? 'Mark not done' : 'Mark done'}</span></button>
             <button type="button" onclick={star}><Icon name="star" /><span>{task.important ? 'Remove from Important' : 'Mark as important'}</span></button>
-            <button type="button" onclick={select}><Icon name="checksquare" /><span>Select several</span></button>
-            <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
+            <hr class="action-sep" />
+            {#if place !== null}<button type="button" onclick={toTop}><Icon name="top" /><span>Move to top</span></button>{/if}
             {#if lists.length > 0}<button type="button" onclick={() => (view = 'list')}><Icon name="move" /><span>Move…</span></button>{/if}
+            <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
+            <hr class="action-sep" />
+            <button type="button" onclick={select}><Icon name="checksquare" /><span>Select several</span></button>
             <button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>
+            <hr class="action-sep" />
             <button type="button" class="danger" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
           </div>
         {:else}
@@ -133,6 +154,7 @@
         </div>
       {:else}
         <button type="button" class="link-btn" onclick={() => (view = 'list')}>‹ Back</button>
+        <p class="dim small">Where in {destName}?</p>
         <div class="action-list" role="group" aria-label="Place in {destName}">
           {#if !sameList || task.parentId !== null}<button type="button" onclick={() => moveToList(destList!, destName)}>{sameList ? `Top level of ${destName}` : `Top of ${destName}`}</button>{/if}
           {#each places as t (t.id)}

@@ -341,7 +341,7 @@ describe('seeing the tree in a list', () => {
     await ui.click(ui.$('button[aria-label="List options"]')); // close it again
     await ui.go(`#/l/${t.list}/z/${t.party}`);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    expect(ui.find('[role="menuitem"]', 'Import a checklist here…')).not.toBeNull();
+    expect(ui.find('[role="menuitem"]', 'Import here…')).not.toBeNull();
     expect(ui.find('[role="menuitem"]', 'Add several…')).not.toBeNull();
   });
 

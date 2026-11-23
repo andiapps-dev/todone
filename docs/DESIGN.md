@@ -270,7 +270,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   the same for subtasks. **Clear done** and **Uncheck all** reset a
   shopping list; all have an Undo.
 - **Due date shortcuts**: Today, Tomorrow, This weekend, Next week.
-- **Move to another list**: a task's list is fixed at creation (it decides who sees
+- **Move to another list (or a place in this one)**: a task's list is fixed at creation (it decides who sees
   it and which version counter it lives under), so a move is a copy into the new
   list followed by removal of the original, with Undo. Subtasks and the person's
   own reminders come along; others' reminders and the activity history do not.

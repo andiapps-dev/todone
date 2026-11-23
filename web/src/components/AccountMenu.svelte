@@ -33,15 +33,20 @@
     {/each}
     <hr />
     <button role="menuitem" onclick={() => { close(); location.hash = '#/notifications'; }}>Notifications</button>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}>Trash</button>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}>Stats &amp; storage</button>
-    {#if app.user?.isAdmin}<button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}>People &amp; use</button>{/if}
     <button role="menuitem" onclick={() => { close(); location.hash = '#/connect'; }}>Save links &amp; connect apps</button>
     {#if install.canOfferInstall}
       <button role="menuitem" onclick={() => { close(); void install.start(); }}>Install ToDone</button>
     {/if}
-    <button role="menuitem" onclick={() => { close(); void app.engine?.sync(); }}>Sync now</button>
+    <hr />
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}>Trash</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}>Stats &amp; storage</button>
     <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}>Export my data</a>
+    <button role="menuitem" onclick={() => { close(); void app.engine?.sync(); }}>Sync now</button>
+    {#if app.user?.isAdmin}
+      <div class="menu-label">Administrator</div>
+      <button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}>People &amp; use</button>
+    {/if}
+    <hr />
     <button role="menuitem" class="danger" onclick={() => { close(); void app.signOut(); }}>Sign out</button>
     <div class="menu-version dim small">ToDone {appVersion}{isDev ? ' · dev' : ''}{serverVersion && serverVersion !== appVersion ? ` · server ${serverVersion}` : ''}</div>
   {/snippet}

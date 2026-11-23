@@ -228,7 +228,7 @@ describe('importing inside a task', () => {
   }
   const openHere = async () => {
     await ui.click(ui.$('button[aria-label="List options"]'));
-    await ui.clickText('[role="menuitem"]', 'Import a checklist here');
+    await ui.clickText('[role="menuitem"]', 'Import here');
   };
 
   it('puts the outline under the task you are in, after what is there, and Undo removes it', async () => {
