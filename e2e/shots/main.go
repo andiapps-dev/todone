@@ -269,6 +269,22 @@ func main() {
 	wait(`!!document.querySelector('.sheet')`)
 	shot("3-task-sheet")
 
+	// Due, repeat and reminders: a date, a "due day" reminder and one for an hour from now, with the Repeat row open.
+	eval(`document.querySelector('.zoom-details')?.click()`)
+	wait(`!!document.querySelector('.when-section')`)
+	eval(`[...document.querySelectorAll('.due-quick .chip-btn')].find(b => b.innerText === 'Tomorrow')?.click()`)
+	eval(`[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText === 'On the due day')?.click()`)
+	eval(`[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText === 'In 1 hour')?.click()`)
+	eval(`document.querySelector('.repeat-row')?.click()`)
+	eval(`document.querySelector('.when-section')?.scrollIntoView({block: 'start'})`)
+	shot("3b-due-and-reminders")
+	eval(`[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText.startsWith('Custom'))?.click()`)
+	eval(`[...document.querySelectorAll('button.field-row')].find(b => b.innerText.includes('More options'))?.click()`)
+	eval(`document.querySelector('.rem-section')?.scrollIntoView({block: 'start'})`)
+	shot("3c-reminders-custom-and-more")
+	eval(`document.querySelector('.sheet-close')?.click()`)
+	wait(`!document.querySelector('.sheet')`)
+
 	eval(`history.back()`)
 	wait(`!document.querySelector('.sheet')`)
 	eval(`document.querySelector('button[aria-label="List options"]')?.click()`)

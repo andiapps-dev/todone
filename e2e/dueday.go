@@ -1,0 +1,101 @@
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/chromedp/chromedp"
+)
+
+// dueDayReminder returns the fields of the reminder this scenario made (the only one with on_due) as the server holds it.
+func dueDayReminder() (map[string]any, bool) {
+	for _, r := range serverReminders() {
+		f, _ := r["fields"].(map[string]any)
+		if _, ok := f["on_due"]; ok {
+			return f, true
+		}
+	}
+	return nil, false
+}
+
+// serverRemindAt is the reminder's remind_at on the server, and whether it is set (null while the task has no date).
+func serverRemindAt(f map[string]any) (string, bool) {
+	m, _ := f["remind_at"].(map[string]any)
+	v, ok := m["value"].(string)
+	return v, ok
+}
+
+// waitRemindAt waits until the server's remind_at for the due-day reminder satisfies ok.
+func waitRemindAt(ok func(at string, set bool) bool, timeout time.Duration) bool {
+	end := time.Now().Add(timeout)
+	for time.Now().Before(end) {
+		if f, found := dueDayReminder(); found {
+			at, set := serverRemindAt(f)
+			if ok(at, set) {
+				return true
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return false
+}
+
+func dueDayScenarios() {
+	sam, closeSam := session(token)
+	defer closeSam()
+
+	fmt.Println("reminders on the due day")
+	typeInto(sam, `input[aria-label="New list name"]`, "Bins")
+	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter Bins")
+	typeInto(sam, `input[aria-label="New task"]`, "Take out garbage")
+	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1`, 4*time.Second), "a list with one task")
+	openTask(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Take out garbage'))`)
+	must(chromedp.Run(sam, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "the task sheet")
+
+	// Without a date there is nothing to follow.
+	check(waitJS(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText === 'On the due day')?.disabled === true`, 3*time.Second), "On the due day is unavailable until the task has a date")
+	check(waitJS(sam, `document.querySelector('.repeat-row')?.disabled === true && document.querySelector('.repeat-row').innerText.includes('Needs a date')`, 3*time.Second), "and so is Repeat, which says what it needs")
+
+	// A date far away, so nothing here ever counts as due.
+	setSelect(sam, `input[aria-label="Due date"]`, "2031-05-04")
+	check(waitJS(sam, `!!document.querySelector('.custom-due')?.innerText.match(/May|2031/)`, 3*time.Second), "a picked date shows as its own chip")
+	click(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText === 'On the due day')`)
+	check(waitJS(sam, `document.querySelectorAll('.rem-row').length === 1 && document.querySelector('.rem-row').innerText.includes('on the due day')`, 3*time.Second), "the reminder is listed, marked as following the due day")
+	check(waitJS(sam, `document.body.innerText.includes('Reminder set')`, 3*time.Second), "and a message says it was set")
+	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "synced")
+	check(waitRemindAt(func(at string, set bool) bool { return set && at != "" && at[:4] == "2031" && (at[:10] == "2031-05-04" || at[:10] == "2031-05-03") }, 8*time.Second), "the server holds it on the due date (2031-05-04, in the person's zone)")
+	f, _ := dueDayReminder()
+	if m, ok := f["on_due"].(map[string]any); ok {
+		check(m["value"] != "" && m["value"] != nil, "and knows it is a due-day reminder, with a clock time")
+	}
+
+	// The date moves: so does the reminder, on the server too.
+	var first string
+	if f, ok := dueDayReminder(); ok {
+		first, _ = serverRemindAt(f)
+	}
+	setSelect(sam, `input[aria-label="Due date"]`, "2031-06-10")
+	check(waitJS(sam, `!!document.querySelector('.rem-row').innerText.match(/Jun|2031/)`, 3*time.Second), "changing the date moves the reminder on the sheet")
+	check(waitRemindAt(func(at string, set bool) bool { return set && at != first && (at[:10] == "2031-06-10" || at[:10] == "2031-06-09") }, 10*time.Second), "and on the server")
+
+	// The date is cleared: the reminder waits, and nothing can fire.
+	click(sam, `[...document.querySelectorAll('.due-quick .chip-btn')].find(b => b.innerText === 'No date')`)
+	check(waitJS(sam, `document.querySelector('.rem-row').innerText.includes('waiting for a due date')`, 3*time.Second), "clearing the date leaves the reminder waiting, and says so")
+	check(waitRemindAt(func(_ string, set bool) bool { return !set }, 10*time.Second), "the server has no time for it, so it cannot fire on the old day")
+
+	// A date again, then a repeat: ticking the task moves the reminder with it.
+	setSelect(sam, `input[aria-label="Due date"]`, "2031-05-04")
+	check(waitRemindAt(func(at string, set bool) bool { return set && (at[:10] == "2031-05-04" || at[:10] == "2031-05-03") }, 10*time.Second), "a new date brings it back")
+	click(sam, `document.querySelector('.repeat-row')`)
+	setSelect(sam, `select[aria-label="Repeat"]`, "weekly")
+	check(waitJS(sam, `document.body.innerText.includes('Every week')`, 3*time.Second), "the task repeats weekly")
+	check(waitJS(sam, `document.body.innerText.includes('Reminders move with a repeating task')`, 3*time.Second), "and the sheet says its reminders move with it")
+	click(sam, `document.querySelector('.sheet-title-row input.check')`)
+	check(waitJS(sam, `document.body.innerText.includes('reminder moved')`, 4*time.Second), "ticking it says the reminder moved")
+	check(waitJS(sam, `document.querySelector('.rem-row').innerText.match(/May|2031/) !== null`, 3*time.Second), "the reminder is now a week later on the sheet")
+	check(waitRemindAt(func(at string, set bool) bool { return set && (at[:10] == "2031-05-11" || at[:10] == "2031-05-10") }, 10*time.Second), "and on the server")
+
+	// Undo puts both back.
+	click(sam, `[...document.querySelectorAll('.toast button')].find(b => b.innerText.includes('Undo'))`)
+	check(waitRemindAt(func(at string, set bool) bool { return set && (at[:10] == "2031-05-04" || at[:10] == "2031-05-03") }, 10*time.Second), "Undo moves the reminder back too")
+}

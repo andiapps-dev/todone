@@ -193,3 +193,52 @@ func TestWhenSummaryAndTheZoneAReadingUses(t *testing.T) {
 		t.Errorf("an over-long request falls back to the saved zone: %v", l)
 	}
 }
+
+// A reminder set for "the due day" is an ordinary reminder to the server: it fires at remind_at, and while its task has
+// no due date the app leaves remind_at null, so nothing fires.
+func TestADueDayReminderFiresOnlyWhileItHasADate(t *testing.T) {
+	s := requireDB(t)
+	u := mkUser(t, s, "dora")
+	d := newDev(t, "d1")
+	lid, tid, rid := newID(), newID(), newID()
+	past := time.Now().UTC().Add(-time.Minute).Truncate(time.Second).Format(time.RFC3339)
+	mustOK(t, push(t, s, u, d.list(lid, "L"), d.task(tid, lid, "T", "V", nil)))
+	mustOK(t, push(t, s, u, d.change(merge.TypeReminder, rid, "task_id", tid, "remind_at", past, "on_due", "07:00", "tz", "UTC")))
+	has := func() bool {
+		due, err := s.DueReminders(ctx, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range due {
+			if r.ID == rid {
+				return true
+			}
+		}
+		return false
+	}
+	if !has() {
+		t.Fatal("a due-day reminder whose time has come was not offered")
+	}
+	// The task lost its date: the app nulls remind_at, and the server must not fire anything.
+	mustOK(t, push(t, s, u, d.change(merge.TypeReminder, rid, "remind_at", nil)))
+	if has() {
+		t.Error("a reminder waiting for a due date was offered")
+	}
+	// The date came back, in the future: still quiet. Then it passes: it fires, once.
+	later := time.Now().UTC().Add(time.Hour).Truncate(time.Second).Format(time.RFC3339)
+	mustOK(t, push(t, s, u, d.change(merge.TypeReminder, rid, "remind_at", later)))
+	if has() {
+		t.Error("a reminder for a later day was offered early")
+	}
+	due, err := s.DueReminders(ctx, time.Now().Add(2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range due {
+		found = found || r.ID == rid
+	}
+	if !found {
+		t.Error("the reminder was not offered once its day came")
+	}
+}

@@ -27,9 +27,6 @@ const setField = async (sel: string, value: string, event = 'change') => {
   el.dispatchEvent(new Event(event, { bubbles: true }));
   await ui.settle();
 };
-const whenBody = async () => {
-  if (!ui.$('.when-body')) await ui.click(ui.$('.when-head'));
-};
 
 describe('opening a task', () => {
   it('shows its details and puts the task in the address, so Back closes it', async () => {
@@ -166,9 +163,8 @@ describe('subtasks', () => {
 });
 
 describe('due date', () => {
-  it('is set by a shortcut and shown in the summary, and cleared', async () => {
+  it('is set by a shortcut and cleared', async () => {
     await openFirst();
-    await whenBody();
     await ui.clickText('.presets[aria-label="Due date shortcuts"] .chip-btn', 'Tomorrow');
     expect(ui.$('.due-quick .chip-btn.on')!.textContent).toBe('Tomorrow');
     expect(ui.$<HTMLInputElement>('input[aria-label="Due date"]')!.value).not.toBe('');
@@ -178,7 +174,6 @@ describe('due date', () => {
 
   it('is set by typing a date', async () => {
     await openFirst();
-    await whenBody();
     await setField('input[aria-label="Due date"]', '2031-05-04');
     expect(ui.$('.due-quick .custom-due')!.textContent).toMatch(/May 4|2031/); // a date that is not a shortcut is its own chip
     await ui.go(listTop());
@@ -189,27 +184,31 @@ describe('due date', () => {
 describe('reminders', () => {
   it('are added from a shortcut, listed, and removed', async () => {
     await openFirst();
-    await whenBody();
     const first = ui.$$('.presets[aria-label="Remind me"] .chip-btn')[0];
     expect(first).toBeTruthy();
     await ui.click(first);
-    expect(ui.$$('.rem-list li')).toHaveLength(1);
-    expect(ui.$('.rem-list li')!.textContent).toContain('🔔');
-    await ui.click(ui.$('.rem-list button[aria-label^="Remove the reminder"]'));
-    expect(ui.$$('.rem-list li')).toHaveLength(0);
+    expect(first.textContent).toBe('In 1 hour');
+    expect(ui.$$('.rem-row')).toHaveLength(1);
+    expect(ui.$('.rem-row')!.textContent).toContain('🔔');
+    expect(ui.text()).toContain('Reminder set');
+    await ui.click(ui.$('.rem-row button[aria-label^="Remove the reminder"]'));
+    expect(ui.$$('.rem-row')).toHaveLength(0);
+    expect(ui.text()).toContain('No reminders yet');
   });
 
   it('are added at a picked time', async () => {
     await openFirst();
-    await whenBody();
+    expect(ui.$('input[aria-label="Reminder time"]')).toBeNull(); // Custom… opens it
+    await ui.clickText('.presets[aria-label="Remind me"] .chip-btn', 'Custom…');
     await setField('input[aria-label="Reminder time"]', '2031-05-04T09:00');
-    expect(ui.$('.rem-list')!.textContent).toMatch(/May 4|2031/);
-    expect(ui.$<HTMLInputElement>('input[aria-label="Reminder time"]')!.value).toBe(''); // ready for another
+    expect(ui.$('.rem-section')!.textContent).toMatch(/May 4|2031/);
+    expect(ui.$('input[aria-label="Reminder time"]')).toBeNull(); // closes again once a time is set
   });
 
   it('can repeat daily, weekly on chosen days, and monthly on chosen days', async () => {
     await openFirst();
-    await whenBody();
+    expect(ui.$('select[aria-label="Repeat new reminders"]')).toBeNull(); // under More options
+    await ui.click(ui.find('button.field-row', 'More options'));
     const repeat = ui.$<HTMLSelectElement>('select[aria-label="Repeat new reminders"]')!;
     const choose = async (v: string) => {
       repeat.value = v;
@@ -228,8 +227,9 @@ describe('reminders', () => {
     await choose('monthly');
     expect(ui.$$('.day-picker.month .day').length).toBe(32); // 1-31 and "Last day"
     await ui.click(ui.find('.day-picker.month .day', 'Last day'));
+    await ui.clickText('.presets[aria-label="Remind me"] .chip-btn', 'Custom…');
     await setField('input[aria-label="Reminder time"]', '2031-05-04T09:00');
-    expect(ui.$('.rem-list li')!.textContent).toMatch(/month|last/i);
+    expect(ui.$('.rem-row')!.textContent).toMatch(/month|last/i);
     await choose('');
     expect(ui.$('.day-picker')).toBeNull();
   });

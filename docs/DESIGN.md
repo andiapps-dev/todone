@@ -269,7 +269,32 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   opens a sheet with one task per line (bullets, numbers and checkboxes stripped);
   the same for subtasks. **Clear done** and **Uncheck all** reset a
   shopping list; all have an Undo.
-- **Due date shortcuts**: Today, Tomorrow, This weekend, Next week, right under who it is assigned to; a date picked another way shows as its own highlighted chip, and *No date* clears it. The collapsed row below them ("Date, repeat & reminders") holds the date picker, repeat and reminders and only summarises those.
+- **Due, repeat and reminders on the task sheet** (`TaskSheet.svelte`; mockup `docs/mockups/due-and-reminders.html`).
+  Nothing a person needs is folded away, and each job has one place:
+  - *Due*: Today, Tomorrow, This weekend, Next week, and **Pick date…**, a chip with the real date input laid invisibly
+    over it so a tap opens the phone's own picker. A date picked that way shows as its own highlighted chip (which opens
+    the picker again); *No date* clears it. Someone who can only view the list sees the date as text.
+  - *Repeat*: one row, "Every Monday ›" (or "Never", or "Needs a date": a task repeats from its date, so the row is
+    off until it has one). Tapping it opens the kind, the number, the weekdays and a line saying when it was last done.
+    This is the only thing called Repeat on the sheet; the reminder's own repeat is called "Repeat this reminder".
+  - *Reminders*: always on view with a count, "No reminders yet" when empty, a few quick times (In 1 hour, This evening
+    while it is still before 7 pm, Tomorrow 9 AM), **On the due day**, and **Custom…** (the date-and-time field, which
+    wraps under its label on a narrow phone because it needs about 200px to show its text). Adding one says what was
+    set, with Undo. **More options** holds the less common quick times, repeat this reminder and its time zone.
+- **A reminder "on the due day"** has a clock time (`on_due`, "07:00") instead of a fixed moment. The apps keep its
+  `remind_at` equal to the task's due date at that time, in the person's zone, so the server only ever sees an ordinary
+  one-off time and nothing server-side changed except accepting the field. The default clock time is the person's
+  **morning summary time** (`/api/settings`, `digestTime`), remembered on the device for offline use (`lib/morning.ts`,
+  07:00 until one is seen). `remind_at` is re-fitted by the engine whenever the date can have changed: setting or
+  clearing it (`setDue`), giving a task a repeat that fills in a date (`setRepeat`), ticking a repeating task
+  (`completeOne`, with Undo), and after every pull, so a date changed by another person or device is followed
+  (`refitDueReminders`). With no due date `remind_at` is null: the reminder is listed as "waiting for a due date",
+  is not on the Reminders screen, and cannot fire. Moving a task to another list takes it along.
+- **Ticking a repeating task** moves its due date on and also this person's reminders on it, which would otherwise
+  still fire for the occurrence just finished (the task stays open, and the server only skips reminders of completed
+  tasks). "On the due day" ones follow the new date; other one-off ones are carried on by the same number of days at the
+  same clock time; a reminder that repeats on its own schedule is left alone. The message says "reminder moved". Other
+  people's reminders on a shared repeating task are theirs and are not touched from this device.
 - **Move to another list (or a place in this one)**: a task's list is fixed at creation (it decides who sees
   it and which version counter it lives under), so a move is a copy into the new
   list followed by removal of the original, with Undo. Subtasks and the person's
@@ -311,7 +336,8 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
 
 ## Reminders in depth
 
-- Each reminder: `remind_at`, `repeat` (daily/weekly/monthly), `tz`, `acked_for`
+- Each reminder: `remind_at`, `repeat` (daily/weekly/monthly), `tz`, `on_due` ("On the due day", see the task sheet
+  section), `acked_for`
   (the occurrence the person has seen) and `last_due` (server-written).
 - **Only the server computes repeats** (`internal/recur`), keeping the wall-clock
   time in the person's zone across daylight saving; monthly series stay anchored

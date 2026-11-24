@@ -98,6 +98,9 @@ Requirements for the initial release.
   Completing it moves it to its next date instead of finishing it, unticks its subtasks and offers Undo.
 - **Assigned to** (shared lists only): a task can be given to the list owner or an editor, and a list can be narrowed
   to the tasks given to me. The server refuses anyone who is not an editor of the list.
+- **Reminders follow the task**: a reminder can be set for **the due day** (at the person's morning summary time) and then
+  follows the due date when it changes, waiting while there is none. Ticking a repeating task moves the person's reminders
+  on it to the next date too, with Undo, and the message says so.
 - **Plain-words add**: a date, time or repeat typed into the add bar ("bins every tuesday", "call mom tomorrow at 9am")
   is understood, previewed, and applied; the same words work when dictated.
 

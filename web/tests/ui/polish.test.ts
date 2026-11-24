@@ -71,14 +71,14 @@ describe('setting a due date', () => {
   it('has Today, Tomorrow, This weekend and Next week right on the details, without opening anything', async () => {
     await listWith(['Pay vet bill']);
     await ui.openDetails(ui.$('li.task'));
-    expect(ui.$('.when-body')).toBeNull(); // the Date, repeat & reminders section is still closed
+    expect(ui.$('.repeat-more')).toBeNull(); // the repeat details are folded until the Repeat row is tapped
     const chips = ui.$$('.due-quick .chip-btn').map((b) => b.textContent);
-    expect(chips).toEqual(['Today', 'Tomorrow', 'This weekend', 'Next week']);
+    expect(chips).toEqual(['Today', 'Tomorrow', 'This weekend', 'Next week', 'Pick date…']);
     await ui.clickText('.due-quick .chip-btn', 'Tomorrow');
     const id = ui.app.engine!.tasks(ui.app.engine!.listIds()[0], null)[0].id;
     expect(ui.app.engine!.task(id)!.due).not.toBeNull();
     expect(ui.$('.due-quick .chip-btn.on')!.textContent).toBe('Tomorrow');
-    expect(ui.$('.when-summary')!.textContent).toBe('Not set'); // the closed section only speaks for repeat and reminders
+    expect(ui.$('.repeat-row .row-value')!.textContent).toBe('Never'); // once there is a date, repeat is available
   });
 
   it('offers No date once there is one, and clears it', async () => {

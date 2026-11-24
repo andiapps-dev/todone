@@ -5,7 +5,9 @@
   import { localZone, type Repeat } from '../lib/engine';
   import { alignFirst, describeRepeat, LAST_DAY, WEEKDAYS } from '../lib/repeat';
   import { looksLikeAList } from '../lib/bulk';
-  import { describeDay, describeWhen, duePresets, localInputToIso, REPEAT_LABELS, reminderPresets } from '../lib/when';
+  import { describeDay, describeWhen, duePresets, dueAt, localInputToIso, REPEAT_LABELS, reminderPresets, tomorrowMorning } from '../lib/when';
+  import { clockLabel, lastMorning, loadMorning } from '../lib/morning';
+  import { onMount } from 'svelte';
   import BulkAdd from './BulkAdd.svelte';
   import Sheet from './Sheet.svelte';
   import { hostOf, normalizeLink } from '../lib/share';
@@ -45,25 +47,52 @@
     app.version;
     return e().reminderEntries(task.id);
   });
-  const presets = $derived(reminderPresets(app.nowMs, task.due));
+  /** The less common quick times, kept under "More options". */
+  const morePresets = $derived(reminderPresets(app.nowMs, task.due).filter((p) => p.id !== '1h'));
   let repeat = $state<Repeat>('');
-  // Collapsed until asked for: most tasks need neither, and a long form pushes the subtasks away.
-  let whenOpen = $state(false);
-  const whenSummary = $derived.by(() => {
-    const parts: string[] = [];
-    if (task.repeat) parts.push(describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays));
-    const n = entries.filter((r) => r.at).length;
-    if (n > 0) parts.push(n === 1 ? '1 reminder' : `${n} reminders`);
-    return parts.length ? parts.join(' · ') : 'Not set';
+  let repeatOpen = $state(false);
+  let customOpen = $state(false);
+  let moreOpen = $state(false);
+  /** The morning summary time: what "On the due day" means for this person. */
+  let morning = $state(lastMorning());
+  onMount(() => {
+    void loadMorning(app.api).then((t) => (morning = t));
+  });
+  const eveningIso = $derived(dueAt(today, '19:00'));
+  const quick = $derived.by(() => {
+    const out: { id: string; label: string; iso: string }[] = [];
+    const hour = reminderPresets(app.nowMs, null).find((p) => p.id === '1h');
+    if (hour) out.push({ id: '1h', label: 'In 1 hour', iso: hour.iso });
+    if (eveningIso && Date.parse(eveningIso) > app.nowMs) out.push({ id: 'evening', label: 'This evening', iso: eveningIso });
+    out.push({ id: 'tomorrow', label: 'Tomorrow 9 AM', iso: tomorrowMorning(app.nowMs) });
+    return out;
   });
   let days = $state<number[]>([]);
   let tzMode = $state<'follow' | 'fixed'>('follow');
   const zoneName = localZone();
 
+  /** Say what was set, with an Undo, so the list growing is never the only sign. */
+  function reminded(id: string, text: string): void {
+    app.say(`Reminder set · ${text}`, () => app.run(() => e().removeReminder(id)));
+  }
   function addReminder(iso: string | null): void {
     if (!iso) return;
     const chosen = repeat === 'weekly' || repeat === 'monthly' ? [...days] : [];
-    app.run(() => e().addReminder(task.id, repeat ? alignFirst(iso, repeat, chosen) : iso, repeat, chosen, tzMode));
+    app.run(() => {
+      const id = e().addReminder(task.id, repeat ? alignFirst(iso, repeat, chosen) : iso, repeat, chosen, tzMode);
+      reminded(id, describeWhen(iso, app.nowMs));
+    });
+  }
+  function addDueDayReminder(): void {
+    if (!task.due) return;
+    app.run(() => {
+      const id = e().addDueReminder(task.id, morning);
+      reminded(id, `${describeDay(task.due!, today)} at ${clockLabel(morning)}`);
+    });
+  }
+  function pickDate(ev: Event): void {
+    const v = (ev.currentTarget as HTMLInputElement).value;
+    app.run(() => e().setDue(task.id, v || null));
   }
   function toggleDay(d: number): void {
     days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
@@ -246,129 +275,143 @@
       </label>
     </div>
     {/if}
+
+    <div class="section-head"><h2>Due</h2></div>
     {#if canEdit}
-      <div class="due-quick">
-        <span class="due-quick-label dim small">Due</span>
-        <div class="presets" role="group" aria-label="Due date shortcuts">
-          {#each dueChoices as c (c.id)}
-            <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
-          {/each}
-          {#if task.due && !dueChoices.some((c) => c.date === task.due)}
-            <button type="button" class="chip-btn on custom-due" aria-pressed="true" title="A date you picked. Open the section below to change it" onclick={() => (whenOpen = true)}>{describeDay(task.due, today)}</button>
-          {/if}
-          {#if task.due}<button type="button" class="chip-btn" aria-label="Clear due date shortcut" onclick={() => app.run(() => e().setDue(task.id, null))}>No date</button>{/if}
-        </div>
+      <div class="presets due-quick" role="group" aria-label="Due date shortcuts">
+        {#each dueChoices as c (c.id)}
+          <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
+        {/each}
+        {#if task.due && !dueChoices.some((c) => c.date === task.due)}
+          <label class="chip-btn on pick-date custom-due">{describeDay(task.due, today)}<input type="date" value={task.due} aria-label="Due date" onchange={pickDate} /></label>
+        {:else}
+          <label class="chip-btn ghost pick-date">Pick date…<input type="date" value={task.due ?? ''} aria-label="Due date" onchange={pickDate} /></label>
+        {/if}
+        {#if task.due}<button type="button" class="chip-btn" aria-label="Clear due date" onclick={() => app.run(() => e().setDue(task.id, null))}>No date</button>{/if}
       </div>
     {:else if task.due}
       <p class="dim small due-readonly">Due {describeDay(task.due, today)}</p>
+    {:else}
+      <p class="dim small due-readonly">No due date</p>
     {/if}
-    <button type="button" class="when-head" aria-expanded={whenOpen} aria-controls="when-body" onclick={() => (whenOpen = !whenOpen)}>
-      <span class="chev" class:open={whenOpen} aria-hidden="true">›</span>
-      <span class="when-title">Date, repeat &amp; reminders</span>
-      <span class="when-summary dim small">{whenSummary}</span>
-    </button>
-    {#if whenOpen}
-      <div id="when-body" class="when-body">
-  <div class="field-rows">
-    <label class="field-row">
-      <span class="field-icon" aria-hidden="true">📅</span>
-      <span class="field-label">Due date</span>
-      <input type="date" value={task.due ?? ''} disabled={!canEdit} aria-label="Due date" onchange={(ev) => app.run(() => e().setDue(task.id, ev.currentTarget.value || null))} />
-      {#if task.due && canEdit}<button type="button" class="icon-btn small" aria-label="Clear due date" onclick={(ev) => { ev.preventDefault(); app.run(() => e().setDue(task.id, null)); }}>✕</button>{/if}
-    </label>
-    <label class="field-row">
-      <span class="field-icon" aria-hidden="true">↻</span>
-      <span class="field-label">Repeat</span>
-      <select value={task.repeat} disabled={!canEdit} aria-label="Repeat" onchange={(ev) => setRepeat(ev.currentTarget.value as TaskRepeat, task.repeatEvery, task.repeatDays)}>
-        <option value="">Doesn’t repeat</option>
-        <option value="daily">Every day</option>
-        <option value="weekly">Every week</option>
-        <option value="monthly">Every month</option>
-        <option value="yearly">Every year</option>
-      </select>
-    </label>
-    {#if task.repeat}
-      <div class="repeat-more">
-        <label class="every">Every
-          <input type="number" min="1" max="99" value={task.repeatEvery} disabled={!canEdit} aria-label="Repeat every" onchange={(ev) => setRepeat(task.repeat, Math.min(99, Math.max(1, Math.floor(Number(ev.currentTarget.value)) || 1)), task.repeatDays)} />
-          {({ daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)', yearly: 'year(s)' } as Record<string, string>)[task.repeat]}
-        </label>
-        {#if task.repeat === 'weekly'}
-          <div class="weekdays" role="group" aria-label="Repeat on">
-            {#each WEEKDAYS as d, i (d)}
-              <button type="button" class="chip-btn" class:on={task.repeatDays.includes(i)} aria-pressed={task.repeatDays.includes(i)} disabled={!canEdit} onclick={() => toggleRepeatDay(i)}>{d}</button>
+
+    <div class="field-rows">
+      <button type="button" class="field-row tap repeat-row" aria-expanded={repeatOpen} disabled={!canEdit || (!task.due && !task.repeat)} onclick={() => (repeatOpen = !repeatOpen)}>
+        <span class="field-icon" aria-hidden="true">↻</span>
+        <span class="field-label">Repeat</span>
+        <span class="row-value dim">{task.repeat ? describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays) : task.due ? 'Never' : 'Needs a date'}</span>
+        <span class="chev" class:open={repeatOpen} aria-hidden="true">›</span>
+      </button>
+      {#if repeatOpen}
+        <div class="repeat-more">
+          <label class="every">Repeats
+            <select value={task.repeat} disabled={!canEdit} aria-label="Repeat" onchange={(ev) => setRepeat(ev.currentTarget.value as TaskRepeat, task.repeatEvery, task.repeatDays)}>
+              <option value="">Doesn’t repeat</option>
+              <option value="daily">Every day</option>
+              <option value="weekly">Every week</option>
+              <option value="monthly">Every month</option>
+              <option value="yearly">Every year</option>
+            </select>
+          </label>
+          {#if task.repeat}
+            <label class="every">Every
+              <input type="number" min="1" max="99" value={task.repeatEvery} disabled={!canEdit} aria-label="Repeat every" onchange={(ev) => setRepeat(task.repeat, Math.min(99, Math.max(1, Math.floor(Number(ev.currentTarget.value)) || 1)), task.repeatDays)} />
+              {({ daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)', yearly: 'year(s)' } as Record<string, string>)[task.repeat]}
+            </label>
+            {#if task.repeat === 'weekly'}
+              <div class="weekdays" role="group" aria-label="Repeat on">
+                {#each WEEKDAYS as d, i (d)}
+                  <button type="button" class="chip-btn" class:on={task.repeatDays.includes(i)} aria-pressed={task.repeatDays.includes(i)} disabled={!canEdit} onclick={() => toggleRepeatDay(i)}>{d}</button>
+                {/each}
+              </div>
+            {/if}
+            <p class="dim small">{describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays)}{task.lastDone ? ` · last done ${describeDay(task.lastDone, today)}` : ''}. Tick it and it moves to its next date.</p>
+          {/if}
+        </div>
+      {/if}
+    </div>
+
+    <section class="rem-section" aria-label="Reminders">
+      <div class="section-head"><h2>Reminders{entries.length > 0 ? ` · ${entries.length}` : ''}</h2></div>
+      <div class="field-rows">
+        {#each entries as r (r.id)}
+          <div class="field-row rem-row" class:seen={r.at !== null && r.ackedFor === r.at}>
+            <span class="field-icon" aria-hidden="true">🔔</span>
+            <span class="rem-text">
+              {#if r.onDue}
+                {r.at ? describeWhen(r.at, app.nowMs) : `On the due day, ${clockLabel(r.onDue)}`}<span class="tag"> {r.at ? 'on the due day' : 'waiting for a due date'}</span>
+              {:else if r.at}
+                {describeWhen(r.at, app.nowMs)}{r.repeat ? ` · ${describeRepeat(r.repeat, r.days)}` : ''}{r.repeat && r.tzMode !== 'follow' && r.tz ? ` · stays on ${r.tz}` : ''}
+              {/if}{r.at !== null && r.ackedFor === r.at ? ' · seen' : ''}
+            </span>
+            <button type="button" class="icon-btn small" aria-label={`Remove the reminder${r.at ? ` for ${describeWhen(r.at, app.nowMs)}` : ''}`} onclick={() => app.run(() => e().removeReminder(r.id))}>✕</button>
+          </div>
+        {:else}
+          <div class="field-row"><span class="dim">No reminders yet</span></div>
+        {/each}
+        <div class="field-row chips-row">
+          <div class="presets" role="group" aria-label="Remind me">
+            {#each quick as p (p.id)}
+              <button type="button" class="chip-btn" onclick={() => addReminder(p.iso)}>{p.label}</button>
             {/each}
+            <button type="button" class="chip-btn" disabled={!task.due} title={task.due ? `On the due day at ${clockLabel(morning)}, your morning summary time` : 'Give the task a due date first'} onclick={addDueDayReminder}>On the due day</button>
+            <button type="button" class="chip-btn ghost" aria-expanded={customOpen} onclick={() => (customOpen = !customOpen)}>Custom…</button>
+          </div>
+        </div>
+        {#if customOpen}
+          <label class="field-row wraps">
+            <span class="field-icon" aria-hidden="true">🕘</span>
+            <span class="field-label">Pick a time</span>
+            <input type="datetime-local" aria-label="Reminder time" onchange={(ev) => { addReminder(localInputToIso(ev.currentTarget.value)); ev.currentTarget.value = ''; customOpen = false; }} />
+          </label>
+        {/if}
+        <button type="button" class="field-row tap" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
+          <span class="dim small more-label">More options</span>
+          <span class="chev" class:open={moreOpen} aria-hidden="true">›</span>
+        </button>
+        {#if moreOpen}
+          <div class="repeat-more more-options">
+            {#if morePresets.length > 0}
+              <div class="presets" role="group" aria-label="Other times">
+                {#each morePresets as p (p.id)}<button type="button" class="chip-btn" onclick={() => addReminder(p.iso)}>{p.label}</button>{/each}
+              </div>
+            {/if}
+            <label class="every">Repeat this reminder
+              <select aria-label="Repeat new reminders" bind:value={repeat} onchange={chooseRepeat}>
+                {#each Object.entries(REPEAT_LABELS) as [v, label] (v)}<option value={v}>{label}</option>{/each}
+              </select>
+            </label>
+            {#if repeat !== ''}
+              <label class="every">Time zone
+                <select aria-label="Time zone for new reminders" bind:value={tzMode}>
+                  <option value="follow">Follow my time zone</option>
+                  <option value="fixed">Stay on {zoneName || 'this time zone'}</option>
+                </select>
+              </label>
+            {/if}
+            {#if repeat === 'weekly'}
+              <div class="day-picker" role="group" aria-label="Days of the week">
+                {#each WEEKDAYS as name, d (d)}
+                  <button type="button" class="chip-btn day" class:on={days.includes(d)} aria-pressed={days.includes(d)} onclick={() => toggleDay(d)}>{name}</button>
+                {/each}
+              </div>
+              <p class="dim small">{days.length === 0 ? 'No days picked: it repeats on the weekday of the time you choose.' : ''}</p>
+            {:else if repeat === 'monthly'}
+              <div class="day-picker month" role="group" aria-label="Days of the month">
+                {#each Array.from({ length: 31 }, (_, i) => i + 1) as d (d)}
+                  <button type="button" class="chip-btn day" class:on={days.includes(d)} aria-pressed={days.includes(d)} onclick={() => toggleDay(d)}>{d}</button>
+                {/each}
+                <button type="button" class="chip-btn day wide" class:on={days.includes(LAST_DAY)} aria-pressed={days.includes(LAST_DAY)} onclick={() => toggleDay(LAST_DAY)}>Last day</button>
+              </div>
+              <p class="dim small">{days.length === 0 ? 'No days picked: it repeats on the day of the month of the time you choose. A day a short month lacks (like the 31st) falls on its last day.' : ''}</p>
+            {/if}
           </div>
         {/if}
-        <p class="dim small">{describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays)}{task.lastDone ? ` · last done ${describeDay(task.lastDone, today)}` : ''}</p>
       </div>
-    {/if}
-  </div>
-
-  <section class="rem-section" aria-label="Reminders">
-    <div class="section-head"><h2>Reminders</h2></div>
-    {#if entries.length > 0}
-      <ul class="rem-list">
-        {#each entries as r (r.id)}
-          {#if r.at}
-            <li class:seen={r.ackedFor === r.at}>
-              <span>🔔 {describeWhen(r.at, app.nowMs)}{r.repeat ? ` · ${describeRepeat(r.repeat, r.days)}` : ''}{r.repeat && r.tzMode !== 'follow' && r.tz ? ` · stays on ${r.tz}` : ''}{r.ackedFor === r.at ? ' · seen' : ''}</span>
-              <button type="button" class="icon-btn small" aria-label={`Remove the reminder for ${describeWhen(r.at, app.nowMs)}`} onclick={() => app.run(() => e().removeReminder(r.id))}>✕</button>
-            </li>
-          {/if}
-        {/each}
-      </ul>
-    {/if}
-    <div class="presets" role="group" aria-label="Remind me">
-      {#each presets as p (p.id)}
-        <button type="button" class="chip-btn" onclick={() => addReminder(p.iso)}>{p.label}</button>
-      {/each}
-    </div>
-    <div class="field-rows">
-      <label class="field-row">
-        <span class="field-icon" aria-hidden="true">🕘</span>
-        <span class="field-label">Pick a time</span>
-        <input type="datetime-local" aria-label="Reminder time" onchange={(ev) => { addReminder(localInputToIso(ev.currentTarget.value)); ev.currentTarget.value = ''; }} />
-      </label>
-      <label class="field-row">
-        <span class="field-icon" aria-hidden="true">🔁</span>
-        <span class="field-label">Repeat</span>
-        <select aria-label="Repeat new reminders" bind:value={repeat} onchange={chooseRepeat}>
-          {#each Object.entries(REPEAT_LABELS) as [v, label] (v)}<option value={v}>{label}</option>{/each}
-        </select>
-      </label>
-    </div>
-    {#if repeat !== ''}
-      <div class="field-rows">
-        <label class="field-row">
-          <span class="field-icon" aria-hidden="true">🌍</span>
-          <span class="field-label">Time zone</span>
-          <select aria-label="Time zone for new reminders" bind:value={tzMode}>
-            <option value="follow">Follow my time zone</option>
-            <option value="fixed">Stay on {zoneName || 'this time zone'}</option>
-          </select>
-        </label>
-      </div>
-    {/if}
-    {#if repeat === 'weekly'}
-      <div class="day-picker" role="group" aria-label="Days of the week">
-        {#each WEEKDAYS as name, d (d)}
-          <button type="button" class="chip-btn day" class:on={days.includes(d)} aria-pressed={days.includes(d)} onclick={() => toggleDay(d)}>{name}</button>
-        {/each}
-      </div>
-      <p class="dim small">{days.length === 0 ? 'No days picked: it repeats on the weekday of the time you choose.' : ''}</p>
-    {:else if repeat === 'monthly'}
-      <div class="day-picker month" role="group" aria-label="Days of the month">
-        {#each Array.from({ length: 31 }, (_, i) => i + 1) as d (d)}
-          <button type="button" class="chip-btn day" class:on={days.includes(d)} aria-pressed={days.includes(d)} onclick={() => toggleDay(d)}>{d}</button>
-        {/each}
-        <button type="button" class="chip-btn day wide" class:on={days.includes(LAST_DAY)} aria-pressed={days.includes(LAST_DAY)} onclick={() => toggleDay(LAST_DAY)}>Last day</button>
-      </div>
-      <p class="dim small">{days.length === 0 ? 'No days picked: it repeats on the day of the month of the time you choose. A day a short month lacks (like the 31st) falls on its last day.' : ''}</p>
-    {/if}
-  </section>
-      </div>
-    {/if}
+      {#if task.repeat && entries.length > 0}
+        <p class="dim small rem-note">Reminders move with a repeating task: tick it and they go to its next date.</p>
+      {/if}
+    </section>
   </section>
   {#if canNest || subs.length > 0 || canEdit}
   <section class="subs-section" aria-label="Subtasks">

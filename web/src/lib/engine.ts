@@ -20,6 +20,7 @@ import { stampMs, type StatsInput } from './stats';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
 import { listPrefId } from './uuid5';
 import { nextDue, type TaskRepeat } from './recurtask';
+import { dueAt } from './when';
 import type { SearchItem } from './search';
 import type { OutlineNode } from './outline';
 import { buildActivity, taskWho, type ActivityEvent, type TaskWho } from './activity';
@@ -177,6 +178,8 @@ export interface ReminderEntry {
   ackedFor: string | null;
   /** For a repeating reminder: the occurrence that most recently fired (written by the server). */
   lastDue: string | null;
+  /** "On the due day": the clock time ("07:00") it fires at on the task's due date, or '' for an ordinary reminder. */
+  onDue: string;
 }
 
 /** One occurrence needing attention, for the Reminders screens. */
@@ -1129,10 +1132,11 @@ export class Engine {
       for (const old of oldIds) {
         for (const r of this.reminderEntries(old)) {
           oldReminders.push(r.id);
-          if (!r.at || (r.ackedFor === r.at && !r.repeat)) continue; // nothing left to fire
+          if (!r.onDue && (!r.at || (r.ackedFor === r.at && !r.repeat))) continue; // nothing left to fire
           const id = crypto.randomUUID();
           newReminders.push(id);
           const kv: [string, unknown][] = [['task_id', idMap.get(old)!], ['remind_at', r.at]];
+          if (r.onDue) kv.push(['on_due', r.onDue], ['tz', localZone()]);
           if (r.repeat) kv.push(['repeat', r.repeat], ['tz', r.tz], ['tz_mode', r.tzMode]);
           if (r.days.length) kv.push(['repeat_days', r.days]);
           const row = this.rows.get(key(TYPE_REMINDER, r.id));
@@ -1257,48 +1261,58 @@ export class Engine {
     const t = this.task(id);
     if (!t) throw new Error('unknown task');
     const kv: [string, unknown][] = [['repeat', repeat], ['repeat_every', repeat ? every : 1], ['repeat_days', repeat === 'weekly' || repeat === 'monthly' ? days : []]];
-    if (repeat && !t.due && today) kv.push(['due_date', today]);
+    if (repeat && !t.due && today) {
+      kv.push(['due_date', today]);
+      this.requireEditable(t.listId);
+      this.commit([this.mk(TYPE_TASK, id, kv), ...this.dueFits(id, today).map((f) => this.mk(TYPE_REMINDER, f.id, [['remind_at', f.now]]))], t.listId);
+      return;
+    }
     this.edit(id, kv);
   }
 
   /** Tick or untick exactly this task (see `complete` for what the person-facing action also does). */
-  private completeOne(id: string, done: boolean, today: string): { next: string | null; undo: () => void } {
+  private completeOne(id: string, done: boolean, today: string): { next: string | null; undo: () => void; moved: number } {
     const t = this.task(id);
     if (!t) throw new Error('unknown task');
     const next = done && !t.completed && t.repeat ? nextDue(t.due ?? '', t.repeat, t.repeatEvery, t.repeatDays, today) : null;
     if (next === null) {
       this.edit(id, [['completed', done]]);
-      return { next: null, undo: () => this.edit(id, [['completed', !done]]) };
+      return { next: null, undo: () => this.edit(id, [['completed', !done]]), moved: 0 };
     }
     this.requireEditable(t.listId);
     const subs = this.descendants(id).filter((s) => s.completed);
-    // This person's one-off reminders were for the occurrence just finished. The task stays open, so left alone they
-    // would still fire for it: carry each on by as many days as the due date moved (a repeating reminder keeps its own schedule).
+    // This person's reminders were for the occurrence just finished. The task stays open, so left alone they would
+    // still fire for it. Ones set for "the due day" follow the new date; other one-off ones are carried on by as many
+    // days as the due date moved (a repeating reminder keeps its own schedule).
     const was = t.due || today;
     const shift = Math.round((Date.parse(`${next}T00:00:00Z`) - Date.parse(`${was}T00:00:00Z`)) / 86_400_000);
-    const moved = shift > 0 ? this.reminderEntries(id).filter((r) => r.at && r.repeat === '' && !Number.isNaN(r.atMs)) : [];
+    const plain = shift > 0 ? this.reminderEntries(id).filter((r) => r.at && r.repeat === '' && !r.onDue && !Number.isNaN(r.atMs)) : [];
     const later = (iso: string): string => {
       const d = new Date(iso);
       d.setDate(d.getDate() + shift); // calendar days in the device's zone, so 7 pm stays 7 pm across a clock change
-      return d.toISOString();
+      return d.toISOString().replace(/\.\d{3}Z$/, 'Z'); // the same shape every other reminder time is stored in
     };
+    const fits = this.dueFits(id, next);
     this.commit(
       [
         this.mk(TYPE_TASK, id, [['due_date', next], ['last_done', today], ['completed', false]]),
         ...subs.map((s) => this.mk(TYPE_TASK, s.id, [['completed', false]])),
-        ...moved.map((r) => this.mk(TYPE_REMINDER, r.id, [['remind_at', later(r.at!)]])),
+        ...plain.map((r) => this.mk(TYPE_REMINDER, r.id, [['remind_at', later(r.at!)]])),
+        ...fits.map((f) => this.mk(TYPE_REMINDER, f.id, [['remind_at', f.now]])),
       ],
       t.listId,
     );
     return {
       next,
+      moved: plain.length + fits.length,
       undo: () => {
         if (!this.task(id)) return;
         this.commit(
           [
             this.mk(TYPE_TASK, id, [['due_date', t.due], ['last_done', t.lastDone]]),
             ...subs.filter((s) => this.task(s.id)).map((s) => this.mk(TYPE_TASK, s.id, [['completed', true]])),
-            ...moved.map((r) => this.mk(TYPE_REMINDER, r.id, [['remind_at', r.at]])),
+            ...plain.map((r) => this.mk(TYPE_REMINDER, r.id, [['remind_at', r.at]])),
+            ...fits.map((f) => this.mk(TYPE_REMINDER, f.id, [['remind_at', f.was]])),
           ],
           t.listId,
         );
@@ -1316,8 +1330,9 @@ export class Engine {
    * instead), and unticking a subtask reopens a parent that was ticked. `also` names the parents that were ticked,
    * `reopened` those that were reopened, so the app can say so; `undo` puts everything back.
    */
-  complete(id: string, done: boolean, today: string): { next: string | null; undo: () => void; also: string[]; reopened: string[]; subsTicked: number; subsUnticked: number } {
+  complete(id: string, done: boolean, today: string): { next: string | null; undo: () => void; also: string[]; reopened: string[]; subsTicked: number; subsUnticked: number; remindersMoved: number } {
     const first = this.completeOne(id, done, today);
+    let remindersMoved = first.moved;
     const undos = [first.undo];
     const also: string[] = [];
     const reopened: string[] = [];
@@ -1346,6 +1361,7 @@ export class Engine {
           if (this.tasks(parent.listId, parent.id).some((k) => !k.completed)) break; // something under it is still open
           const r = this.completeOne(parent.id, true, today);
           undos.push(r.undo);
+          remindersMoved += r.moved;
           also.push(parent.title);
           if (r.next !== null) break; // a repeating parent moved on instead of finishing: nothing above it changes
         }
@@ -1363,7 +1379,7 @@ export class Engine {
         cur = parent; // keep going past an open parent: a ticked grandparent over it is still wrong
       }
     }
-    return { next: first.next, also, reopened, subsTicked, subsUnticked, undo: () => [...undos].reverse().forEach((u) => u()) };
+    return { next: first.next, also, reopened, subsTicked, subsUnticked, remindersMoved, undo: () => [...undos].reverse().forEach((u) => u()) };
   }
 
   /** The people a task in this list can be given to (the owner and editors), me first; empty on a list that is not shared. */
@@ -1380,7 +1396,47 @@ export class Engine {
 
   setImportant = (id: string, on: boolean) => this.edit(id, [['important', on]]);
   setUrl = (id: string, url: string | null) => this.edit(id, [['url', url]]);
-  setDue = (id: string, due: string | null) => this.edit(id, [['due_date', due]]);
+  /** Set or clear the due date. Reminders set for "the due day" follow it (and wait, without a time, while there is no date). */
+  setDue(id: string, due: string | null): void {
+    const t = this.task(id);
+    if (!t) throw new Error('unknown task');
+    this.requireEditable(t.listId);
+    this.commit([this.mk(TYPE_TASK, id, [['due_date', due]]), ...this.dueFits(id, due).map((f) => this.mk(TYPE_REMINDER, f.id, [['remind_at', f.now]]))], t.listId);
+  }
+
+  /** The reminders this person set for "the due day" on a task whose time is not what `due` says it should be. */
+  private dueFits(taskId: string, due: string | null): { id: string; was: string | null; now: string | null }[] {
+    const out: { id: string; was: string | null; now: string | null }[] = [];
+    for (const r of this.reminderEntries(taskId)) {
+      if (!r.onDue) continue;
+      const now = due ? dueAt(due, r.onDue) : null;
+      if (now !== r.at) out.push({ id: r.id, was: r.at, now });
+    }
+    return out;
+  }
+
+  /**
+   * Another person (or another device) may have changed a due date since this person's "due day" reminders were
+   * set: bring each one back in line. Run after every pull; it writes nothing when everything already agrees.
+   */
+  private refitDueReminders(): void {
+    const byList = new Map<string, Change[]>();
+    const seen = new Set<string>();
+    for (const r of this.rows.values()) {
+      if (r.type !== TYPE_REMINDER || val(r, 'deleted', false) || !val<string>(r, 'on_due', '')) continue;
+      const taskId = val<string>(r, 'task_id', '');
+      if (seen.has(taskId)) continue;
+      seen.add(taskId);
+      const t = this.task(taskId);
+      if (!t || t.deleted) continue;
+      const fits = this.dueFits(taskId, t.due);
+      if (fits.length === 0) continue;
+      const list = byList.get(t.listId) ?? [];
+      for (const f of fits) list.push(this.mk(TYPE_REMINDER, f.id, [['remind_at', f.now]]));
+      byList.set(t.listId, list);
+    }
+    for (const [listId, changes] of byList) this.commit(changes, listId);
+  }
   /** A person deleting a task: it goes to the Trash (deleted, and marked so the Trash lists it). */
   deleteTask = (id: string) => this.edit(id, [['deleted', true], ['trashed', true]]);
   /** Bring a task back, from the Trash or by Undo. */
@@ -1567,6 +1623,7 @@ export class Engine {
         tz: val<string>(r, 'tz', ''),
         ackedFor: val<string | null>(r, 'acked_for', null),
         lastDue: val<string | null>(r, 'last_due', null),
+        onDue: val<string>(r, 'on_due', ''),
       });
     }
     return out.sort((a, b) => (a.atMs || Infinity) - (b.atMs || Infinity) || a.id.localeCompare(b.id));
@@ -1612,6 +1669,21 @@ export class Engine {
       if (chosen.length) kv.push(['repeat_days', chosen]);
     }
     this.commit([this.mk(TYPE_REMINDER, id, kv)], t.listId);
+    return id;
+  }
+
+  /**
+   * Add a reminder for "the due day" at a clock time ("07:00"): it fires on the task's due date and follows it when
+   * that changes or the task repeats. The task needs a due date to count from.
+   */
+  addDueReminder(taskId: string, clock: string): string {
+    this.requireUser();
+    const t = this.taskForReminder(taskId);
+    if (!t.due) throw new Error('a reminder for the due day needs a due date');
+    const at = dueAt(t.due, clock);
+    if (at === null) throw new Error('bad time');
+    const id = crypto.randomUUID();
+    this.commit([this.mk(TYPE_REMINDER, id, [['task_id', taskId], ['remind_at', at], ['on_due', clock], ['tz', localZone()]])], t.listId);
     return id;
   }
 
@@ -1777,6 +1849,7 @@ export class Engine {
 
     const pr = await this.api.pull({ ...this.cursors });
     this.ingest(pr);
+    this.refitDueReminders();
     this.emptyExpiredTrash();
 
     // Unsent edits to a rebuilt list go back on top of the server's version.

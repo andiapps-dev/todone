@@ -169,6 +169,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     tz: { validate: str(0, 64) },
     tz_mode: { validate: oneOf(['', 'follow', 'fixed']) }, // 'follow': same clock time wherever the person is; 'fixed': stays on tz
     wall: { validate: clockTime }, // the clock time a following reminder fires at
+    on_due: { validate: clockTime }, // "On the due day": the clock time it fires at on the task's due date (remind_at follows the date)
     repeat_days: { validate: dayList }, // weekly: weekdays 0 (Sun) to 6; monthly: 1 to 31 or -1 for the last day // the person's time zone, so a daily 9:00 stays 9:00 across daylight saving
     acked_for: { validate: nullable(timestamp) }, // the occurrence the person has acknowledged
     last_due: { validate: nullable(timestamp) }, // written by the server: the occurrence that just fired
