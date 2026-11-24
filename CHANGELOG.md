@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.8.1] — 2026-11-23 — Repeating tasks take their reminders with them
+
+- **Fixed: a repeating task's reminder still fired for the occurrence you had just finished.** Ticking "Take out
+  garbage" moved its due date to next week, but a one-off 7 pm reminder stayed on today, so it showed as due and
+  buzzed the phone that evening. Ticking now carries your one-off reminders on by the same number of days as the due
+  date, at the same clock time; Undo puts them back. A reminder that itself repeats keeps its own schedule.
+
 ## [1.8.0] — 2026-11-23 — Today with Done, and who a task is for
 
 - **Done is now a section of Today** instead of its own page: *Today*, *Overdue*, then *Done* (collapsed, with a
