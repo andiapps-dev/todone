@@ -156,6 +156,7 @@ func main() {
 			signedOutScenarios()
 		case "dueday":
 			dueDayScenarios()
+			openFromViewScenarios()
 		case "keyboard":
 			keyboardScenarios()
 		case "windows":
@@ -602,6 +603,7 @@ func main() {
 	sharingScenarios()
 	reminderScenarios()
 	dueDayScenarios()
+	openFromViewScenarios()
 	signedOutScenarios()
 	linkScenarios()
 	shareDefaultScenarios()

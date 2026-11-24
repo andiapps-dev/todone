@@ -1,7 +1,7 @@
 <script lang="ts">
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
-  import { app } from '../app.svelte';
+  import { app, listHash } from '../app.svelte';
   import { search, DEFAULT_FILTERS } from '../lib/search';
   import { describeRepeat } from '../lib/repeat';
   import { describeCompletion } from '../lib/completion';
@@ -78,7 +78,7 @@
 </nav>
 
 {#snippet what(it: Item)}
-  <a class="what" href={`#/l/${it.task.listId}/t/${it.task.id}`}>
+  <a class="what" href={listHash(it.task.listId, { zoom: it.task.id })}>
     <b>{it.task.title}</b>
     <span class="dim small">{it.listName}{it.path ? ` › ${it.path}` : ''}{it.repeat ? ` · ${describeRepeat(it.repeat, it.days)}` : ''}</span>
   </a>
@@ -136,7 +136,7 @@
       {#each overdue as it (it.id)}
         <li class="task">
           <input class="check" type="checkbox" checked={false} disabled={app.engine!.role(it.listId) === 'viewer'} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-          <a class="task-main" href={`#/l/${it.listId}/t/${it.id}`}>
+          <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
             <span class="title">{it.title}</span>
             <span class="chips">
               <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>

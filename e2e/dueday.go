@@ -103,3 +103,31 @@ func dueDayScenarios() {
 	click(sam, `[...document.querySelectorAll('.toast button')].find(b => b.innerText.includes('Undo'))`)
 	check(waitRemindAt(func(at string, set bool) bool { return set && (at[:10] == "2031-05-04" || at[:10] == "2031-05-03") }, 10*time.Second), "Undo moves the reminder back too")
 }
+
+// openFromViewScenarios: tapping a task in Today goes into the task, like tapping it in its list, instead of opening
+// the details sheet; Back returns to Today.
+func openFromViewScenarios() {
+	sam, closeSam := session(token)
+	defer closeSam()
+
+	fmt.Println("opening a task from a view")
+	typeInto(sam, `input[aria-label="New list name"]`, "Views")
+	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter Views")
+	typeInto(sam, `input[aria-label="New task"]`, "Tap me")
+	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1`, 4*time.Second), "a list with one task")
+	openTask(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Tap me'))`) // opens its details
+	must(chromedp.Run(sam, chromedp.WaitVisible(`.due-quick`, chromedp.ByQuery)), "the details")
+	click(sam, `[...document.querySelectorAll('.due-quick .chip-btn')].find(b => b.innerText === 'Today')`)
+	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "synced")
+
+	eval(sam, `location.hash = '#/today'`, nil)
+	must(chromedp.Run(sam, chromedp.WaitVisible(`a.task-main`, chromedp.ByQuery)), "Today lists it")
+	click(sam, `[...document.querySelectorAll('a.task-main')].find(a => a.innerText.includes('Tap me'))`)
+	check(waitJS(sam, `/#\/l\/[0-9a-f-]+\/z\/[0-9a-f-]+$/.test(location.hash) && !document.querySelector('.sheet') && !!document.querySelector('.zoom-details')`, 4*time.Second), "tapping it goes into the task's own page, with no details sheet over it")
+	check(waitJS(sam, `document.body.innerText.includes('Tap me')`, 2*time.Second), "which shows the task")
+	eval(sam, `history.back()`, nil)
+	check(waitJS(sam, `location.hash === '#/today' && [...document.querySelectorAll('a.task-main')].some(a => a.innerText.includes('Tap me'))`, 4*time.Second), "Back returns to Today")
+	click(sam, `[...document.querySelectorAll('a.task-main')].find(a => a.innerText.includes('Tap me'))`)
+	click(sam, `document.querySelector('.zoom-details')`)
+	check(waitJS(sam, `!!document.querySelector('.sheet') && !!document.querySelector('.rem-section')`, 4*time.Second), "and the details are one tap away")
+}

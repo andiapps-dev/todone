@@ -5,6 +5,12 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.8.5] — 2026-11-23 — Open a task from any view the way the list does
+
+- **Tapping a task in Today, Upcoming, Important, Reminders or Search now takes you to the task**, the same page you
+  get from tapping it in its list (its subtasks, with Details one tap away), instead of opening the details sheet.
+  Back returns to the view you came from.
+
 ## [1.8.4] — 2026-11-23 — The due-day time is easy to find
 
 - **The reminder time for "On the due day" is now easy to find.** Tapping *On the due day…* opens a time row right

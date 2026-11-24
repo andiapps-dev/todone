@@ -269,6 +269,9 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   opens a sheet with one task per line (bullets, numbers and checkboxes stripped);
   the same for subtasks. **Clear done** and **Uncheck all** reset a
   shopping list; all have an Undo.
+- **Opening a task from a view** (Today, Upcoming, Important, the Reminders tabs, Search) goes into the task exactly as
+  tapping it in its list does (`#/l/<list>/z/<task>`: its page, with Details one tap away), never straight to the
+  details sheet. Back returns to the view. The activity feed and the share-sheet "Open it" still open the details.
 - **Due, repeat and reminders on the task sheet** (`TaskSheet.svelte`; mockup `docs/mockups/due-and-reminders.html`).
   Nothing a person needs is folded away, and each job has one place:
   - *Due*: Today, Tomorrow, This weekend, Next week, and **Pick date…**, a chip with the real date input laid invisibly
