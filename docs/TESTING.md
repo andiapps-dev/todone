@@ -59,10 +59,23 @@ are only one of four layers:
   multi-step transaction. Covering each needs fault injection at a specific
   statement; the cost is higher than the risk, since each is `return err`.
 
-**The next step, if you want more assurance**: mutation testing (a tool that
-makes hundreds of small breakages and reports which no test noticed), for example
-`gremlins` for Go and Stryker for TypeScript. It answers "would a test notice if
-this line were wrong?" directly, which no coverage percentage can.
+**Mutation testing** answers "would a test notice if this line were wrong?", which no coverage percentage can:
+
+```
+./mutate.sh internal/merge/merge.go     # one file, a few minutes
+```
+
+It makes small deliberate breakages of one file (`go-mutesting`) and lists the ones every test of that package
+let through. It is never run on the checkout: the script copies the module to a throwaway directory, mutates the
+copy, and afterwards fails loudly if the real tree differs by a single byte, so mutated code cannot be
+committed. (Run in place, the tool leaves a mutated line behind whenever it is interrupted.) It only runs the tests of
+the file's own package, so a mutant that only the web conformance vectors or a database test would catch shows as a
+survivor; read the survivors before adding tests. Results so far: `internal/merge/merge.go` 97% (63 of 65, after
+adding tests for the first run's 14 survivors), `internal/recur/duedate.go` 81% (117 of 145, up from 75% after a slow-definition cross-check of every step from 1 to 7).
+The 28 survivors left were read one by one and are equivalent: the safety limits on the search loops (12x100 months,
+200 years, a few days of slack in the weekly search window), `every < 2` for `every < 1` (a step of 1 stays 1), time-of-day
+tweaks on a date-only value, and a second `sort.Ints` that `monthDays` has already done. A mutation score is not a target
+to push to 100%; it is a list to read
 
 ## Screen tests (`web/tests/ui/`)
 
@@ -84,7 +97,7 @@ nothing, because the Undo closure read a prop that no longer named the list).
 | `internal/hlc` | Clock stamps are monotonic, survive a clock going backwards, order correctly as strings, reject malformed or far-future stamps | no |
 | `internal/fracindex` | Ordering keys always fit between two neighbours, stay sorted and unique under thousands of random inserts | no |
 | `internal/merge` | Per-field last-writer-wins, conflict detection (both directions), idempotent retries, and **convergence**: 200 random seeds of three devices delivering changes in shuffled order with duplicates always end identical | no |
-| `internal/store` | Authorization (private by default, viewer/editor/owner), the four-level nesting limit and the structure audit, cross-list write attempts, per-list version numbers with 25 truly concurrent writers, incremental pulls that never skip a change, migrations | yes |
+| `internal/store` | Authorization (private by default, viewer/operator/editor/owner; `operator_test.go` runs every capability as each role and refuses the rest field by field), the four-level nesting limit and the structure audit, cross-list write attempts, per-list version numbers with 25 truly concurrent writers, incremental pulls that never skip a change, migrations | yes |
 | `internal/api` | The HTTP layer: every route requires a session (clean 401 JSON, never a redirect), session expiry/sliding/logout, tokens stored hashed, cross-origin writes refused, body and batch limits, sharing rules, the conflict inbox, and the live-update stream (who is nudged, who is not, keepalives, cleanup, the per-user cap) | yes |
 | `internal/api` (OIDC) | The Authelia login against a **fake provider that really signs RS256 tokens and enforces PKCE**: login CSRF, replayed/forged callbacks, wrong audience/issuer/nonce/expiry/signing key, missing username, open redirects, Secure cookies over HTTPS. Each protection was removed in turn to confirm a test fails. | yes |
 | `internal/reminders` | The scheduler and sender: each due reminder is announced once to every device of its owner; late and edited reminders; closed tasks, deleted reminders/lists, removed members and ten-day-old reminders are skipped; dead devices are dropped; failures retry and then give up; Snooze and Done as the server performs them; the real sender produces a VAPID-signed, encrypted request and never follows a redirect; only genuine push services are accepted as endpoints (SSRF). Five planted bugs in the due-reminder query each fail a test. | yes |
@@ -109,6 +122,29 @@ the host.
 | `tests/engine.test.ts` | The sync engine: offline work, restarts, retried pushes, sharing, concurrent edits, "use mine" conflict resolution, rejections and rebuilds, expired sessions, live nudges, and auto-sync after an edit. 12+ tests run against the real server. |
 | `tests/ui/*.test.ts` | Every screen driven like a person (see above): lists and tasks, nested tasks (zooming into a task and back out, the trail, counts across levels, the add bar adding under the level, details keeping the level, links landing on a task's level, the depth limit, importing a checklist), the progress ring, keyboard navigation (keys on a task, focus moving and returning, Esc, reordering), finished tasks staying in place with hide / move to the bottom / uncheck all / clear done at each level, the task sheet, the list menu, search, Today, Important, Reminders, notifications, connection codes, sharing, the account menu, replaced edits, add-by-voice with a hand-driven speech recognizer, start-up states, the install banner, saving a shared link, hearing when someone else finishes a task or gives you one (`tests/ui/othersdone.test.ts` feeds the app incoming changes; the Go side is `internal/api/assignnotice_test.go`, and both were broken on purpose to prove the quiet cases can fail), parents and subtasks staying in step (`tests/cascade.test.ts` checks the rules and Undo on thousands of random task trees, with and without repeating tasks, and was broken on purpose to prove it fails), quick actions and picking several tasks (with `tests/longpress.test.ts` for the hold gesture and `tests/relocate.test.ts` for move/duplicate), repeating tasks, plain-words add, assigning, the wide-screen sidebar and docked details, and long menus. |
 | `e2e/` (`./e2e.sh`) | The whole app in Chrome (reminders included: set one, see it due, Snooze and Done from the Reminders list, offline, and a real push message turned into a notification with Done/Snooze by the service worker): signed-out state, creating lists/tasks/subtasks, bulk check with undo, drag-to-reorder, and the core promise: **go offline, reload, keep working, reconnect and watch it sync**, plus an offline edit surviving a reload; and, in **two separate browsers**, sharing (the list appearing live on the other person's phone, their edit arriving without a reload, view-only locking their screen, removal) and a real edit conflict resolved with "Use mine"; also a plan four levels deep built through the details sheets, accepted by the server, reloaded, partly deleted with Undo, and a checklist imported into a list (`E2E_ONLY=nesting` runs just that). `E2E_ONLY=signedout` checks, with real layout, that on a wide window the sign-in page is centred and has no lists sidebar (screen tests cannot see layout). |
+
+**Asking the server what it would notify.** The test server (`cmd/testserver`, never part of the deployed
+image) gives each test user a fake push device and answers `POST /__test/pass?now=<time>` by running one real
+scheduler pass as if it were that moment, replying with who would have been notified about what. So
+`tests/reminderdevices.test.ts` can tick a repeating task with the real client, sync, and ask the real scheduler
+whether the old occurrence's reminder still goes off: the join between the client moving a reminder and the server
+firing it, which is where the "reminded about a task I had already done" bug lived. Planting that bug again fails
+five of its tests. What this still cannot show is the real push service and the phone's own notification handling.
+
+**The Operator role** (a person who can act on tasks but not add or restructure them) is tested at every layer:
+`internal/store/operator_test.go` and `internal/api/operator_test.go` (every capability as owner, editor, operator and
+viewer, a change judged whole, other lists out of reach, role changes, the notices, the Done button, saving a link);
+`internal/sim` (operators work and misbehave inside the multi-user simulation); `tests/operatorsync.test.ts` (real
+server, several people and devices: offline work across a role change, conflicts, forged requests);
+`tests/ui/operator.test.ts` (every screen as each role, recording exactly which fields an operator's actions send); the
+conformance vectors (the web app's field list equals the server's); and `E2E_ONLY=operator ./e2e.sh` (three real browsers:
+owner, operator, viewer). Re-planting the bugs (a server that lets an operator add, a client that does not gate) fails them.
+
+**Test people are per file.** The real-server web tests share one server and run in parallel, so a test file that shares
+lists with someone must use its own people (`test-web.sh` starts `sam`, `kim` and `lee` for `engine.test.ts`, and one set
+per other file: `rex, rita, ruth` for `reminderdevices`, `omar, opal, otto` for `operatorsync`). Two files sharing with the
+same person made `engine.test.ts` fail intermittently (it expects Kim and Lee to have no other lists): the
+"five failures in one file" that came and went for a while before the cause was found. Never reuse another file's people.
 
 Design work starts from `./shots.sh`, which seeds a realistic account (shared list,
 subtasks, overdue and finished items, a reminder) and writes PNGs of each screen

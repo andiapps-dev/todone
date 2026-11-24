@@ -56,7 +56,7 @@ export interface Member {
 export interface ListInfo {
   id: string;
   owner: Member;
-  role: 'owner' | 'editor' | 'viewer';
+  role: 'owner' | 'editor' | 'operator' | 'viewer';
   version: number;
   members: Member[];
 }
@@ -195,7 +195,7 @@ export class Api {
   async members(listId: string): Promise<Member[]> {
     return (await this.call<{ members: Member[] }>('GET', `/api/lists/${listId}/members`)).members;
   }
-  share = (listId: string, username: string, role: 'editor' | 'viewer') =>
+  share = (listId: string, username: string, role: 'editor' | 'operator' | 'viewer') =>
     this.call<void>('PUT', `/api/lists/${listId}/members/${encodeURIComponent(username)}`, { role });
   /** Tell the server which time zone this device is in (it re-times reminders that follow me). */
   reportZone = (tz: string) => this.call<{ changed: boolean }>('PUT', '/api/settings/zone', { tz });

@@ -37,7 +37,7 @@ they have signed in once.
 | `POST /api/sync/pull` | `{cursors:{listId:version}}` → `{lists, entities, removed}` |
 | `GET /api/events` | Server-sent events: `hello`, `sync` (`{"type":"list"|"access","list":id,"version":n}`), `: ping` every 20 s |
 | `GET /api/lists/{id}/members` | `{members:[{userId,username,displayName,role}]}` (404 if you cannot see the list) |
-| `PUT /api/lists/{id}/members/{username}` | `{"role":"editor"|"viewer"}` → 204. Owner only. 404 if that user has never signed in. A person newly added to the list gets a push notification ("Sam shared a list with you", the list name and whether they can edit); a role change to someone already on it is not announced, and nothing is sent if they have notifications off, are in quiet hours, or have no device registered. Sharing never waits on, or fails because of, the push. |
+| `PUT /api/lists/{id}/members/{username}` | `{"role":"editor"|"operator"|"viewer"}` → 204. An operator can tick, assign, date and annotate existing tasks but not add, delete or rename (see DESIGN.md). Owner only. 404 if that user has never signed in. A person newly added to the list gets a push notification ("Sam shared a list with you", the list name and whether they can edit); a role change to someone already on it is not announced, and nothing is sent if they have notifications off, are in quiet hours, or have no device registered. Sharing never waits on, or fails because of, the push. |
 | *(push, sync)* | A `POST /api/sync/push` that gives a task to someone other than the caller (sets `assignee` to them, or creates the task with them on it) sends that person a push notification, one per person per request ("Kim gave you a task" / "Kim gave you 5 tasks"), under the same rules as the sharing notice. Only a change that wins the merge counts; self-assignment, clearing, and repeating the same person announce nothing. The sync never waits on, or fails because of, the push. |
 | `DELETE /api/lists/{id}/members/{userId}` | 204. Owner removes anyone; a member may remove themselves. |
 | `GET /api/conflicts` | `{conflicts:[{id,listId,entityType,entityId,field,yourValue,keptValue,…}]}` |
@@ -49,7 +49,7 @@ they have signed in once.
 | `GET /api/settings`, `PUT /api/settings` | Your notification preferences `{pushEnabled, quietStart, quietEnd, tz, snoozeMinutes, digestEnabled, digestTime}` (quiet times and `digestTime` are `"HH:MM"`, quiet times may be empty for none; snooze 1-1440; the morning summary defaults to on at `07:00`). A `PUT` that leaves a field out keeps its saved value, so an older copy of the app cannot switch the summary off by accident. Invalid values are 400. |
 | `PUT /api/settings/zone` | `{tz}` an IANA zone name → `{changed}`. The app sends its device's zone; a change re-times the caller's following reminders and moves quiet hours. Unknown zone is 400. |
 | `POST /api/reminders/{id}/snooze` | `{minutes?}` (1-1440, default 10; body optional) → 204. Used by the notification's Snooze button |
-| `POST /api/reminders/{id}/done` | → 204. Completes the reminder's task; 403 for a view-only member. Used by the Done button |
+| `POST /api/reminders/{id}/done` | → 204. Completes the reminder's task; 403 for a view-only member (an operator may). Used by the Done button |
 | `GET /healthz` | `ok` |
 | `GET /signin` | A small page to sign in and run an end-to-end sync check (public; no session needed to load it) |
 
@@ -132,7 +132,8 @@ said twice are two tasks). A `newList` name matching an existing list
 the person can edit (ignoring case) reuses it, so saving to "Watch later" twice never
 makes two lists. `url` must be http(s) with a host and no spaces, control characters
 or login; `javascript:`, `data:` and `file:` are refused (a saved link is shown
-as a tappable link). A missing title falls back to the site name; titles are cut at
+as a tappable link). A task's own `url` field, written through sync, may also be a link into
+another app (`nn://note/69d90b5a50197fd9aac516dd`); see Security. A missing title falls back to the site name; titles are cut at
 500 characters and summaries at 10,000. `403` for a read-only list, `404` for a
 list the person cannot see.
 
@@ -177,7 +178,7 @@ items and where they go from the person's own lists and tasks:
   matched but flagged. Anything further off is not guessed at (it goes to review).
 - No destination (`buy milk`) → `defaultList` (default `Inbox`, made if missing). Items are split only when
   the words look like a list (a comma, or two "and"s): "salt and pepper" stays one.
-- Only lists you may edit are destinations; a viewer's list is never written to.
+- Only lists you may edit are destinations; a viewer's or an operator's list is never written to (saving a link adds a task).
 
 **Dates and reminders.** Spoken dates and times are read first, so they are not mistaken for part of a list
 name, and are taken in the zone sent as `tz` (the device's; else the person's saved zone; else the server's):

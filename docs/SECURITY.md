@@ -39,10 +39,21 @@ to confirm).
 
 ## Assigning tasks
 
-A task's `assignee` is checked on the server on every push: it must be the list owner or an editor of that list, so a
-viewer, a stranger or a made-up id is refused; clearing it is always allowed. A link typed by hand is normalised on
-the device (https added, tracking dropped, anything but http(s) refused) and then validated by the same rule as a
-shared one.
+A task's `assignee` is checked on the server on every push: it must be the list owner, an editor or an operator of that
+list, so a viewer, a stranger or a made-up id is refused; clearing it is always allowed. A link typed by hand is normalised on
+the device (https added and tracking dropped for a web address; a link into another app kept as typed; anything else
+refused) and then validated by the server's rule for a task's link (see "Links are untrusted input").
+
+## The Operator role
+
+An operator may only change certain fields of tasks that already exist (see "The Operator role" in DESIGN.md). It is
+enforced in `Store.Push`, the one place every write passes through (the app, the notification's Done button, voice and
+link capture all use it), so nothing depends on the app hiding a control. Checked in tests as each role, with requests
+sent from a real browser that bypass the app: adding, renaming, reordering, moving, deleting, trashing, starring,
+linking and repeating are refused; a change that mixes an allowed field with a forbidden one is refused whole; an
+operator cannot create a task even with only an allowed field; one cannot use the role to reach another list; a
+demoted operator's queued work is refused as read-only; and saving a link into the list (an add) is refused, as for a
+viewer. The multi-user simulation includes operators and has them try each of these as adversaries.
 
 ## Saving links: connection codes
 
@@ -59,10 +70,17 @@ Added later (see API.md). A connection code lets the browser extension add tasks
   attach an `Authorization` header cross-site without a CORS preflight, which the
   server never grants. The skip applies to capture routes only, and a bearer header on
   any other route does not bypass anything (tested).
-- **Links are untrusted input.** Only http(s) addresses with a host are stored (no
-  `javascript:`, `data:`, `file:`, no embedded login, no spaces); links open in a new
-  tab with `rel="noopener noreferrer"`. Page titles and descriptions are plain text,
-  never HTML. Server and client validate the link identically (shared test vectors).
+- **Links are untrusted input.** What the browser extension and the share sheet send must be an http(s) address with a
+  host (no embedded login, no spaces; `CheckURL`). A task's own link (`CheckLink`) may also be a link into another app,
+  `scheme://something` such as `nn://note/69d90b5a…` for Notesnook, because lists are shared and a link planted by
+  another member is one tap from the person it was shared with, schemes that can run script, read files or reach the
+  browser or system are refused outright: `javascript` (including the `javascript://x%0Aalert(1)` form), `data`,
+  `vbscript`, `file`, `blob`, `filesystem`, `about`, `view-source`, `chrome`, `chrome-extension`, `chrome-untrusted`,
+  `chrome-search`, `moz-extension`, `resource`, `intent`, `jar`, `search`, `search-ms` and anything starting `ms-`
+  (Windows handlers such as `ms-msdt`). A scheme needs two or more characters and the `//` (so `mailto:`, `tel:` and
+  a one-letter drive are out), and no login in it. A web link opens in a new tab with `rel="noopener noreferrer"`; an
+  app link opens in place (a new tab would be left empty), and the browser asks before it launches an app. Page titles
+  and descriptions are plain text, never HTML. Server and client validate the link identically (shared test vectors).
 - **The default list is checked on the server, twice.** Saving the choice refuses any list the person cannot add to, and
   reading it leaves out a list they have since lost (removed, demoted to view-only, deleted), so nothing is ever saved
   somewhere they cannot see. The capture itself re-checks permission regardless of what the extension was told.

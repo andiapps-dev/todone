@@ -21,26 +21,27 @@ func nestingScenarios() {
 	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1`, 3*time.Second), "a list with one task, with no › (nothing under it yet)")
 	check(waitJS(sam, `!document.querySelector('.zoom-go')`, 1*time.Second), "a plain list has no › and nothing extra")
 
-	// Build Party > Day of > At home > Pies, each step from the details of the one above.
-	openTask(sam, `document.querySelector('li.task .task-main')`)
-	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open Party")
+	// Build Party > Day of > At home > Pies: each is added on the page of the one above, then that page is entered.
+	zoomTask(sam, `document.querySelector('li.task .task-main')`)
+	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label^="New task under"]`, chromedp.ByQuery)), "go into Party")
 	for _, step := range []struct{ title, next string }{{"Day of", "Day of"}, {"At home", "At home"}, {"Pies", "Pies"}} {
-		typeInto(sam, `input[aria-label="New subtask"]`, step.title)
-		check(waitJS(sam, fmt.Sprintf(`[...document.querySelectorAll('.sheet li.sub .sub-title')].some(t => t.textContent === %q)`, step.title), 3*time.Second), "%q is added under the task above", step.title)
+		typeInto(sam, `input[aria-label^="New task under"]`, step.title)
+		check(waitJS(sam, fmt.Sprintf(`document.querySelectorAll('ul.tasks > li.task').length === 1 && document.querySelector('ul.tasks > li.task .title').textContent.trim() === %q`, step.title), 3*time.Second), "%q is added under the task above", step.title)
 		if step.title == "Pies" {
+			openTask(sam, `document.querySelector('ul.tasks > li.task .task-main')`) // the details of the fourth level
+			must(chromedp.Run(sam, chromedp.WaitVisible(`.crumbs, .sheet .sheet-title`, chromedp.ByQuery)), "open "+step.title)
 			break
 		}
-		click(sam, fmt.Sprintf(`[...document.querySelectorAll('.sheet li.sub button[aria-label^="Details for"]')].find(b => b.getAttribute('aria-label').includes(%q))`, step.title))
-		must(chromedp.Run(sam, chromedp.WaitVisible(`.crumbs`, chromedp.ByQuery)), "open "+step.title)
+		zoomTask(sam, `document.querySelector('ul.tasks > li.task .task-main')`)
+		must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label^="New task under"]`, chromedp.ByQuery)), "go into "+step.title)
 	}
-	click(sam, `document.querySelector('.sheet li.sub button[aria-label^="Details for"]')`) // Pies, the fourth level
 	check(waitJS(sam, `document.querySelector('.sheet .sheet-title')?.value === 'Pies' && document.querySelectorAll('.crumbs .crumb').length === 2 && !!document.querySelector('.crumbs .crumb-more')`, 3*time.Second), "the fourth level opens, with the last two tasks above it in the trail and the first folded into a …")
 	check(waitJS(sam, `[...document.querySelectorAll('.crumbs .crumb')].map(c => c.textContent.trim()).join('>') === 'Day of>At home'`, 2*time.Second), "the trail names them outermost first")
-	check(waitJS(sam, `!!document.querySelector('input[aria-label="New subtask"]') && !document.querySelector('.deepest')`, 2*time.Second), "four levels down is nowhere near the limit, so a subtask can still be added")
+	check(waitJS(sam, `!document.querySelector('input[aria-label="New subtask"]')`, 2*time.Second), "the details of a task have no field for subtasks, at any level")
 
 	// Back up the trail: the first step shown opens that task.
 	click(sam, `document.querySelectorAll('.crumbs .crumb')[0]`)
-	check(waitJS(sam, `document.querySelector('.sheet .sheet-title')?.value === 'Day of' && /1 of 3|0 of 2/.test(document.querySelector('.subs-total')?.innerText ?? '')`, 3*time.Second), "a step in the trail opens that task, which counts everything beneath it")
+	check(waitJS(sam, `document.querySelector('.sheet .sheet-title')?.value === 'Day of' && /(1 of 3|0 of 2) done/.test(document.querySelector('.subs-link')?.innerText ?? '')`, 3*time.Second), "a step in the trail opens that task, which counts everything beneath it")
 
 	// Back in the list: closing the details of the deepest task lands on the level it is in, At home.
 	eval(sam, `location.hash = location.hash.replace(/\/t\/.*/, '')`, nil)

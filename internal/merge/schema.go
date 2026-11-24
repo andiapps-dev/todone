@@ -73,7 +73,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"description": {Validate: str(0, 10000)},
 		"completed":   {Validate: boolean},
 		"important":   {Validate: boolean},           // starred; shared by everyone on the list
-		"url":         {Validate: nullable(httpURL)}, // a saved link (Review/Watch later); null = none
+		"url":         {Validate: nullable(linkURL)}, // a saved link (Review/Watch later), web or into another app; null = none
 		"due_date":    {Validate: nullable(date)},
 		"assignee":    {Validate: nullable(uuid)}, // who it is for (a list member's id); null = nobody
 		// A repeating task: when it is completed it is not finished but moves to its next due date (see
@@ -125,6 +125,30 @@ var Schemas = map[string]map[string]FieldSpec{
 		"done_mode":          {Validate: oneOf(DoneModes)},
 		"hide_done_subtasks": {Validate: boolean},
 	},
+}
+
+// OperatorTaskFields are the only task fields a list's operator may write. An operator acts on the tasks that are
+// already there: ticking them off (completed, and for a repeating task its next due_date and last_done), giving them to
+// someone (assignee), and setting the date and notes. Everything else about a task (its title, where it sits, whether it
+// exists, its link, star and repeat rules) is the editors', and an operator cannot create a task at all.
+// A test fails for any task field that is in neither this set nor OperatorDeniedTaskFields, so adding a field means
+// deciding which side it is on.
+var OperatorTaskFields = map[string]bool{"completed": true, "assignee": true, "due_date": true, "last_done": true, "description": true}
+
+// OperatorDeniedTaskFields are the task fields an operator may not write (see OperatorTaskFields).
+var OperatorDeniedTaskFields = map[string]bool{
+	"list_id": true, "parent_id": true, "title": true, "important": true, "url": true, "repeat": true, "repeat_every": true,
+	"repeat_days": true, "position": true, "deleted": true, "trashed": true,
+}
+
+// OperatorRefusal reports why an operator may not make c to an existing task, or "" if they may.
+func OperatorRefusal(c Change) string {
+	for _, name := range sortedFields(c.Fields) {
+		if !OperatorTaskFields[name] {
+			return fmt.Sprintf("an operator cannot change a task's %s", strings.ReplaceAll(name, "_", " "))
+		}
+	}
+	return ""
 }
 
 var uuidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -216,13 +240,8 @@ const MaxURLLength = 2048
 // show as a link: absolute, with a host, no control characters, and above all
 // not javascript:, data: or file:, which would run or read things when tapped.
 func CheckURL(s string) error {
-	if s == "" || len(s) > MaxURLLength {
-		return fmt.Errorf("must be 1-%d characters", MaxURLLength)
-	}
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f || r == ' ' {
-			return errors.New("must not contain spaces or control characters")
-		}
+	if err := checkURLText(s); err != nil {
+		return err
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
@@ -231,12 +250,64 @@ func CheckURL(s string) error {
 	return nil
 }
 
-func httpURL(v json.RawMessage) error {
+// checkURLText is the part every saved link must pass: a sensible length and no spaces or control characters.
+func checkURLText(s string) error {
+	if s == "" || len(s) > MaxURLLength {
+		return fmt.Errorf("must be 1-%d characters", MaxURLLength)
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == ' ' {
+			return errors.New("must not contain spaces or control characters")
+		}
+	}
+	return nil
+}
+
+// appLinkRE is the shape of a link to another app: a scheme of two or more letters, digits, "+", "-" or ".", then
+// "://" and something after it ("nn://note/69d90b5a"). Without the "//" it would also let in javascript:, data: and
+// mailto:, none of which are meant to be saved here.
+var appLinkRE = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]{1,31})://(.+)$`)
+
+// blockedSchemes can run script, read local files, or reach into the browser or the system when opened, so a link
+// to one is refused however it is written. The list matters because lists are shared: a link someone else planted is
+// one tap away from the person it was shared with. (javascript://x%0Aalert(1) runs script, which is why the "//" in
+// appLinkRE is not protection enough on its own.)
+var blockedSchemes = map[string]bool{
+	"javascript": true, "data": true, "vbscript": true, "file": true, "blob": true, "filesystem": true,
+	"about": true, "view-source": true, "chrome": true, "chrome-extension": true, "chrome-untrusted": true,
+	"chrome-search": true, "moz-extension": true, "resource": true, "intent": true, "jar": true,
+	"search-ms": true, "search": true,
+}
+
+// CheckLink reports whether s may be saved as a task's link: an http(s) address (as CheckURL), or a link into
+// another app such as nn://note/69d90b5a50197fd9aac516dd (Notesnook) that opens it when tapped.
+func CheckLink(s string) error {
+	if err := checkURLText(s); err != nil {
+		return err
+	}
+	m := appLinkRE.FindStringSubmatch(s)
+	if m == nil || strings.EqualFold(m[1], "http") || strings.EqualFold(m[1], "https") {
+		if err := CheckURL(s); err != nil {
+			return errors.New("must be a web address or a link into an app, like nn://note/123")
+		}
+		return nil
+	}
+	scheme := strings.ToLower(m[1])
+	if blockedSchemes[scheme] || strings.HasPrefix(scheme, "ms-") {
+		return fmt.Errorf("links that start with %s:// are not allowed", scheme)
+	}
+	if authority, _, _ := strings.Cut(strings.NewReplacer("?", "/", "#", "/").Replace(m[2]), "/"); strings.Contains(authority, "@") {
+		return errors.New("must not contain a login")
+	}
+	return nil
+}
+
+func linkURL(v json.RawMessage) error {
 	s, err := asString(v)
 	if err != nil {
 		return err
 	}
-	return CheckURL(s)
+	return CheckLink(s)
 }
 
 // intBetween accepts a whole number from lo to hi.

@@ -14,7 +14,7 @@ import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
 import * as frac from './fracindex';
 import { Clock, parse as parseStamp } from './hlc';
 import type { Person } from './whose';
-import { MAX_TASK_DEPTH, SCHEMAS, TRASH_DAYS } from './schema';
+import { MAX_TASK_DEPTH, OPERATOR_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
@@ -351,9 +351,18 @@ export class Engine {
     return this.lists.get(listId)?.role;
   }
 
+  /** Whether the person can do everything to this list's tasks: add, delete, rename, move, reorder (owner and editors). */
   canEdit(listId: string): boolean {
     const r = this.role(listId);
     return r === 'owner' || r === 'editor';
+  }
+
+  /**
+   * Whether the person can act on the tasks that are there: tick them, give them to someone, set their date and notes.
+   * The owner and editors can, and so can an operator, who can do nothing else to a task (see OPERATOR_TASK_FIELDS).
+   */
+  canWork(listId: string): boolean {
+    return this.canEdit(listId) || this.role(listId) === 'operator';
   }
 
   listInfo(listId: string): ListInfo | undefined {
@@ -781,7 +790,18 @@ export class Engine {
   }
 
   private requireEditable(listId: string): void {
-    if (!this.canEdit(listId)) throw new Error('this list is read-only for you');
+    if (!this.canEdit(listId)) throw new Error(this.role(listId) === 'operator' ? 'an operator can tick tasks off, assign them and change dates and notes, not this' : 'this list is read-only for you');
+  }
+
+  /** For what an operator may do as well as an editor: ticking, dates, notes, giving a task to someone. */
+  private requireWork(listId: string): void {
+    if (!this.canWork(listId)) throw new Error('this list is read-only for you');
+  }
+
+  /** For changing particular fields of a task: an editor may change any, an operator only OPERATOR_TASK_FIELDS. */
+  private requireFields(listId: string, fields: string[]): void {
+    if (this.role(listId) === 'operator' && fields.every((f) => OPERATOR_TASK_FIELDS.has(f))) return;
+    this.requireEditable(listId);
   }
 
   createList(name: string): string {
@@ -1195,7 +1215,7 @@ export class Engine {
    * ready to use again. Returns how many were unticked, and an undo.
    */
   uncheckAll(listId: string, parent: string | null = null): { count: number; undo: () => void } {
-    this.requireEditable(listId);
+    this.requireWork(listId);
     let ids: string[];
     if (parent) {
       const p = this.task(parent);
@@ -1249,7 +1269,7 @@ export class Engine {
   private edit(taskId: string, kv: [string, unknown][]): void {
     const t = this.task(taskId);
     if (!t) throw new Error('unknown task');
-    this.requireEditable(t.listId);
+    this.requireFields(t.listId, kv.map(([f]) => f));
     this.commit([this.mk(TYPE_TASK, taskId, kv)], t.listId);
   }
 
@@ -1279,7 +1299,7 @@ export class Engine {
       this.edit(id, [['completed', done]]);
       return { next: null, undo: () => this.edit(id, [['completed', !done]]), moved: 0 };
     }
-    this.requireEditable(t.listId);
+    this.requireWork(t.listId);
     const subs = this.descendants(id).filter((s) => s.completed);
     // This person's reminders were for the occurrence just finished. The task stays open, so left alone they would
     // still fire for it. Ones set for "the due day" follow the new date; other one-off ones are carried on by as many
@@ -1382,11 +1402,11 @@ export class Engine {
     return { next: first.next, also, reopened, subsTicked, subsUnticked, remindersMoved, undo: () => [...undos].reverse().forEach((u) => u()) };
   }
 
-  /** The people a task in this list can be given to (the owner and editors), me first; empty on a list that is not shared. */
+  /** The people a task in this list can be given to (the owner, editors and operators), me first; empty on a list that is not shared. */
   assignable(listId: string): { userId: string; name: string }[] {
     const info = this.lists.get(listId);
     if (!info || (info.members.length === 0 && info.role === 'owner')) return [];
-    const people = [info.owner, ...info.members.filter((m) => m.role === 'editor')];
+    const people = [info.owner, ...info.members.filter((m) => m.role === 'editor' || m.role === 'operator')];
     const out = people.map((m) => ({ userId: m.userId, name: this.personName(m.userId) }));
     return out.sort((a, b) => Number(b.userId === this.userId) - Number(a.userId === this.userId) || a.name.localeCompare(b.name));
   }
@@ -1400,7 +1420,7 @@ export class Engine {
   setDue(id: string, due: string | null): void {
     const t = this.task(id);
     if (!t) throw new Error('unknown task');
-    this.requireEditable(t.listId);
+    this.requireWork(t.listId);
     this.commit([this.mk(TYPE_TASK, id, [['due_date', due]]), ...this.dueFits(id, due).map((f) => this.mk(TYPE_REMINDER, f.id, [['remind_at', f.now]]))], t.listId);
   }
 
@@ -1450,7 +1470,7 @@ export class Engine {
     const prev = new Map<string, { due: string | null; listId: string }>();
     for (const id of ids) {
       const t = this.task(id);
-      if (t && !t.deleted && this.canEdit(t.listId) && t.due !== due) prev.set(id, { due: t.due, listId: t.listId });
+      if (t && !t.deleted && this.canWork(t.listId) && t.due !== due) prev.set(id, { due: t.due, listId: t.listId });
     }
     const group = (pick: (id: string, p: { due: string | null; listId: string }) => unknown) => {
       const byList = new Map<string, Change[]>();
@@ -1492,7 +1512,7 @@ export class Engine {
   setAllSubtasks(parent: string, done: boolean): () => void {
     const p = this.task(parent);
     if (!p) throw new Error('unknown task');
-    this.requireEditable(p.listId);
+    this.requireWork(p.listId);
     const prev = new Map<string, boolean>();
     const changes: Change[] = [];
     for (const s of this.descendants(parent)) {
@@ -1519,7 +1539,8 @@ export class Engine {
   overwrite(type: string, id: string, field: string, value: unknown): void {
     const listId = this.listOf.get(key(type, id));
     if (!listId) throw new Error('that item is no longer available');
-    if (type === TYPE_LIST ? this.role(listId) !== 'owner' : !this.canEdit(listId)) {
+    const allowed = type === TYPE_LIST ? this.role(listId) === 'owner' : this.canEdit(listId) || (type === TYPE_TASK && this.role(listId) === 'operator' && OPERATOR_TASK_FIELDS.has(field)) || (type !== TYPE_TASK && this.canWork(listId));
+    if (!allowed) {
       throw new Error('you can no longer change that');
     }
     this.commit([this.mk(type, id, [[field, value]])], listId);

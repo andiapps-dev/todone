@@ -457,6 +457,54 @@ func TestAReadOnlyMemberIsNotOfferedADoneButton(t *testing.T) {
 	}
 }
 
+func TestAnOperatorKeepsTheDoneButtonAndItWorks(t *testing.T) {
+	// An operator may tick tasks off, so the Done button on their reminder is offered (unlike a viewer's) and the
+	// server completes the task for them. The same push path enforces what else they may not do.
+	w := newWorld(t)
+	oscar := w.user("oscar")
+	w.subscribe(oscar, "https://push.example/oscar")
+	sc := w.listWithTask(w.sam, "Shared", w.now.Add(time.Hour))
+	if err := st.SetMember(ctx, w.sam.ID, sc.list, oscar.ID, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	oc, _ := hlc.New("oscarphone")
+	rid := uuid.NewString()
+	res, _ := st.Push(ctx, oscar.ID, []merge.Change{{Type: merge.TypeReminder, ID: rid, Fields: map[string]merge.FieldState{
+		"task_id":   {Value: jv(sc.task), Stamp: oc.Now()},
+		"remind_at": {Value: jv(w.now.Add(time.Hour).UTC().Format(time.RFC3339)), Stamp: oc.Now()},
+	}}})
+	if !res[0].OK {
+		t.Fatal(res[0].Error)
+	}
+	w.now = w.now.Add(2 * time.Hour)
+	w.pass()
+	var offered bool
+	for _, c := range w.snd.calls {
+		if c.sub.UserID == oscar.ID {
+			offered = true
+			if c.payload.NoDone {
+				t.Error("an operator lost the Done button")
+			}
+		}
+	}
+	if !offered {
+		t.Fatal("the operator was not notified")
+	}
+	if err := st.CompleteReminderTask(ctx, oscar.ID, rid); err != nil {
+		t.Fatalf("Done for an operator: %v", err)
+	}
+	r, _ := st.Pull(ctx, oscar.ID, nil)
+	var done bool
+	for _, e := range r.Entities {
+		if e.ID == sc.task {
+			_ = json.Unmarshal(e.Fields["completed"].Value, &done)
+		}
+	}
+	if !done {
+		t.Fatal("Done did not complete the task")
+	}
+}
+
 func TestSubscriptionFollowsWhoeverSignsInOnADevice(t *testing.T) {
 	w := newWorld(t)
 	kim := w.user("kim")

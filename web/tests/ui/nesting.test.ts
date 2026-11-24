@@ -280,7 +280,8 @@ describe('seeing the tree in a list', () => {
     const t = await plan();
     await goInto('Party'); // zoomed into Party; its details open from the Details button
     await ui.click(ui.$('.zoom-details'));
-    await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for “Day of”"]'));
+    ui.app.openTask(t.list, t.dayOf); // from the details of Party to the details of Day of
+    await ui.settle();
     expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Day of');
     expect(heading()).toBe('Party'); // not jumped to the level Day of lives in
     expect(location.hash).toBe(`#/l/${t.list}/z/${t.party}/t/${t.dayOf}`);
@@ -290,7 +291,8 @@ describe('seeing the tree in a list', () => {
     const t = await plan();
     await ui.click(row('Party')!.querySelector('.row-more'));
     await ui.clickText('.action-list button', 'Open details'); // Party's details over the top of the list
-    await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for “Day of”"]'));
+    ui.app.openTask(t.list, t.dayOf);
+    await ui.settle();
     expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Day of');
     expect(ui.$('.zoom-head')).toBeNull(); // the list behind is still the top
     expect(location.hash).toBe(`#/l/${t.list}/t/${t.dayOf}`);
@@ -382,23 +384,23 @@ describe('the details of a nested task', () => {
     expect(ui.$('.crumbs .parent-link')!.textContent!.trim()).toBe('Day of');
   });
 
-  it('shows its own subtasks, each with how much is under it, and the total across all levels', async () => {
+  it('says how far along its subtasks are, counting every level, and leaves listing them to its own page', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/t/${t.party}`);
-    expect(ui.$('.subs-section h2')!.textContent).toBe('Subtasks · 0/2');
-    expect(ui.$('.subs-total')!.textContent).toBe('0 of 6 done, counting every level');
-    const rows = ui.$$('.sheet li.sub');
-    expect(rows.map((r) => r.querySelector('.sub-title')!.textContent!.trim())).toEqual(['Day of', 'Before']);
-    expect(rows[0].querySelector('.chips')!.textContent).toContain('☑ 0/4');
-    expect(rows[1].querySelector('.chips')).toBeNull();
+    expect(ui.$('.sheet .subs-link')!.textContent).toContain('0 of 6 done');
+    expect(ui.$('.sheet li.sub')).toBeNull();
+    await ui.click(ui.$('.sheet .subs-link'));
+    expect(location.hash).toBe(`#/l/${t.list}/z/${t.party}`);
+    const rows = ui.$$('ul.tasks > li.task .title').map((r) => r.textContent!.trim());
+    expect(rows).toEqual(['Day of', 'Before']);
   });
 
   it('opens a subtask in turn, all the way down', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/t/${t.party}`);
-    await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for “Day of”"]'));
-    await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for “At home”"]'));
-    await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for “Pies”"]'));
+    await ui.go(`#/l/${t.list}/t/${t.dayOf}`);
+    await ui.go(`#/l/${t.list}/t/${t.atHome}`);
+    await ui.go(`#/l/${t.list}/t/${t.pies}`);
     expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Pies');
     expect(ui.$$('.crumbs .crumb')).toHaveLength(2); // the last two; the first is folded into a "…"
   });
@@ -406,28 +408,38 @@ describe('the details of a nested task', () => {
   it('lets a subtask take subtasks of its own, up to the limit, then says why not', async () => {
     await plan();
     const c = chainToLimit();
-    await ui.go(`#/l/${c.list}/t/${c.ids[MAX_TASK_DEPTH - 2]}`); // one above the last level
-    expect(ui.$('.sheet input[aria-label="New subtask"]')).not.toBeNull();
-    await ui.type(ui.$('.sheet input[aria-label="New subtask"]'), 'Tables'); // the last level
-    ui.$<HTMLInputElement>('.sheet input[aria-label="New subtask"]')!.form!.requestSubmit();
-    await ui.settle();
-    await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for “Tables”"]'));
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Tables');
-    expect(ui.$('.sheet input[aria-label="New subtask"]')).toBeNull();
-    expect(ui.$('.deepest')!.textContent).toContain(`as deep as tasks go (${MAX_TASK_DEPTH} levels)`);
-    expect(ui.$('.deepest')!.textContent).toContain('beside this task');
+    await ui.go(`#/l/${c.list}/z/${c.ids[MAX_TASK_DEPTH - 2]}`); // one above the last level
+    const above = ui.app.engine!.task(c.ids[MAX_TASK_DEPTH - 2])!.title;
+    expect(ui.$('input[aria-label^="New task under"]')).not.toBeNull();
+    await ui.add(`New task under “${above}”`, 'Tables'); // the last level
+    const tables = ui.app.engine!.tasks(c.list, c.ids[MAX_TASK_DEPTH - 2]).find((x) => x.title === 'Tables')!.id;
+    await ui.go(`#/l/${c.list}/z/${tables}`);
+    expect(ui.$('input[aria-label^="New task under"]')).toBeNull(); // nowhere deeper to go
+    expect(ui.text()).toContain(`Tasks go ${MAX_TASK_DEPTH} levels deep, and this is the deepest.`);
   });
 
-  it('Check all reaches every level under the task and says how many, and Undo puts them back', async () => {
+  it("Check all, in the menu of the task's own page, reaches every level under it, says how many, and Undo puts them back", async () => {
     const t = await plan();
-    await ui.go(`#/l/${t.list}/t/${t.party}`);
-    await ui.clickText('.bulk .link-btn', 'Check all');
+    await ui.go(`#/l/${t.list}/z/${t.party}`);
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    expect(ui.find('[role="menuitem"]', 'Check all')!.textContent).toContain('Check all (6)');
+    await ui.clickText('[role="menuitem"]', 'Check all');
     expect(ui.$('.toast')!.textContent).toContain('Checked 6 subtasks');
     expect(ui.app.engine!.progress(t.party)).toEqual({ done: 6, total: 6 });
     expect(ui.app.engine!.task(t.party)!.completed).toBe(false); // not the task itself
     expect(ui.app.engine!.task(t.other)!.completed).toBe(false); // nor anything outside it
     await ui.click(ui.$('.toast .link'));
     expect(ui.app.engine!.progress(t.party).done).toBe(0);
+  });
+
+  it('Check all is only offered where there is something to check', async () => {
+    const t = await plan();
+    ui.app.engine!.setAllSubtasks(t.party, true);
+    await ui.go(`#/l/${t.list}/z/${t.party}`);
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    const items = ui.$$('[role="menuitem"]').map((b) => b.textContent!.trim());
+    expect(items.some((t) => t.startsWith('Check all'))).toBe(false);
+    expect(items).toContain('Uncheck all');
   });
 
   it('deleting a task with things under it says how many go with it, and Undo brings them all back', async () => {

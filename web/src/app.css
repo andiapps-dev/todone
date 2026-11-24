@@ -156,7 +156,7 @@ select option { background-color: var(--surface); color: var(--fg); }
 .composer-send:disabled { background: var(--line-strong); color: var(--surface); cursor: default; }
 
 /* ---------- lists ---------- */
-ul.lists, ul.tasks, ul.sub-list, ul.reminders, ul.conflicts { list-style: none; margin: 0; padding: 0; }
+ul.lists, ul.tasks, ul.reminders, ul.conflicts { list-style: none; margin: 0; padding: 0; }
 ul.lists { display: grid; gap: 10px; margin-top: 8px; }
 .list-card { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; min-height: 72px; text-decoration: none; padding: 16px 18px; }
 .list-card.done { opacity: 0.65; }
@@ -213,15 +213,9 @@ textarea.notes { display: block; width: 100%; max-width: 100%; resize: vertical;
 /* A date-and-time field needs about 200px to show its text. On a narrow phone it is wrapped under its label instead of being squeezed until the text is clipped away. */
 .field-row.wraps { flex-wrap: wrap; }
 .field-row.wraps input[type='datetime-local'] { flex: 1 1 200px; min-width: 200px; text-align: left; padding-left: 0; }
-.subs-section { display: grid; gap: 4px; }
+.subs-section { display: grid; gap: 8px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; }
 .section-head h2 { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); }
-.bulk { display: inline-flex; }
-ul.sub-list { display: grid; }
-li.sub { display: flex; align-items: center; gap: 12px; min-height: 48px; border-bottom: 1px solid var(--line); }
-li.sub.done .sub-title { color: var(--dim); text-decoration: line-through; }
-.sub-title { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; }
-.sub-edit { flex: 1; min-width: 0; min-height: 40px; border: 0; border-bottom: 2px solid var(--accent); background: none; }
 .inline-add { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--dim); }
 .inline-add input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; }
 .inline-add input:focus { outline: none; }
@@ -313,7 +307,6 @@ p.dim.small a { color: var(--accent); }
 .hidden-note { margin: 12px 4px; }
 ul.tasks.inline { margin-top: 4px; }
 .parent-link { display: block; margin: -4px 0 8px; padding: 6px 0; text-align: left; }
-li.sub .chips { display: flex; gap: 6px; flex: none; }
 
 /* ---- search ---- */
 .search-box { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; }
@@ -524,9 +517,6 @@ li.task.parent > .task-line .title { font-weight: 600; }
 .crumb-more { color: var(--dim); font-weight: 700; cursor: default; }
 .crumb { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 2.5em; max-width: 12em; min-height: 36px; font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb-sep { color: var(--line-strong); }
-.deepest { margin: 8px 0 0; }
-.subs-total { margin: -2px 0 6px; }
-.bulk .link-btn { white-space: nowrap; }
 /* The list and the tasks above, in a search result or reminder: one line, cut with an ellipsis (full text on hold). */
 .chip-s.path { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

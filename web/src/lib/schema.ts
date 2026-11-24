@@ -45,6 +45,38 @@ const httpUrl = (v: unknown): string | null => {
   return null;
 };
 
+/** What can run script, read files or reach into the browser or system when opened, so is never saved as a link. Mirrors Go's blockedSchemes. */
+const BLOCKED_SCHEMES = new Set([
+  'javascript', 'data', 'vbscript', 'file', 'blob', 'filesystem', 'about', 'view-source', 'chrome', 'chrome-extension',
+  'chrome-untrusted', 'chrome-search', 'moz-extension', 'resource', 'intent', 'jar', 'search-ms', 'search',
+]);
+const APP_LINK = /^([A-Za-z][A-Za-z0-9+.-]{1,31}):\/\/(.+)$/s;
+
+/**
+ * A task's link: an http(s) address (as above), or a link into another app such as nn://note/69d90b5a50197fd9aac516dd.
+ * Mirrors Go's CheckLink.
+ */
+export const linkUrl = (v: unknown): string | null => {
+  if (typeof v !== 'string') return 'must be a string';
+  const bytes = enc.encode(v).length;
+  if (bytes < 1 || bytes > 2048) return 'must be 1-2048 characters';
+  if (/[\u0000-\u0020\u007f]/.test(v)) return 'must not contain spaces or control characters';
+  const m = APP_LINK.exec(v);
+  if (!m || /^https?$/i.test(m[1])) return httpUrl(v) === null ? null : 'must be a web address or a link into an app, like nn://note/123';
+  const scheme = m[1].toLowerCase();
+  if (BLOCKED_SCHEMES.has(scheme) || scheme.startsWith('ms-')) return `links that start with ${scheme}:// are not allowed`;
+  const authority = m[2].replace(/[?#]/g, '/').split('/')[0];
+  if (authority.includes('@')) return 'must not contain a login';
+  return null;
+};
+
+/**
+ * The task fields a list's operator may write: they act on the tasks that are there (tick them, give them to someone,
+ * set the date and notes) but cannot add, delete, rename, move or reorder them. Mirrors Go's merge.OperatorTaskFields;
+ * the conformance vectors fail if the two disagree. The server refuses anything else, so the app hides it.
+ */
+export const OPERATOR_TASK_FIELDS: ReadonlySet<string> = new Set(['completed', 'assignee', 'due_date', 'last_done', 'description']);
+
 /** Colours a list can be given (empty = none), and ways finished tasks can be shown. */
 export const LIST_COLORS = ['', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'] as const;
 export const REPEATS = ['', 'daily', 'weekly', 'monthly'] as const;
@@ -149,7 +181,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     description: { validate: str(0, 10000) },
     completed: { validate: boolean },
     important: { validate: boolean }, // starred; shared by everyone on the list
-    url: { validate: nullable(httpUrl) }, // a saved link (Review/Watch later); null = none
+    url: { validate: nullable(linkUrl) }, // a saved link (Review/Watch later), web or into another app; null = none
     due_date: { validate: nullable(date) },
     assignee: { validate: nullable(uuid) }, // who it is for (a list member's user id); null = nobody
     // A repeating task: completing it moves it to its next due date instead of finishing it (lib/recurtask.ts).

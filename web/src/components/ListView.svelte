@@ -3,7 +3,8 @@
   import { dragSort } from '../lib/dragsort';
   import { badgesFor, effectiveWhose, getWhose, setWhose, type Whose } from '../lib/whose';
   import WhoseFilter from './WhoseFilter.svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
+  import { isWide } from '../lib/wide';
   import { usingKeyboard } from '../lib/focusmode';
   import { loadHideDone, saveHideDone } from '../lib/hidedone';
   import { rowKeyAction } from '../lib/rowkeys';
@@ -86,6 +87,21 @@
       app.shownZoom = null;
     };
   });
+  // On a wide screen, going into a task that has no subtasks shows its details beside the page: with nothing to list
+  // the page is empty, and the details are what there is to see. Only going in does it, whether from this list (a ›)
+  // or from another place (Today, Search, a reminder): the level a page shows just after it loads (a reload, or the
+  // place put back on launch) and a link that already names a task's details are left as they are, and closing the
+  // details does not bring them back.
+  let seenLevel: string | null | undefined;
+  $effect(() => {
+    const now = zoom?.id ?? null;
+    const first = seenLevel === undefined;
+    // The first level this page shows counts as going in when the person got here by moving around the app.
+    const wentIn = first ? untrack(() => app.navigations) > 0 && now !== null : now !== seenLevel;
+    seenLevel = now;
+    if (!wentIn || !now || taskId || !isWide()) return;
+    if (app.engine!.tasks(id, now).length === 0) untrack(() => app.openTask(id, now));
+  });
   // Going into a task starts at the top of what is there; coming back out lands where you were in the level you left.
   const scrolls = new LevelScroll();
   let lastZoom: string | null = null;
@@ -165,7 +181,7 @@
         app.goUp();
         break;
       case 'tick':
-        if (!view?.canEdit) break;
+        if (!view?.canWork) break;
         app.toggleDone(taskId, !t.completed);
         app.announce(`${t.title}: ${t.completed ? 'not done' : 'done'}`);
         void focusTask(taskId);
@@ -224,6 +240,7 @@
       name: e.listName(id),
       role: e.role(id),
       canEdit: e.canEdit(id),
+      canWork: e.canWork(id),
       sort: e.sortMode(id),
       shared: everyone,
       people,
@@ -308,6 +325,22 @@
     app.run(() => {
       const { count, undo } = app.engine!.moveDoneToBottom(id, zoom?.id ?? null);
       if (count > 0) app.say(`Moved ${count} done ${count === 1 ? 'task' : 'tasks'} to the bottom`, () => app.run(undo));
+    });
+  }
+
+  /** The unfinished subtasks under the task being looked at, at every level. */
+  const openBelow = $derived.by(() => {
+    app.version;
+    return zoom ? app.engine!.descendants(zoom.id).filter((t) => !t.completed).length : 0;
+  });
+  function checkAll(): void {
+    if (!zoom) return;
+    const parent = zoom.id;
+    app.run(() => {
+      const n = app.engine!.descendants(parent).filter((t) => !t.completed).length;
+      if (n === 0) return;
+      const undo = app.engine!.setAllSubtasks(parent, true);
+      app.say(`Checked ${n} subtask${n === 1 ? '' : 's'}`, () => app.run(undo));
     });
   }
 
@@ -398,18 +431,21 @@
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>{/if}
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}>{zoom ? 'Import here…' : 'Import a checklist…'}</button>{/if}
             {/if}
+            {#if view.canWork && zoom && openBelow > 0}
+              <button role="menuitem" onclick={() => { close(); checkAll(); }}>Check all ({openBelow})</button>
+            {/if}
             {#if view.doneCount > 0 || hideDone}
               <div class="menu-label">Done tasks</div>
               <!-- A plain item that says what it will do (not a tick-box), so the four items of this section line up. -->
               <button role="menuitem" onclick={() => { close(); toggleHideDone(); }}>{hideDone ? 'Show done' : 'Hide done'}{view.doneCount > 0 ? ` (${view.doneCount})` : ''}</button>
-              {#if view.canEdit}
-                {#if view.sort === 'manual' && view.doneAbove}
-                  <button role="menuitem" onclick={() => { close(); moveDoneDown(); }}>Move done to bottom</button>
-                {/if}
-                {#if view.doneCount > 0}
-                  <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
-                  <button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}>Clear done ({view.doneCount})</button>
-                {/if}
+              {#if view.canEdit && view.sort === 'manual' && view.doneAbove}
+                <button role="menuitem" onclick={() => { close(); moveDoneDown(); }}>Move done to bottom</button>
+              {/if}
+              {#if view.canWork && view.doneCount > 0}
+                <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
+              {/if}
+              {#if view.canEdit && view.doneCount > 0}
+                <button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}>Clear done ({view.doneCount})</button>
               {/if}
             {/if}
           {/snippet}
@@ -433,7 +469,7 @@
               <div class="menu-label scope">This task: “{zoom.title}”</div>
               <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id); }}>Task actions…</button>
             {/if}
-            {#if view.canEdit || view.doneCount > 0 || hideDone}
+            {#if view.canWork || view.doneCount > 0 || hideDone}
               <div class="menu-label scope">Subtasks of “{zoom.title}”</div>
               {@render level()}
             {/if}
@@ -458,7 +494,7 @@
       {summary}{#if view.stats.overdue > 0}<span class="overdue">&nbsp;·&nbsp;{view.stats.overdue} overdue</span>{/if}
     </span>
     {#if view.role !== 'owner'}
-      <span class="badge">{view.role === 'viewer' ? 'view only' : `shared by ${view.info?.owner.displayName || view.info?.owner.username}`}</span>
+      <span class="badge">{view.role === 'viewer' ? 'view only' : `${view.role === 'operator' ? 'operator · ' : ''}shared by ${view.info?.owner.displayName || view.info?.owner.username}`}</span>
     {/if}
     {#if view.stats.tasks > 0}<span class="bar" aria-hidden="true"><i style:width="{view.stats.percent}%"></i></span>{/if}
   </div>
@@ -484,7 +520,7 @@
     <!-- The keys are pressed on the focusable controls inside the rows and bubble up to here, one handler for the whole list. -->
     <ul class="tasks" onkeydown={onRowKey} use:dragSort={{ enabled: reorderable && !app.selecting, onDrop: dropped }}>
       {#each shown as row (row.task.id)}
-        <TaskRow task={row.task} canEdit={view.canEdit} draggable={reorderable} badges={view.badges} />
+        <TaskRow task={row.task} canEdit={view.canEdit} canWork={view.canWork} draggable={reorderable} badges={view.badges} />
       {/each}
     </ul>
   {/if}
@@ -533,7 +569,7 @@
   {/if}
 
   {#if sheet}
-    {#key sheet.task.id}<TaskSheet task={sheet.task} subs={sheet.subs} canEdit={view.canEdit} onclose={() => app.closeTask(id, zoom?.id)} />{/key}
+    {#key sheet.task.id}<TaskSheet task={sheet.task} subs={sheet.subs} canEdit={view.canEdit} canWork={view.canWork} onclose={() => app.closeTask(id, zoom?.id)} />{/key}
   {/if}
 
   {#if app.actionsFor}

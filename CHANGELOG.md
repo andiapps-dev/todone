@@ -5,6 +5,43 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.9.0] — 2026-11-24 — Links into other apps, simpler task details, and the Operator role
+
+- **A new role for shared lists: Operator.** Between "Can edit" and "View only". An operator works on the tasks that are
+  already there, and nothing else: they can **tick and untick** them (repeating ones too), **be given tasks and give
+  them to anyone on the list**, **set due dates** and **edit notes**. They cannot add, delete, rename, move, reorder,
+  star, link or repeat anything, and cannot save a link into the list. Choose it in People, next to the person; it says
+  what each role means as you choose. The operator's screen simply has no add bar, drag handles or stars, a shorter menu
+  and details with only what they can change, and the list says "operator · shared by …". It also answers "I can't
+  assign a task to someone who only has view access": make them an operator, who can be given tasks and finish them.
+  The server enforces it however a request is made, and a role change reaches the person's screen by itself. **Deploy the
+  server and the web app together** (the database gets a new migration).
+- **A task's link can be a link into another app**, not only a web page: `nn://note/69d90b5a50197fd9aac516dd` opens
+  that note in Notesnook, and Obsidian, Notion, Slack and the like work the same way. It shows as the app's name
+  ("Notesnook") instead of a site, and opens in place. Links that could run code or read files (`javascript:` in any
+  form, `file:`, `data:`, `intent:`, Windows `ms-` handlers and the like) are refused, since lists are shared.
+  **Deploy the server and the web app together**: an older server would turn such a link away when the phone syncs it.
+- **No Add button on "Add a link".** Enter (or Go on the phone keyboard) saves it, pasting a link saves it at once, and
+  so does leaving the box with a link in it; text that is not a link says so.
+- **The details no longer list or add a task's subtasks.** They are already on the task's own page, and the list showed
+  them twice on a wide screen and sat below all the reminder options on a phone; an add field in the details hid all
+  but the subtask being added. The details now have one row, "Subtasks · 2 of 8 done", that goes to that page (hidden
+  when you are already on it). Subtasks are added with the add bar on that page. **Check all** moved there too: it is
+  now in the menu of the task's own page, next to Uncheck all.
+- **"Pick date…" works on a desktop browser.** The date field lies invisibly over the chip, and in desktop Chrome a
+  click on it only selected part of the field instead of opening the calendar. The click now opens the calendar.
+- **Repeat on a task is one dropdown**, not a row you open to find a dropdown. Once it repeats, "every N" and the weekdays
+  sit right under it.
+- **"Custom…" no longer looks switched off.** It and "Pick date…" were drawn dashed and dim; they now look like the
+  other choices, and "Custom…" shows it is open.
+- **On a wide screen, going into a task with no subtasks shows its details beside the page**, since the page would
+  otherwise be empty. It works from the list and from Today, Search and a reminder alike. Closing them leaves the page
+  as it is, and phones are unchanged.
+- **Stats & storage shows the real size of the offline app files.** It used to show the browser's own figure, which in
+  a long-used browser could be 15.7 MB for an app that is under half a megabyte (the browser keeps counting space from
+  older versions of the app after their caches are deleted). The tile now adds up what is actually stored, and a short
+  note explains when the browser's figure is much larger.
+
 ## [1.8.5] — 2026-11-23 — Open a task from any view the way the list does
 
 - **Tapping a task in Today, Upcoming, Important, Reminders or Search now takes you to the task**, the same page you

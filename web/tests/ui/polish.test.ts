@@ -78,7 +78,7 @@ describe('setting a due date', () => {
     const id = ui.app.engine!.tasks(ui.app.engine!.listIds()[0], null)[0].id;
     expect(ui.app.engine!.task(id)!.due).not.toBeNull();
     expect(ui.$('.due-quick .chip-btn.on')!.textContent).toBe('Tomorrow');
-    expect(ui.$('.repeat-row .row-value')!.textContent).toBe('Never'); // once there is a date, repeat is available
+    expect(ui.$<HTMLSelectElement>('.repeat-row select')!.selectedOptions[0].textContent).toBe('Never'); // once there is a date, repeat is available
   });
 
   it('offers No date once there is one, and clears it', async () => {

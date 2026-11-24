@@ -277,8 +277,11 @@ func (s *Server) notifyShared(from, to store.User, listID, role string) {
 		who = from.Username
 	}
 	can := "you can edit it"
-	if role == "viewer" {
+	switch role {
+	case "viewer":
 		can = "view only"
+	case "operator":
+		can = "you can tick things off and assign them"
 	}
 	payload := reminders.Marshal(reminders.Payload{Title: who + " shared a list with you", Body: "“" + name + "” · " + can, URL: "/#/l/" + listID, Tag: "share-" + listID})
 	reminders.Deliver(ctx, s.store, s.pcfg.sender, subs, payload)

@@ -35,7 +35,27 @@ type Vectors struct {
 	Merge       []MergeCase      `json:"merge"`
 	DueRepeat   []DueRepeatCase  `json:"dueRepeat"`
 	Spoken      []SpokenCase     `json:"spoken"`
+	Operator    OperatorVectors  `json:"operator"`
 	Meta        map[string]any   `json:"meta"`
+}
+
+// OperatorVectors is which task fields a list's operator may write and which not, so the web app (which hides what an
+// operator cannot do) agrees with the server (which refuses it).
+type OperatorVectors struct {
+	Allowed []string `json:"allowed"`
+	Denied  []string `json:"denied"`
+}
+
+func genOperator() OperatorVectors {
+	keys := func(m map[string]bool) []string {
+		out := []string{}
+		for k := range m {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+		return out
+	}
+	return OperatorVectors{Allowed: keys(merge.OperatorTaskFields), Denied: keys(merge.OperatorDeniedTaskFields)}
 }
 
 // DueRepeatCase is one question to recur.NextDue (the next due date of a repeating task) and Go's answer.
@@ -148,6 +168,7 @@ func Generate() ([]byte, error) {
 	v.ReminderIDs = genReminderIDs()
 	v.ListPrefIDs = genListPrefIDs()
 	v.Validation = genValidation()
+	v.Operator = genOperator()
 	v.Merge = genMerge()
 	v.DueRepeat = genDueRepeat()
 	v.Spoken = genSpoken(rand.New(rand.NewSource(7)))
@@ -332,6 +353,10 @@ func genValidation() []ValidationCase {
 		jv("a\x00b"), jv("\x00"),
 		jv("https://example.com/"), jv("http://example.com/a?b=c#d"), jv("https://example.com:8080/x"), jv("http://[::1]/x"),
 		jv("javascript:alert(1)"), jv("data:text/html,x"), jv("file:///etc/passwd"), jv("ftp://example.com/x"), jv("//example.com/x"),
+		jv("nn://note/69d90b5a50197fd9aac516dd"), jv("NN://Note/ABC"), jv("obsidian://open?vault=x&file=y"), jv("my.app+v2://thing/1"), jv("things:///show?id=1"),
+		jv("nn://"), jv("nn:/x"), jv("nn:x"), jv("x://a"), jv("1abc://x"), jv("nn://user@host"), jv("nn://user:pw@host/x"), jv("nn://host/a@b"), jv("nn://host?x=a@b"), jv("nn://a b"),
+		jv("javascript://x%0Aalert(1)"), jv("JaVaScRiPt://x"), jv("data://text/html,x"), jv("blob://x"), jv("intent://x#Intent;end"), jv("chrome://settings"), jv("chrome-extension://abc/x"),
+		jv("ms-msdt://x"), jv("MS-Settings://x"), jv("search-ms://q=x"), jv("view-source://x"), jv("about://blank"), jv("mailto:a@b.com"), jv("tel:+15551234"),
 		jv("example.com"), jv("https://"), jv("https:///x"), jv("https://user:pw@example.com/"), jv("https://exa mple.com/"), jv("https://example.com/a\nb"),
 		jv("https://example.com/" + rep("a", 2028)), jv("https://example.com/" + rep("a", 2029)),
 		jv("V"), jv("0"), jv("a!"), jv("Vz"), jv("zz"), jv("10"), jv("A B"),

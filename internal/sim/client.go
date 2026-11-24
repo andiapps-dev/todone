@@ -158,6 +158,9 @@ func (c *Client) editable(listID string) bool {
 	return r == "owner" || r == "editor"
 }
 
+// operates reports whether this person is an operator of the list: they act on its tasks but cannot add or restructure.
+func (c *Client) operates(listID string) bool { return c.roles[listID] == "operator" }
+
 // ---- local writes (work offline) ----
 
 // mk builds a change, stamping each field and recording which version of the
@@ -322,7 +325,7 @@ func (c *Client) Sync(ctx context.Context) error {
 				c.W.logf("%s: server rejected %s %s: %s", c.Name, q.ch.Type, q.ch.ID, res[i].Error)
 				// A legitimate change by someone who has the right to make it
 				// must never be refused; refusing it silently discards work.
-				if q.adversary == "" && c.W.mayWrite(c.User.ID, q.list, q.ch.Type) {
+				if q.adversary == "" && c.W.mayWriteChange(c.User.ID, q.list, q.ch) && !c.reminderOfUnsavedTask(q.ch) {
 					c.W.violate("%s: a LEGITIMATE change was rejected: %s %s: %s", c.Name, q.ch.Type, q.ch.ID, res[i].Error)
 				}
 				if q.list != "" {
@@ -435,4 +438,22 @@ func (c *Client) Snapshot() string {
 	}
 	sort.Strings(keys)
 	return fmt.Sprint(keys, c.queue)
+}
+
+// reminderOfUnsavedTask reports whether ch is a reminder for a task the server never accepted (it was refused, say
+// because the person lost their write access before it synced). Refusing that reminder is right: there is nothing
+// for it to remind about, and it is not lost work.
+func (c *Client) reminderOfUnsavedTask(ch merge.Change) bool {
+	if ch.Type != merge.TypeReminder {
+		return false
+	}
+	r := c.rows[key{merge.TypeReminder, ch.ID}]
+	if r == nil {
+		return false
+	}
+	var task string
+	_ = json.Unmarshal(r.Fields["task_id"].Value, &task)
+	c.W.mu.Lock()
+	defer c.W.mu.Unlock()
+	return task != "" && !c.W.onServer[key{merge.TypeTask, task}]
 }

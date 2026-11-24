@@ -4,7 +4,7 @@
   import { app } from '../app.svelte';
   import type { Task } from '../lib/engine';
   import { describeDay, describeWhen } from '../lib/when';
-  import { hostOf } from '../lib/share';
+  import { isWebLink, linkLabel } from '../lib/share';
   import { longpress } from '../lib/longpress';
   import ProgressRing from './ProgressRing.svelte';
 
@@ -15,11 +15,15 @@
   let {
     task,
     canEdit,
+    canWork = canEdit,
     draggable,
     badges = null,
   }: {
     task: Task;
+    /** Everything: owner and editors. */
     canEdit: boolean;
+    /** Tick it, at least: an operator can, and cannot do the rest. */
+    canWork?: boolean;
     draggable: boolean;
     /** Initials to show instead of names, when many people have tasks on this list. */
     badges?: Map<string, Badge> | null;
@@ -59,7 +63,7 @@
    */
   const ring = $derived(kidCount > 0 && !task.completed);
   const hasMeta = $derived(assignee !== '' || task.due !== null || remindAt !== null || task.url !== null);
-  const site = $derived(task.url ? hostOf(task.url) : '');
+  const site = $derived(task.url ? linkLabel(task.url) : '');
 
   function toggle(done: boolean): void {
     app.toggleDone(task.id, done);
@@ -87,7 +91,7 @@
         class="check"
         type="checkbox"
         checked={task.completed}
-        disabled={!canEdit}
+        disabled={!canWork}
         aria-label={`Mark “${task.title}” ${task.completed ? 'not done' : 'done'}`}
         onchange={(ev) => toggle(ev.currentTarget.checked)}
       />
@@ -104,7 +108,7 @@
       {/if}
     </button>
     {#if task.url}
-      <a class="open-link" href={task.url} target="_blank" rel="noopener noreferrer" aria-label={`Open the link for “${task.title}”`} title={task.url}>↗</a>
+      <a class="open-link" href={task.url} target={isWebLink(task.url) ? '_blank' : undefined} rel="noopener noreferrer" aria-label={`Open the link for “${task.title}”`} title={task.url}>↗</a>
     {/if}
     {#if canEdit && !selecting}
       <button type="button" class="row-more" aria-label={`Actions for “${task.title}”`} title="Actions" onclick={() => app.openActions(task.id)}>⋯</button>

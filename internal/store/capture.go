@@ -177,7 +177,7 @@ func (s *Store) Capture(ctx context.Context, userID string, r CaptureReq) (Captu
 		if err != nil {
 			return CaptureRes{}, err // not found, as for a list that does not exist
 		}
-		if role == "viewer" {
+		if role != "owner" && role != "editor" { // saving a link adds a task: an operator may not, any more than a viewer
 			return CaptureRes{}, ErrForbidden
 		}
 	}

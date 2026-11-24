@@ -4,6 +4,7 @@
 // the address in `text` and leaves `url` empty; Reddit's app sends "Title\nURL";
 // some apps send only a sentence. This works out the link and a title from
 // whatever arrived. Pure, so it is unit tested.
+import { linkUrl } from './schema';
 
 export interface SharePayload {
   /** The shared address, or '' if none was found (then it is saved as a plain task). */
@@ -163,6 +164,19 @@ export function hostOf(url: string): string {
   }
 }
 
+/** Whether a link is a web address (opens in a new tab), as opposed to a link into another app. */
+export const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url);
+
+/** Apps whose scheme is not self-explanatory. */
+const APP_NAMES: Record<string, string> = { nn: 'Notesnook' };
+
+/** What to call a link on screen: the site for a web address ("reddit.com"), the app for a link into one ("Notesnook"). */
+export function linkLabel(url: string): string {
+  if (isWebLink(url)) return hostOf(url);
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1].toLowerCase();
+  return (scheme && APP_NAMES[scheme]) || (scheme ? `${scheme}://` : url);
+}
+
 /**
  * A link someone typed or pasted by hand, made ready to save: "www.reddit.com/r/x" gets https://, tracking
  * parameters are dropped, and anything that is not a web address comes back as null.
@@ -171,7 +185,9 @@ export function normalizeLink(typed: string): string | null {
   let t = typed.trim();
   if (t === '' || /\s/.test(t)) return null;
   const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[^/:]+:\d+(\/|$)/.test(t); // "host:8080" is a port, not a scheme
-  if (hasScheme && !/^https?:\/\//i.test(t)) return null; // mailto:, javascript:, ftp://... are not web pages
+  // A link into another app (nn://note/123) is kept exactly as typed, if it is one that is safe to keep; mailto:,
+  // javascript: and the rest are refused.
+  if (hasScheme && !/^https?:\/\//i.test(t)) return linkUrl(t) === null ? t : null;
   if (!hasScheme) t = `https://${t}`;
   let u: URL;
   try {

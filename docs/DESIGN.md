@@ -12,7 +12,7 @@ David 2026-11-19.
 | Parent completion | A parent has its **own** completed flag. Subtask progress (2/3) is shown separately. Neither forces the other. When the last subtask is checked the UI may *offer* to complete the parent. |
 | Sorting | Alphabetical / due-date / completion are per-list **view modes**. The manual order is always kept underneath, so sorting never destroys it. |
 | Reminders | Belong to the **user who set them**, not to the whole list. A task can have several (each its own record); older single reminders are just one of them. |
-| Sharing roles | `owner` (stored on the list, separate from membership), `editor`, `viewer` (read-only). |
+| Sharing roles | `owner` (stored on the list, separate from membership), `editor`, `operator` (acts on existing tasks, below), `viewer` (read-only). |
 | Moving tasks | Not in v1. A task's list and a subtask's parent are fixed at creation. |
 | Auth | Authelia **OIDC**, then the app issues its own long-lived session (forward-auth breaks PWA fetches when a session expires). Account management (password etc.) stays in Authelia. |
 | Statistics | Computed client-side from the local database so they update instantly offline. |
@@ -130,8 +130,12 @@ Principle: the main screens are quiet, and everything else is one tap away.
 
 - **A task is one line**: checkbox, title, and small chips only when something is
   set (subtask progress, due date, reminder). Tapping it opens a **detail sheet**
-  with notes, due date, reminder, subtasks (with Check all / Uncheck all and undo)
-  and Delete. The sheet is part of the address (`#/l/<list>/t/<task>`), so the
+  with notes, due date, reminder, a way to its subtasks and Delete. The sheet neither **lists nor adds** subtasks:
+  those are done on the task's own page (ticking, renaming, dragging, deleting, nesting, adding, and Check all /
+  Uncheck all in that page's menu, with Undo), which is behind the sheet or beside it on a wide screen. A second list
+  showed them twice, and a second add field hid all but the one being added. What the sheet has instead: one row,
+  "Subtasks · 2 of 8 done ›" (every level counted), that goes to that page; it is left out when that page is already the
+  one showing, and when there are no subtasks yet. The sheet is part of the address (`#/l/<list>/t/<task>`), so the
   Back button closes it.
 - **Adding is at the bottom of the screen**, where a thumb reaches, and stays focused for rapid entry The microphone sits in the add bar beside the send button (its panel is rendered after the bar, because the bar is positioned with a transform, which would capture a fixed pop-up inside it), which leaves the top bar to the title, search, the bell and the menu.
 - **Icons.** The app's few action icons are drawn (`Icon.svelte`: one outline style, one stroke weight, coloured by their text) rather than emoji or text glyphs, which look different on every phone. Emoji remain only in content people chose (list icons) and a few labels.
@@ -205,6 +209,45 @@ Principle: the main screens are quiet, and everything else is one tap away.
   not asked yet, or refused although allowed).
 - Light and dark themes, 44-pixel touch targets, 16-pixel inputs (no iOS zoom).
 
+## The Operator role
+
+A third way to be on someone else's list, between editor and viewer: an **operator acts on the tasks that are already
+there but cannot add, delete or restructure them.** It is for the partner or child who ticks off the chores, and for
+anyone who is given tasks but should not be able to change the list itself.
+
+| | Owner | Editor | Operator | Viewer |
+|---|---|---|---|---|
+| See everything on the list | yes | yes | yes | yes |
+| Tick and untick tasks (including repeating ones, parents and subtasks, Check all / Uncheck all) | yes | yes | **yes** | no |
+| Be given tasks, and give them to anyone who can work on the list | yes | yes | **yes** | no |
+| Set or clear due dates; edit notes | yes | yes | **yes** | no |
+| Their own reminders and list settings (always personal) | yes | yes | yes | yes |
+| Add tasks or subtasks, import, save a link into the list, add by voice | yes | yes | no | no |
+| Rename, reorder, move, nest, duplicate | yes | yes | no | no |
+| Delete, restore, clear done, move done to the bottom | yes | yes | no | no |
+| Star, add a link, change what repeats | yes | yes | no | no |
+| Rename, recolour or delete the list; change who is on it | owner only | | | |
+
+**Where it is decided.** The server is the authority: `Store.Push` refuses an operator's change to a task unless every
+field in it is in `merge.OperatorTaskFields` (`completed`, `assignee`, `due_date`, `last_done`, `description`), and
+refuses any change to a task that does not exist yet ("an operator cannot add tasks"). A change is judged whole: a tick
+with a rename tucked in is refused entirely. A test fails for any task field that is in neither that set nor
+`OperatorDeniedTaskFields`, so adding a field forces a decision. The same list is in the web app
+(`OPERATOR_TASK_FIELDS`) and a conformance vector fails if the two differ. The app hides what the server would refuse
+(`Engine.canWork` for what an operator may do, `canEdit` for everything else), so a refusal is never the first sign.
+
+**What it looks like.** The list has no add bar, drag handles, row stars or row actions, and its menu has no Add several,
+Import, Move done or Clear done (Uncheck all and, on a task's own page, Check all stay). The details keep the tick,
+Assigned to, the date chips and the notes; the title, star, link, Repeat and the foot (Move, More, Delete) are off. The
+list is marked "operator · shared by …" and the lists page says "operator". The owner chooses the role in People, which
+says what each role means as it is chosen.
+
+**Roles change while people are working.** A role is read from the server on every sync, so a change reaches the
+person's screen by itself (their check boxes lock or open). Work done offline under a role that has since been taken
+away is refused when it arrives, and the app rebuilds that list from the server, so the screen then shows only what the
+server kept: a tick made as an operator who was made a viewer meanwhile is dropped; the same tick made as an editor who
+became an operator is kept while an add made in that time is not.
+
 ## Repeating tasks, assignment and plain words
 
 **Repeating tasks** (`repeat`, `repeat_every`, `repeat_days`, `last_done` on a task). Completing one is an ordinary edit
@@ -222,7 +265,7 @@ sentences and `web/src/lib/spoken.ts` is a line-for-line TypeScript port used by
 interpreted rather than stated (no AM/PM, "next friday", a time already passed) is shown as a note under the preview.
 A sentence that is only a date is never turned into an empty title; the X keeps the words as typed.
 
-**Assignment** (`assignee`, a user id). Chosen from the owner and editors of the list (viewers cannot act on tasks).
+**Assignment** (`assignee`, a user id). Chosen from the owner, editors and operators of the list (viewers cannot act on tasks).
 The server checks membership on every push that sets it; clearing it is always allowed. Someone who later leaves the
 list stays named on the task ("Someone"), and the picker says they are no longer on the list. Moving a task to another
 list keeps the assignee only if that person can work on the destination.
@@ -275,13 +318,15 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
 - **Due, repeat and reminders on the task sheet** (`TaskSheet.svelte`; mockup `docs/mockups/due-and-reminders.html`).
   Nothing a person needs is folded away, and each job has one place:
   - *Due*: Today, Tomorrow, This weekend, Next week, and **Pick date…**, a chip with the real date input laid invisibly
-    over it so a tap opens the phone's own picker. A date picked that way shows as its own highlighted chip (which opens
+    over it. A phone opens its own picker on a tap; desktop Chrome only selects part of a date field on a plain click, so
+    the click also calls `showPicker()` to open the calendar (a refusal is ignored: the field still works by typing). A date picked that way shows as its own highlighted chip (which opens
     the picker again); *No date* clears it. Someone who can only view the list sees the date as text.
-  - *Repeat*: one row, "Every Monday ›" (or "Never", or "Needs a date": a task repeats from its date, so the row is
-    off until it has one). Tapping it opens the kind, the number, the weekdays and a line saying when it was last done.
-    This is the only thing called Repeat on the sheet; the reminder's own repeat is called "Repeat this reminder".
+  - *Repeat*: one row that is itself the dropdown (Never, Every day / week / month / year; it reads "Needs a date"
+    and is off until the task has a date, since a task repeats from its date). Once it repeats, the number, the weekdays
+    and a line saying when it was last done sit right below it, with nothing more to open: one control, not a row that
+    opens a dropdown. This is the only thing called Repeat on the sheet; the reminder's own repeat is called "Repeat this reminder".
   - *Reminders*: always on view with a count, "No reminders yet" when empty, a few quick times (In 1 hour, This evening
-    while it is still before 7 pm, Tomorrow 9 AM), **On the due day**, and **Custom…** (the date-and-time field, which
+    while it is still before 7 pm, Tomorrow 9 AM), **On the due day**, and **Custom…** (drawn like the other choices, highlighted while open; it used to be dashed and dim and read as disabled; the date-and-time field, which
     wraps under its label on a narrow phone because it needs about 200px to show its text). Adding one says what was
     set, with Undo. **More options** holds the less common quick times, repeat this reminder and its time zone.
 - **A reminder "on the due day"** has a clock time (`on_due`, "07:00") instead of a fixed moment. The apps keep its

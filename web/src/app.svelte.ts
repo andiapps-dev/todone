@@ -154,9 +154,19 @@ class App {
     location.reload();
   }
 
+  /**
+   * How many times the address has changed since the app started, from anything the person did: a link, a tap, Back.
+   * Zero means the page has only just loaded (or just put itself back where it was), so what it first shows was not
+   * something they went to. The place restored on launch does not count.
+   */
+  navigations = 0;
+  /** The addresses the launch restore is about to set, so their change events are not counted as the person's. */
+  private restored = new Set<string>();
+
   async init(): Promise<void> {
     window.addEventListener('hashchange', () => {
       if (this.share && !location.hash) return; // still on the share screen
+      if (!this.restored.delete(location.hash)) this.navigations++;
       this.route = parseRoute(location.hash);
       // Whatever sheet was open is closed by now (Back, or a link): the next one starts afresh.
       if (this.route.name !== 'list' || !this.route.task) this.sheetDepth = 0;
@@ -320,6 +330,7 @@ class App {
     });
     for (const h of steps) {
       if (h === steps[steps.length - 1] && /\/t\//.test(h)) this.sheetDepth = 1; // Back closes the sheet
+      if (h !== location.hash) this.restored.add(h); // setting the address it already has raises no event
       location.hash = h;
     }
     this.route = parseRoute(location.hash);

@@ -89,12 +89,16 @@
     <li><b>{formatBytes(s.data.bytes)}</b><span>your lists and tasks (estimate)</span></li>
     <li><b>{s.data.rows}</b><span>stored records</span></li>
     {#if disk?.database != null}<li><b>{formatBytes(disk.database)}</b><span>database, as the browser counts it</span></li>{/if}
-    {#if disk?.files != null}<li><b>{formatBytes(disk.files)}</b><span>app files kept for offline</span></li>{/if}
+    {#if disk?.appFiles != null}<li><b>{formatBytes(disk.appFiles)}</b><span>app files kept for offline</span></li>
+    {:else if disk?.files != null}<li><b>{formatBytes(disk.files)}</b><span>app files kept for offline (browser's figure)</span></li>{/if}
     <li><b>{s.data.pending}</b><span>changes waiting to sync</span></li>
   </ul>
   <p class="dim small">
     {Object.entries(s.data.rowCounts).map(([k, n]) => `${n} ${kinds[k] ?? k}`).join(' · ')}
   </p>
+  {#if disk?.appFiles != null && disk.files != null && disk.files > disk.appFiles * 3 && disk.files - disk.appFiles > 2 * 1024 * 1024}
+    <p class="dim small">The files above are the real size of what ToDone keeps. Your browser counts {formatBytes(disk.files)} for them, probably space left from older versions of the app that it has not given back yet. That is the browser's own bookkeeping, and the total at the top includes it.</p>
+  {/if}
   {#if disk?.persistent !== null && disk?.persistent !== undefined}
     <p class="dim small">{disk.persistent ? 'The browser has promised to keep this data even when space runs low.' : 'The browser may clear this data if the device runs very low on space. Anything already synced is safe on the server.'}</p>
   {/if}

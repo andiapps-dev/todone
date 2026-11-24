@@ -1,6 +1,9 @@
 package recur
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestNextDueEveryKindOfRepeat(t *testing.T) {
 	for _, c := range []struct {
@@ -103,5 +106,109 @@ func TestValidTaskDays(t *testing.T) {
 		if got := ValidTaskDays(c.repeat, c.days); got != c.want {
 			t.Errorf("%q %v: %v, want %v", c.repeat, c.days, got, c.want)
 		}
+	}
+}
+
+// ---- found by mutation testing: the "every N" rules, checked against a plain-loop reference ----
+//
+// The table above mostly uses "every 1" and "every 2", and every 2 hides mistakes (52 weeks in a year is even, so a
+// week count that is off by a year still looks right). This checks NextDue against the definition written the slow,
+// obvious way, for every step from 1 to 7 and many starting points, early, on time and very late.
+
+var refDay = func(s string) time.Time { t, _ := time.Parse("2006-01-02", s); return t }
+
+func lastOfMonth(y int, m time.Month) int { return time.Date(y, m+1, 0, 0, 0, 0, 0, time.UTC).Day() }
+
+// refNext is the first date strictly after both due and today that the schedule lands on.
+func refNext(due, repeat string, every int, days []int, today string) string {
+	t := refDay(today)
+	d := t
+	if due != "" {
+		d = refDay(due)
+	}
+	after := t
+	if d.After(after) {
+		after = d
+	}
+	weekOf := func(x time.Time) time.Time { return x.AddDate(0, 0, -int(x.Weekday())) }
+	for c := after.AddDate(0, 0, 1); c.Before(after.AddDate(300, 0, 0)); c = c.AddDate(0, 0, 1) {
+		gap := int(c.Sub(d).Hours() / 24)
+		onMonth := func(want func(day, last int) bool) bool {
+			months := (c.Year()-d.Year())*12 + int(c.Month()) - int(d.Month())
+			return months >= 0 && months%every == 0 && want(c.Day(), lastOfMonth(c.Year(), c.Month()))
+		}
+		switch repeat {
+		case "daily":
+			if gap%every == 0 {
+				return c.Format("2006-01-02")
+			}
+		case "weekly":
+			if len(days) == 0 {
+				if gap%(7*every) == 0 {
+					return c.Format("2006-01-02")
+				}
+				continue
+			}
+			weeks := int(weekOf(c).Sub(weekOf(d)).Hours()/24) / 7
+			for _, wd := range days {
+				if int(c.Weekday()) == wd && weeks%every == 0 {
+					return c.Format("2006-01-02")
+				}
+			}
+		case "monthly":
+			if onMonth(func(day, last int) bool {
+				if len(days) == 0 {
+					return day == min(d.Day(), last)
+				}
+				for _, w := range days {
+					if (w == -1 && day == last) || (w > 0 && day == min(w, last)) {
+						return true
+					}
+				}
+				return false
+			}) {
+				return c.Format("2006-01-02")
+			}
+		case "yearly":
+			years := c.Year() - d.Year()
+			if years >= 0 && years%every == 0 && c.Month() == d.Month() && c.Day() == min(d.Day(), lastOfMonth(c.Year(), d.Month())) {
+				return c.Format("2006-01-02")
+			}
+		}
+	}
+	return ""
+}
+
+func TestNextDueMatchesTheSlowDefinitionForEveryStep(t *testing.T) {
+	starts := []string{"2024-02-29", "2026-01-31", "2026-03-30", "2026-11-17", "2026-12-31", "2027-02-28"}
+	// today relative to the due date: well before, the same day, a day or two on, and months or years late
+	offsets := []int{-40, -3, 0, 1, 2, 9, 31, 95, 400, 1100}
+	cases := []struct {
+		repeat string
+		days   []int
+	}{
+		{"daily", nil},
+		{"weekly", nil}, {"weekly", []int{2}}, {"weekly", []int{0, 6}}, {"weekly", []int{1, 3, 5}},
+		{"monthly", nil}, {"monthly", []int{1, 15}}, {"monthly", []int{31}}, {"monthly", []int{-1}}, {"monthly", []int{10, -1}}, {"monthly", []int{-1, 10}}, {"monthly", []int{20, 5, 12}}, {"weekly", []int{5, 1}},
+		{"yearly", nil},
+	}
+	checked := 0
+	for _, c := range cases {
+		for every := 1; every <= 7; every++ {
+			for _, due := range starts {
+				for _, off := range offsets {
+					today := refDay(due).AddDate(0, 0, off).Format("2006-01-02")
+					want := refNext(due, c.repeat, every, c.days, today)
+					got, ok := NextDue(due, c.repeat, every, c.days, today)
+					if want == "" || !ok || got != want {
+						t.Fatalf("%s %v every %d, due %s, done on %s: got %q (ok=%v), the definition says %q", c.repeat, c.days, every, due, today, got, ok, want)
+					}
+					checked++
+				}
+			}
+		}
+	}
+	if checked < 3000 {
+		t.Fatalf("only %d cases ran", checked)
 	}
 }

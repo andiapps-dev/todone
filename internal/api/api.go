@@ -406,8 +406,8 @@ func (s *Server) shareWith(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Role != "editor" && req.Role != "viewer" {
-		writeErr(w, http.StatusBadRequest, "role must be editor or viewer")
+	if req.Role != "editor" && req.Role != "operator" && req.Role != "viewer" {
+		writeErr(w, http.StatusBadRequest, "role must be editor, operator or viewer")
 		return
 	}
 	me := auth.User(r.Context())
