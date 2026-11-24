@@ -10,6 +10,8 @@ export interface CompletionResult {
   reopened: string[];
   subsTicked?: number;
   subsUnticked?: number;
+  /** How many of this person's reminders moved to the next date with it. */
+  remindersMoved?: number;
 }
 
 const quoted = (titles: string[]): string => {
@@ -22,7 +24,10 @@ const quoted = (titles: string[]): string => {
 const subtasks = (n: number): string => `${n} subtask${n === 1 ? '' : 's'}`;
 
 export function describeCompletion(r: CompletionResult, today: string): string | null {
-  if (r.next !== null) return `Done. Next: ${describeDay(r.next, today)}`;
+  if (r.next !== null) {
+    const moved = r.remindersMoved ? ` · reminder${r.remindersMoved === 1 ? '' : 's'} moved` : '';
+    return `Done. Next: ${describeDay(r.next, today)}${moved}`;
+  }
   const parts: string[] = [];
   if (r.subsTicked) parts.push(`${subtasks(r.subsTicked)} also done`);
   if (r.subsUnticked) parts.push(`${subtasks(r.subsUnticked)} also unticked`);

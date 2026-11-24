@@ -32,6 +32,15 @@ export function describeWhen(iso: string, nowMs: number): string {
   return `${day} ${timeFmt.format(d)}`;
 }
 
+/** The instant a clock time ("07:00") on a calendar day ("2026-11-30") is, in this device's zone. Null for a bad day or time. */
+export function dueAt(day: string, clock: string): string | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  const c = /^(\d{2}):(\d{2})$/.exec(clock);
+  if (!d || !c) return null;
+  const t = new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(c[1]), Number(c[2]));
+  return Number.isNaN(t.getTime()) ? null : t.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 /** A moment `minutes` from now as an ISO instant (for Snooze). */
 export function inMinutes(nowMs: number, minutes: number): string {
   return new Date(nowMs + minutes * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');

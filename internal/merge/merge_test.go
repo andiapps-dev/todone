@@ -230,6 +230,23 @@ func TestReminderIsSchemaValid(t *testing.T) {
 	mustApply(t, &r.Row, a.change(TypeReminder, subID, "remind_at", nil)) // removing a reminder
 }
 
+// "On the due day": on_due is a clock time, empty means off, and remind_at is null while the task has no date.
+func TestDueDayReminderIsSchemaValid(t *testing.T) {
+	a := newDevice(t, "a", 0)
+	r := mustApply(t, nil, a.change(TypeReminder, subID, "task_id", taskID, "remind_at", "2026-12-01T12:00:00Z", "on_due", "07:00"))
+	r = mustApply(t, &r.Row, a.change(TypeReminder, subID, "remind_at", nil)) // the task lost its date: it waits
+	r = mustApply(t, &r.Row, a.change(TypeReminder, subID, "remind_at", "2026-12-02T12:00:00Z"))
+	mustApply(t, &r.Row, a.change(TypeReminder, subID, "on_due", "")) // turned back into an ordinary reminder
+	for _, bad := range []any{"7am", "25:00", "07:60", "7:00", 700, true} {
+		if _, err := Apply(nil, a.change(TypeReminder, subID, "task_id", taskID, "on_due", bad), now); err == nil {
+			t.Errorf("on_due %v was accepted", bad)
+		}
+	}
+	if _, err := Apply(nil, a.change(TypeTask, taskID, "list_id", listID, "title", "x", "position", "V", "on_due", "07:00"), now); err == nil {
+		t.Error("a task accepted on_due")
+	}
+}
+
 // Convergence: whatever order changes arrive in, however many times, every
 // replica ends in the same state. This is the property the whole sync design
 // rests on.

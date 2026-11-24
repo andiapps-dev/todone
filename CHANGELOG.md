@@ -5,6 +5,21 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.8.2] — 2026-11-23 — Reminders on the due day, and a clearer task sheet
+
+- **Due date, repeat and reminders redone on the task sheet.** Nothing is folded away any more: *Due*, one *Repeat* row
+  and *Reminders* are all on view. Reminders show with a count and a few quick times (*In 1 hour*, *This evening*,
+  *Tomorrow 9 AM*), *Custom…* opens the time field, and *More options* holds the rest. Adding a reminder says what was
+  set, with Undo. The two things that were both called "Repeat" are now *Repeat* (the task) and *Repeat this reminder*.
+- **Remind me on the due day.** A new reminder that follows the task's due date at your morning summary time. Change
+  the date and it moves; clear the date and it waits ("waiting for a due date") instead of firing on the old day; tick
+  a repeating task and it goes to the next date. Needs a due date to start from.
+- **Ticking a repeating task now says when its reminders moved** ("Done. Next: Mon, Nov 30 · reminder moved").
+- **Fixed: dropdowns were white on a dark theme** (Repeat, Assigned to, Time zone). **Fixed: on a narrow phone the
+  reminder time field showed no text**; it now wraps under its label. **Fixed:** a reminder carried to the next date
+  was stored with milliseconds, unlike every other reminder time.
+- Repeat is off until the task has a due date, and says "Needs a date" instead of quietly choosing today.
+
 ## [1.8.1] — 2026-11-23 — Repeating tasks take their reminders with them
 
 - **Fixed: a repeating task's reminder still fired for the occurrence you had just finished.** Ticking "Take out

@@ -17,10 +17,14 @@ async function oneTask() {
 }
 
 describe('a repeating task', () => {
-  it('is set from the details, and gets a date to count from', async () => {
+  it('is set from the details once it has a date to count from', async () => {
     const { e, id } = await oneTask();
     await ui.openDetails(ui.$('li.task'));
-    await ui.click(ui.$('.when-head'));
+    expect(ui.$<HTMLButtonElement>('.repeat-row')!.disabled).toBe(true); // nothing to count from yet
+    expect(ui.$('.repeat-row')!.textContent).toContain('Needs a date');
+    e.setDue(id, ui.app.today());
+    await ui.settle();
+    await ui.click(ui.$('.repeat-row'));
     const sel = ui.$<HTMLSelectElement>('select[aria-label="Repeat"]')!;
     sel.value = 'weekly';
     sel.dispatchEvent(new Event('change', { bubbles: true }));

@@ -102,6 +102,10 @@ var Schemas = map[string]map[string]FieldSpec{
 		"tz_mode": {Validate: oneOf([]string{"", "follow", "fixed"})},
 		// The clock time ("09:00") a following reminder fires at.
 		"wall": {Validate: clockTime},
+		// "On the due day": the clock time ("07:00") this reminder fires at on its task's due date. The apps keep
+		// remind_at in step with the due date (it is null while the task has none), so the server only ever sees an
+		// ordinary one-off time. Empty or absent is an ordinary reminder.
+		"on_due": {Validate: clockTime},
 		// Weekly: weekdays 0 (Sunday) to 6. Monthly: days 1 to 31, or -1 for the
 		// last day. Empty means the day of the first reminder time.
 		"repeat_days": {Validate: dayList},

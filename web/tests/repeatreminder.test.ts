@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 const TODAY = '2026-11-23';
-const at = (day: string) => new Date(`${day}T19:00:00`).toISOString();
+const at = (day: string) => new Date(`${day}T19:00:00`).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 describe('ticking a repeating task moves its one-off reminders on with it', () => {
   it('"Take out garbage": due and reminded today, ticked, next Monday: the 7 pm reminder goes to that day too', async () => {

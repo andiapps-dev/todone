@@ -150,10 +150,12 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" {
+	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
+		case "dueday":
+			dueDayScenarios()
 		case "keyboard":
 			keyboardScenarios()
 		case "windows":
@@ -383,7 +385,7 @@ func main() {
 	expandWhen(ctx)
 	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows:not(.assign-rows)'); const r = document.querySelector('.rem-section'); const b = document.querySelector('.sheet-body'); return !!f && !!r && f.getBoundingClientRect().height > 40 && r.getBoundingClientRect().height > 120 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
 	click(ctx, `document.querySelector('li.sub button[aria-label^="Details for"]')`)
-	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && document.querySelector('.when-head')?.getAttribute('aria-expanded') === 'false'`, 3*time.Second), "a subtask's due date and reminders section is collapsed too")
+	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('.rem-section') && !!document.querySelector('.due-quick') && !document.querySelector('.when-head')`, 3*time.Second), "a subtask's due date and reminders are on view too")
 	expandWhen(ctx)
 	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('input[aria-label="Due date"]') && !!document.querySelector('input[aria-label="Reminder time"]')`, 3*time.Second), "a subtask has its own due date and reminder, and says what it belongs to")
 	setSelect(ctx, `input[aria-label="Due date"]`, "2031-05-06")
@@ -599,6 +601,7 @@ func main() {
 	cancel3() // done with the single-user browser
 	sharingScenarios()
 	reminderScenarios()
+	dueDayScenarios()
 	signedOutScenarios()
 	linkScenarios()
 	shareDefaultScenarios()

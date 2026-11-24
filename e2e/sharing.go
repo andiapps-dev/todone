@@ -38,10 +38,17 @@ func sessionAs(token, userAgent string) (context.Context, func()) {
 	return ctx, func() { c3(); c2(); c1() }
 }
 
-// expandWhen opens the task sheet's collapsed "Due date & reminders" section.
+// expandWhen makes the task sheet's reminder time field available. The due date, repeat and reminders are always on
+// view; only the "Custom…" time field is opened on request, and it closes again once a time has been set.
 func expandWhen(ctx context.Context) {
-	must(chromedp.Run(ctx, chromedp.WaitVisible(`.when-head`, chromedp.ByQuery)), "the due date and reminders section")
-	eval(ctx, `(() => { const b = document.querySelector('.when-head'); if (b && b.getAttribute('aria-expanded') === 'false') b.click(); })()`, nil)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "the due date and reminders section")
+	eval(ctx, `(() => { if (document.querySelector('input[aria-label="Reminder time"]')) return; const b = [...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(x => x.innerText.startsWith('Custom')); if (b) b.click(); })()`, nil)
+}
+
+// openMoreOptions opens the reminders' "More options" (the other quick times, repeat this reminder, time zone).
+func openMoreOptions(ctx context.Context) {
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "the reminders section")
+	eval(ctx, `(() => { const b = [...document.querySelectorAll('button.field-row')].find(x => x.innerText.includes('More options')); if (b && b.getAttribute('aria-expanded') === 'false') b.click(); })()`, nil)
 }
 
 func click(ctx context.Context, js string) {
