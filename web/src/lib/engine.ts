@@ -1272,8 +1272,22 @@ export class Engine {
     }
     this.requireEditable(t.listId);
     const subs = this.descendants(id).filter((s) => s.completed);
+    // This person's one-off reminders were for the occurrence just finished. The task stays open, so left alone they
+    // would still fire for it: carry each on by as many days as the due date moved (a repeating reminder keeps its own schedule).
+    const was = t.due || today;
+    const shift = Math.round((Date.parse(`${next}T00:00:00Z`) - Date.parse(`${was}T00:00:00Z`)) / 86_400_000);
+    const moved = shift > 0 ? this.reminderEntries(id).filter((r) => r.at && r.repeat === '' && !Number.isNaN(r.atMs)) : [];
+    const later = (iso: string): string => {
+      const d = new Date(iso);
+      d.setDate(d.getDate() + shift); // calendar days in the device's zone, so 7 pm stays 7 pm across a clock change
+      return d.toISOString();
+    };
     this.commit(
-      [this.mk(TYPE_TASK, id, [['due_date', next], ['last_done', today], ['completed', false]]), ...subs.map((s) => this.mk(TYPE_TASK, s.id, [['completed', false]]))],
+      [
+        this.mk(TYPE_TASK, id, [['due_date', next], ['last_done', today], ['completed', false]]),
+        ...subs.map((s) => this.mk(TYPE_TASK, s.id, [['completed', false]])),
+        ...moved.map((r) => this.mk(TYPE_REMINDER, r.id, [['remind_at', later(r.at!)]])),
+      ],
       t.listId,
     );
     return {
@@ -1281,7 +1295,11 @@ export class Engine {
       undo: () => {
         if (!this.task(id)) return;
         this.commit(
-          [this.mk(TYPE_TASK, id, [['due_date', t.due], ['last_done', t.lastDone]]), ...subs.filter((s) => this.task(s.id)).map((s) => this.mk(TYPE_TASK, s.id, [['completed', true]]))],
+          [
+            this.mk(TYPE_TASK, id, [['due_date', t.due], ['last_done', t.lastDone]]),
+            ...subs.filter((s) => this.task(s.id)).map((s) => this.mk(TYPE_TASK, s.id, [['completed', true]])),
+            ...moved.map((r) => this.mk(TYPE_REMINDER, r.id, [['remind_at', r.at]])),
+          ],
           t.listId,
         );
       },
