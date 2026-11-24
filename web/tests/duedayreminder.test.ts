@@ -281,7 +281,7 @@ describe('another person or device changes the due date', () => {
     const { e, api } = await offline();
     const { t } = setup(e, { due: '2026-11-30' });
     e.addDueReminder(t, '07:00');
-    const before = e.stats ? JSON.stringify(e.reminderEntries(t)) : '';
+    const before = JSON.stringify(e.reminderEntries(t));
     api.pull = async () => ({ lists: [], entities: [], removed: [] }) as never;
     await (e as unknown as { pullOnce: () => Promise<void> }).pullOnce();
     await (e as unknown as { pullOnce: () => Promise<void> }).pullOnce();

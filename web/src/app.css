@@ -209,7 +209,7 @@ textarea.notes { display: block; width: 100%; max-width: 100%; resize: vertical;
 .field-label { flex: 1; white-space: nowrap; }
 .field-row { padding-left: 12px; }
 .field-label { flex: 0 0 auto; }
-.field-row input[type='date'], .field-row input[type='datetime-local'] { flex: 1 1 auto; min-width: 0; max-width: none; border: 0; background: none; min-height: 40px; text-align: right; color: var(--fg); font-size: 14px; }
+.field-row input[type='date'], .field-row input[type='datetime-local'], .field-row input[type='time'] { flex: 1 1 auto; min-width: 0; max-width: none; border: 0; background: none; min-height: 40px; text-align: right; color: var(--fg); font-size: 14px; }
 /* A date-and-time field needs about 200px to show its text. On a narrow phone it is wrapped under its label instead of being squeezed until the text is clipped away. */
 .field-row.wraps { flex-wrap: wrap; }
 .field-row.wraps input[type='datetime-local'] { flex: 1 1 200px; min-width: 200px; text-align: left; padding-left: 0; }
@@ -378,6 +378,8 @@ button.field-row:disabled { cursor: default; opacity: 0.6; }
 .field-row.chips-row { display: block; padding: 10px 12px; }
 .rem-note { margin: 0 4px; }
 .more-label { flex: 1; white-space: nowrap; }
+.due-day-row input[type='time'] { flex: 1 1 auto; min-width: 0; }
+.due-day-row .btn { flex: none; }
 
 textarea.notes.bulk { min-height: 160px; }
 .problem { color: var(--bad); margin: 4px 0; }

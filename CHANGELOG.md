@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.8.3] — 2026-11-23 — Pick the time for a reminder on the due day
+
+- **Choose the time for a reminder on the due day.** *Custom…* now has a "Due day at" row with a time and an Add
+  button, so a reminder can be "the due day at 7 PM" instead of only your morning summary time. On a weekly task it
+  gives a weekly reminder, because the date moves each time the task is ticked. The quick *On the due day* chip still uses
+  the morning time.
+
 ## [1.8.2] — 2026-11-23 — Reminders on the due day, and a clearer task sheet
 
 - **Due date, repeat and reminders redone on the task sheet.** Nothing is folded away any more: *Due*, one *Repeat* row
