@@ -285,8 +285,8 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   `remind_at` equal to the task's due date at that time, in the person's zone, so the server only ever sees an ordinary
   one-off time and nothing server-side changed except accepting the field. The default clock time is the person's
   **morning summary time** (`/api/settings`, `digestTime`), remembered on the device for offline use (`lib/morning.ts`,
-  07:00 until one is seen). Another time (7 PM, say) is chosen in the Custom… panel's "Due day at" row; the quick chip always
-  uses the morning time. A weekly task with one of these gives a weekly reminder on its due day, as long as it is ticked
+  07:00 until one is seen). Another time (7 PM, say) is chosen in the "Due day at" row that the **On the due day…** chip opens
+  (it starts at the morning time; Add sets it). A weekly task with one of these gives a weekly reminder on its due day, as long as it is ticked
   (the date moves on tick); for one that fires every week whether or not it is ticked, use Custom… with *Repeat this
   reminder* instead. `remind_at` is re-fitted by the engine whenever the date can have changed: setting or
   clearing it (`setDue`), giving a task a repeat that fills in a date (`setRepeat`), ticking a repeating task

@@ -92,6 +92,7 @@
     });
   }
   let dueClock = $state('');
+  let dueDayOpen = $state(false);
   function pickDate(ev: Event): void {
     const v = (ev.currentTarget as HTMLInputElement).value;
     app.run(() => e().setDue(task.id, v || null));
@@ -356,22 +357,24 @@
             {#each quick as p (p.id)}
               <button type="button" class="chip-btn" onclick={() => addReminder(p.iso)}>{p.label}</button>
             {/each}
-            <button type="button" class="chip-btn" disabled={!task.due} title={task.due ? `On the due day at ${clockLabel(morning)}, your morning summary time` : 'Give the task a due date first'} onclick={() => addDueDayReminder()}>On the due day</button>
+            <button type="button" class="chip-btn" disabled={!task.due} title={task.due ? `On the due day at ${clockLabel(morning)}, your morning summary time` : 'Give the task a due date first'} aria-expanded={dueDayOpen} onclick={() => (dueDayOpen = !dueDayOpen)}>On the due day…</button>
             <button type="button" class="chip-btn ghost" aria-expanded={customOpen} onclick={() => (customOpen = !customOpen)}>Custom…</button>
           </div>
         </div>
+        {#if dueDayOpen}
+        <div class="field-row due-day-row">
+          <span class="field-icon" aria-hidden="true">📅</span>
+          <span class="field-label">Due day at</span>
+          <input type="time" aria-label="Time on the due day" value={dueClock || morning} disabled={!task.due} onchange={(ev) => (dueClock = ev.currentTarget.value)} />
+          <button type="button" class="btn small" disabled={!task.due} title={task.due ? 'Follows the due date: every week, if the task repeats weekly' : 'Give the task a due date first'} onclick={() => { addDueDayReminder(dueClock || morning); dueDayOpen = false; }}>Add</button>
+        </div>
+        {/if}
         {#if customOpen}
           <label class="field-row wraps">
             <span class="field-icon" aria-hidden="true">🕘</span>
             <span class="field-label">Pick a time</span>
             <input type="datetime-local" aria-label="Reminder time" onchange={(ev) => { addReminder(localInputToIso(ev.currentTarget.value)); ev.currentTarget.value = ''; customOpen = false; }} />
           </label>
-          <div class="field-row due-day-row">
-            <span class="field-icon" aria-hidden="true">📅</span>
-            <span class="field-label">Due day at</span>
-            <input type="time" aria-label="Time on the due day" value={dueClock || morning} disabled={!task.due} onchange={(ev) => (dueClock = ev.currentTarget.value)} />
-            <button type="button" class="btn small" disabled={!task.due} title={task.due ? 'Follows the due date: every week, if the task repeats weekly' : 'Give the task a due date first'} onclick={() => { addDueDayReminder(dueClock || morning); customOpen = false; }}>Add</button>
-          </div>
         {/if}
         <button type="button" class="field-row tap" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
           <span class="dim small more-label">More options</span>

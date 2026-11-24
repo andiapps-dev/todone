@@ -42,6 +42,12 @@ async function open(opts: { due?: string | null; settings?: 'ok' | 'fail'; morni
   return { e, id };
 }
 const chip = (text: string) => ui.find('.presets[aria-label="Remind me"] .chip-btn', text) as HTMLButtonElement | null;
+/** Tap "On the due day…", optionally change the time, and Add. */
+async function dueDay(time?: string): Promise<void> {
+  await ui.click(chip('On the due day'));
+  if (time !== undefined) await setField('input[aria-label="Time on the due day"]', time);
+  await ui.click(ui.find('.due-day-row button', 'Add'));
+}
 const hhmm = (iso: string) => {
   const d = new Date(iso);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -132,7 +138,7 @@ describe('the layout', () => {
     const labels = ui.$$('.presets[aria-label="Remind me"] .chip-btn').map((b) => b.textContent!.trim());
     expect(labels).toContain('In 1 hour');
     expect(labels).toContain('Tomorrow 9 AM');
-    expect(labels).toContain('On the due day');
+    expect(labels).toContain('On the due day…');
     expect(labels[labels.length - 1]).toBe('Custom…');
     expect(labels).not.toContain('In 5 minutes');
     await ui.click(ui.find('button.field-row', 'More options'));
@@ -187,7 +193,7 @@ describe('On the due day', () => {
 
   it('uses the morning summary time from the person\'s settings', async () => {
     const { e, id } = await open({ morning: '08:15', due: '2031-05-04' });
-    await ui.click(chip('On the due day'));
+    await dueDay();
     const [r] = e.reminderEntries(id);
     expect(r.onDue).toBe('08:15');
     expect(r.at).toBe(dueAt('2031-05-04', '08:15'));
@@ -199,13 +205,13 @@ describe('On the due day', () => {
 
   it('is 7:00 when the settings cannot be reached and nothing is remembered', async () => {
     const { e, id } = await open({ settings: 'fail', due: '2031-05-04' });
-    await ui.click(chip('On the due day'));
+    await dueDay();
     expect(e.reminderEntries(id)[0].onDue).toBe('07:00');
   });
 
   it('falls back to the last time this device saw when the settings cannot be reached', async () => {
     const { e, id } = await open({ settings: 'fail', due: '2031-05-04', before: () => localStorage.setItem('todone.morning', '06:30') });
-    await ui.click(chip('On the due day'));
+    await dueDay();
     expect(e.reminderEntries(id)[0].onDue).toBe('06:30');
   });
 
@@ -216,7 +222,7 @@ describe('On the due day', () => {
 
   it('Undo in the message removes it', async () => {
     const { e, id } = await open({ due: '2031-05-04' });
-    await ui.click(chip('On the due day'));
+    await dueDay();
     expect(e.reminderEntries(id)).toHaveLength(1);
     await ui.click(ui.find('button', 'Undo'));
     expect(e.reminderEntries(id)).toHaveLength(0);
@@ -225,7 +231,7 @@ describe('On the due day', () => {
 
   it('follows the date: clearing it shows the reminder waiting, a new date brings it back', async () => {
     const { e, id } = await open({ due: '2031-05-04' });
-    await ui.click(chip('On the due day'));
+    await dueDay();
     await ui.clickText('.due-quick .chip-btn', 'No date');
     expect(ui.$('.rem-row')!.textContent).toContain('waiting for a due date');
     expect(chip('On the due day')!.disabled).toBe(true);
@@ -238,7 +244,7 @@ describe('On the due day', () => {
 
   it('can be removed like any other reminder, including while it waits', async () => {
     await open({ due: '2031-05-04' });
-    await ui.click(chip('On the due day'));
+    await dueDay();
     await ui.clickText('.due-quick .chip-btn', 'No date');
     await ui.click(ui.$('.rem-row button[aria-label^="Remove the reminder"]'));
     expect(ui.$$('.rem-row')).toHaveLength(0);
@@ -309,24 +315,26 @@ describe('someone who can only view the list', () => {
     expect(ui.$<HTMLButtonElement>('.repeat-row')!.disabled).toBe(true);
     await ui.click(chip('In 1 hour'));
     expect(e.reminderEntries(TASK)).toHaveLength(1);
-    await ui.click(chip('On the due day'));
+    await dueDay();
     expect(e.reminderEntries(TASK).map((r) => r.onDue).sort()).toEqual(['', '07:00']);
   });
 });
 
 describe('On the due day at a time you choose', () => {
-  it('is in the Custom… panel, starts at the morning time, and adds a reminder at the time picked (7 PM, every week)', async () => {
+  it('tapping the chip opens a time row that starts at the morning time, and Add sets it (7 PM, every week)', async () => {
     const { e, id } = await open({ morning: '07:00', due: '2031-05-04' });
-    await ui.click(chip('Custom…'));
-    const time = ui.$<HTMLInputElement>('input[aria-label="Time on the due day"]')!;
-    expect(time.value).toBe('07:00');
+    expect(ui.$('input[aria-label="Time on the due day"]')).toBeNull(); // not shown until asked for
+    await ui.click(chip('On the due day'));
+    expect(chip('On the due day')!.getAttribute('aria-expanded')).toBe('true');
+    expect(ui.$<HTMLInputElement>('input[aria-label="Time on the due day"]')!.value).toBe('07:00');
+    expect(e.reminderEntries(id)).toHaveLength(0); // nothing added until Add
     await setField('input[aria-label="Time on the due day"]', '19:00');
     await ui.click(ui.find('.due-day-row button', 'Add'));
     const [r] = e.reminderEntries(id);
     expect(r.onDue).toBe('19:00');
     expect(r.at).toBe(dueAt('2031-05-04', '19:00'));
     expect(ui.text()).toContain('7:00');
-    expect(ui.$('input[aria-label="Time on the due day"]')).toBeNull(); // the panel closes
+    expect(ui.$('input[aria-label="Time on the due day"]')).toBeNull(); // the row closes
     // weekly task: ticking it carries the 7 PM reminder to next week
     e.setRepeat(id, 'weekly', 1, [0], ui.app.today());
     e.setDue(id, '2031-05-04');
@@ -335,22 +343,19 @@ describe('On the due day at a time you choose', () => {
     expect(e.reminderEntries(id)[0].at).toBe(dueAt(e.task(id)!.due!, '19:00'));
   });
 
-  it('leaves the quick "On the due day" chip on the morning time', async () => {
-    const { e, id } = await open({ morning: '06:45', due: '2031-05-04' });
-    await ui.click(chip('Custom…'));
-    await setField('input[aria-label="Time on the due day"]', '19:00');
+  it('can be closed again without adding anything', async () => {
+    const { e, id } = await open({ due: '2031-05-04' });
     await ui.click(chip('On the due day'));
-    expect(e.reminderEntries(id)[0].onDue).toBe('06:45');
+    await ui.click(chip('On the due day'));
+    expect(ui.$('.due-day-row')).toBeNull();
+    expect(e.reminderEntries(id)).toHaveLength(0);
   });
 
   it('is unavailable without a date, and an emptied time means the morning time', async () => {
     const { e, id } = await open({ due: null });
-    await ui.click(chip('Custom…'));
-    expect(ui.$<HTMLInputElement>('input[aria-label="Time on the due day"]')!.disabled).toBe(true);
-    expect(ui.$<HTMLButtonElement>('.due-day-row button')!.disabled).toBe(true);
+    expect(chip('On the due day')!.disabled).toBe(true);
     await ui.clickText('.due-quick .chip-btn', 'Tomorrow');
-    await setField('input[aria-label="Time on the due day"]', '');
-    await ui.click(ui.find('.due-day-row button', 'Add'));
+    await dueDay('');
     expect(e.reminderEntries(id).map((r) => r.onDue)).toEqual(['07:00']);
   });
 });
