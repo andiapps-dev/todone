@@ -53,20 +53,24 @@ func dueDayScenarios() {
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "the task sheet")
 
 	// Without a date there is nothing to follow.
-	check(waitJS(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText === 'On the due day')?.disabled === true`, 3*time.Second), "On the due day is unavailable until the task has a date")
+	check(waitJS(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText.startsWith('On the due day'))?.disabled === true`, 3*time.Second), "On the due day is unavailable until the task has a date")
 	check(waitJS(sam, `document.querySelector('.repeat-row')?.disabled === true && document.querySelector('.repeat-row').innerText.includes('Needs a date')`, 3*time.Second), "and so is Repeat, which says what it needs")
 
 	// A date far away, so nothing here ever counts as due.
 	setSelect(sam, `input[aria-label="Due date"]`, "2031-05-04")
 	check(waitJS(sam, `!!document.querySelector('.custom-due')?.innerText.match(/May|2031/)`, 3*time.Second), "a picked date shows as its own chip")
-	click(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText === 'On the due day')`)
+	// Tapping the chip opens a time row (it starts at the morning time); 7 PM is chosen and added.
+	click(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText.startsWith('On the due day'))`)
+	check(waitJS(sam, `!!document.querySelector('.due-day-row input[type="time"]') && document.querySelector('.due-day-row input[type="time"]').value !== ''`, 3*time.Second), "tapping On the due day opens a time row, filled with the morning time")
+	setSelect(sam, `.due-day-row input[type="time"]`, "19:00")
+	click(sam, `document.querySelector('.due-day-row button')`)
 	check(waitJS(sam, `document.querySelectorAll('.rem-row').length === 1 && document.querySelector('.rem-row').innerText.includes('on the due day')`, 3*time.Second), "the reminder is listed, marked as following the due day")
 	check(waitJS(sam, `document.body.innerText.includes('Reminder set')`, 3*time.Second), "and a message says it was set")
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "synced")
 	check(waitRemindAt(func(at string, set bool) bool { return set && at != "" && at[:4] == "2031" && (at[:10] == "2031-05-04" || at[:10] == "2031-05-03") }, 8*time.Second), "the server holds it on the due date (2031-05-04, in the person's zone)")
 	f, _ := dueDayReminder()
 	if m, ok := f["on_due"].(map[string]any); ok {
-		check(m["value"] != "" && m["value"] != nil, "and knows it is a due-day reminder, with a clock time")
+		check(m["value"] == "19:00", "and knows it is a due-day reminder at the chosen clock time (19:00)")
 	}
 
 	// The date moves: so does the reminder, on the server too.

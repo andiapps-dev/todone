@@ -5,6 +5,12 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.8.4] — 2026-11-23 — The due-day time is easy to find
+
+- **The reminder time for "On the due day" is now easy to find.** Tapping *On the due day…* opens a time row right
+  under the chips (starting at your morning summary time); pick 7 PM and tap Add. In 1.8.3 it was hidden inside
+  *Custom…*, where nobody would look.
+
 ## [1.8.3] — 2026-11-23 — Pick the time for a reminder on the due day
 
 - **Choose the time for a reminder on the due day.** *Custom…* now has a "Due day at" row with a time and an Add
