@@ -14,6 +14,7 @@ import (
 
 	"todone-web-api/internal/hlc"
 	"todone-web-api/internal/merge"
+	"todone-web-api/internal/recur"
 	"todone-web-api/internal/store"
 )
 
@@ -245,6 +246,12 @@ func (w *World) mustReject(c *Client, q queued) string {
 			return ""
 		}
 		return q.adversary
+	case "operator-write":
+		// An operator may not add, rename, delete or move; only if they have since been made an editor is it legal.
+		if r := w.role(c.User.ID, q.list); r == "owner" || r == "editor" {
+			return ""
+		}
+		return q.adversary
 	case "cross-claim":
 		// Naming an id the server does not have yet is just a create. It is
 		// only forbidden when that entity already lives in another list.
@@ -258,6 +265,19 @@ func (w *World) mustReject(c *Client, q queued) string {
 	default: // too-deep, future-stamp, garbage-field: never legal
 		return q.adversary
 	}
+}
+
+// mayWriteChange is mayWrite for one particular change: an operator may write only certain fields of tasks.
+func (w *World) mayWriteChange(userID, listID string, ch merge.Change) bool {
+	if ch.Type == merge.TypeTask && w.role(userID, listID) == "operator" {
+		// Only fields an operator may write, and only on a task the server already has: one it never accepted (the
+		// person was an editor when they added it, and no longer is) cannot be acted on, and that is not lost work.
+		w.mu.Lock()
+		known := w.onServer[key{merge.TypeTask, ch.ID}]
+		w.mu.Unlock()
+		return known && merge.OperatorRefusal(ch) == ""
+	}
+	return w.mayWrite(userID, listID, ch.Type)
 }
 
 // mayWrite reports whether the user is currently allowed to make this kind of
@@ -345,11 +365,18 @@ func (w *World) localOp(c *Client) { RandomOp(c, c.rng, w) }
 // that device can see locally (so it works offline).
 func RandomOp(c *Client, rng *rand.Rand, w *World) {
 	lists := c.Lists()
-	var editable []string
+	var editable, operated []string
 	for _, l := range lists {
 		if c.editable(l) {
 			editable = append(editable, l)
+		} else if c.operates(l) {
+			operated = append(operated, l)
 		}
+	}
+	// An operator acts on what is already there: tick, date, notes, assign. Never add, rename, move or delete.
+	if len(operated) > 0 && rng.Intn(3) == 0 {
+		operatorWork(c, rng, w, operated)
+		return
 	}
 	if len(editable) == 0 || (len(editable) < 3 && rng.Intn(12) == 0) {
 		id := c.NewList(fmt.Sprintf("List %s", titles[rng.Intn(len(titles))]))
@@ -434,16 +461,29 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 		}
 		// One reminder per task per user: the id is derived from both.
 		rid := reminderID(c.User.ID, t.ID)
-		if c.rows[key{"reminder", rid}] == nil {
-			c.Set("reminder", rid, l, "task_id", t.ID, "remind_at", v)
-		} else {
-			c.Set("reminder", rid, l, "remind_at", v)
+		kv := []any{"remind_at", v}
+		// Every kind of reminder the apps can make, not only a one-off time: repeating ones (with the zone and
+		// clock time the server keeps them on), "follow me" ones, and "on the due day" ones that wait with no
+		// time while the task has no date. All are personal, so none may reach another member or be lost on sync.
+		switch rng.Intn(4) {
+		case 1:
+			kv = append(kv, "repeat", recur.Repeats[rng.Intn(len(recur.Repeats))], "tz", "America/New_York", "tz_mode", "fixed")
+		case 2:
+			kv = append(kv, "tz_mode", "follow", "wall", fmt.Sprintf("%02d:%02d", rng.Intn(24), rng.Intn(60)))
+		case 3:
+			kv = append(kv, "on_due", fmt.Sprintf("%02d:00", rng.Intn(24)))
 		}
+		if c.rows[key{"reminder", rid}] == nil {
+			kv = append([]any{"task_id", t.ID}, kv...)
+		}
+		c.Set("reminder", rid, l, kv...)
 		w.logf("%s sets reminder on %s", c.Name, short(t.ID))
 	case n < 95:
 		// Personal list settings: one record per person per list, derived id.
 		pid := merge.ListPrefID(c.User.ID, l)
-		kv := []any{"pinned", rng.Intn(2) == 0, "color", merge.ListColors[rng.Intn(len(merge.ListColors))]}
+		kv := []any{"pinned", rng.Intn(2) == 0, "color", merge.ListColors[rng.Intn(len(merge.ListColors))],
+			"archived", rng.Intn(4) == 0, "done_mode", merge.DoneModes[rng.Intn(len(merge.DoneModes))],
+			"hide_done_subtasks", rng.Intn(2) == 0}
 		if c.rows[key{merge.TypeListPref, pid}] == nil {
 			kv = append([]any{"list_id", l}, kv...)
 		}
@@ -458,6 +498,46 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 			c.Set("list", l, l, "name", "Renamed "+titles[rng.Intn(len(titles))])
 			w.logf("%s renames list %s", c.Name, short(l))
 		}
+	}
+}
+
+// operatorWork is one thing an operator may do: act on a task that already exists, within what the role allows.
+func operatorWork(c *Client, rng *rand.Rand, w *World, lists []string) {
+	l := lists[rng.Intn(len(lists))]
+	tasks := c.AllTasks(l)
+	if len(tasks) == 0 {
+		return
+	}
+	t := tasks[rng.Intn(len(tasks))]
+	switch rng.Intn(5) {
+	case 0, 1:
+		c.Set("task", t.ID, l, "completed", !flag(t, "completed"))
+		w.logf("%s (operator) toggles %s", c.Name, short(t.ID))
+	case 2:
+		var v any
+		if rng.Intn(4) != 0 {
+			v = fmt.Sprintf("2026-12-%02d", 1+rng.Intn(28))
+		}
+		c.Set("task", t.ID, l, "due_date", v)
+		w.logf("%s (operator) sets the date on %s", c.Name, short(t.ID))
+	case 3:
+		c.Set("task", t.ID, l, "description", "note "+titles[rng.Intn(len(titles))])
+		w.logf("%s (operator) edits the notes on %s", c.Name, short(t.ID))
+	default:
+		// Anyone who can work on the list: the owner is always one, and so is the operator themselves.
+		var v any
+		switch rng.Intn(3) {
+		case 1:
+			v = c.User.ID
+		case 2:
+			w.mu.Lock()
+			if li := w.lists[l]; li != nil {
+				v = li.owner
+			}
+			w.mu.Unlock()
+		}
+		c.Set("task", t.ID, l, "assignee", v)
+		w.logf("%s (operator) gives %s to someone", c.Name, short(t.ID))
 	}
 }
 
@@ -500,7 +580,7 @@ func (w *World) shareOp(ctx context.Context, c *Client) {
 	cur := w.role(target.ID, lid)
 	switch {
 	case cur == "" || w.rng.Intn(3) == 0:
-		role := []string{"editor", "viewer"}[w.rng.Intn(2)]
+		role := []string{"editor", "operator", "viewer"}[w.rng.Intn(3)]
 		if err := w.Admin.SetMember(ctx, c.User.ID, lid, target.ID, role); err != nil {
 			w.violate("SetMember failed: %v", err)
 			return
@@ -525,7 +605,7 @@ func (w *World) shareOp(ctx context.Context, c *Client) {
 
 func (w *World) adversary(c *Client) {
 	w.mu.Lock()
-	var viewer, stranger, mineL, editorL []string
+	var viewer, stranger, mineL, editorL, operatorL []string
 	type foreign struct{ task, list string }
 	var foreigns []foreign
 	for id, l := range w.lists {
@@ -535,6 +615,8 @@ func (w *World) adversary(c *Client) {
 		switch w.roleLocked(l, c.User.ID) {
 		case "viewer":
 			viewer = append(viewer, id)
+		case "operator":
+			operatorL = append(operatorL, id)
 		case "editor":
 			editorL = append(editorL, id)
 			mineL = append(mineL, id)
@@ -559,6 +641,7 @@ func (w *World) adversary(c *Client) {
 	sort.Strings(mineL)
 	sort.Slice(foreigns, func(i, j int) bool { return foreigns[i].task < foreigns[j].task })
 	sort.Strings(editorL)
+	sort.Strings(operatorL)
 
 	enqueue := func(kind, list string, ch merge.Change) {
 		c.queue = append(c.queue, queued{ch: ch, list: list, adversary: kind})
@@ -569,7 +652,7 @@ func (w *World) adversary(c *Client) {
 			"title": {Value: jv(title), Stamp: c.clock.Now()}}}
 	}
 
-	switch c.rng.Intn(7) {
+	switch c.rng.Intn(9) {
 	case 0: // a read-only member edits a task
 		for _, l := range viewer {
 			if rows := c.Tasks(l, ""); len(rows) > 0 {
@@ -628,6 +711,31 @@ func (w *World) adversary(c *Client) {
 				enqueue("garbage-field", l, ch)
 				return
 			}
+		}
+	case 7: // an operator changes what only an editor may: rename, delete, move, star, add a link or a repeat to a task
+		for _, l := range operatorL {
+			if rows := c.Tasks(l, ""); len(rows) > 0 {
+				forbidden := []struct {
+					field string
+					value any
+				}{{"title", "HACKED by operator"}, {"deleted", true}, {"position", "A"}, {"important", true}, {"url", "https://example.com/x"}, {"repeat", "daily"}}
+				f := forbidden[c.rng.Intn(len(forbidden))]
+				ch := merge.Change{Type: "task", ID: rows[0].ID, Fields: map[string]merge.FieldState{
+					f.field: {Value: jv(f.value), Stamp: c.clock.Now()}}}
+				enqueue("operator-write", l, ch)
+				return
+			}
+		}
+	case 8: // an operator adds a task
+		if len(operatorL) > 0 {
+			l := operatorL[0]
+			ch := merge.Change{Type: "task", ID: w.newID(), Fields: map[string]merge.FieldState{
+				"list_id":   {Value: jv(l), Stamp: c.clock.Now()},
+				"parent_id": {Value: jv(nil), Stamp: c.clock.Now()},
+				"title":     {Value: jv("added by an operator"), Stamp: c.clock.Now()},
+				"position":  {Value: jv("V"), Stamp: c.clock.Now()},
+			}}
+			enqueue("operator-write", l, ch)
 		}
 	case 6: // an editor renames a list they do not own
 		if len(editorL) > 0 {
@@ -730,8 +838,11 @@ func (w *World) Setup(ctx context.Context) error {
 				continue
 			}
 			role := "editor"
-			if k == 0 {
+			switch k {
+			case 0:
 				role = "viewer"
+			case 1:
+				role = "operator"
 			}
 			k++
 			if err := w.Admin.SetMember(ctx, owner.User.ID, lid, u.ID, role); err != nil {

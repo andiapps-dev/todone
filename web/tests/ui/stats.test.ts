@@ -70,4 +70,36 @@ describe('the Stats screen', () => {
     await ui.settle();
     expect(text('section[aria-label="Storage on this device"]')).toContain('does not say how much space');
   });
+
+  const shellCache = (sizes: Record<string, number>) => ({
+    keys: async () => ['todone-shell-now'],
+    open: async () => ({ keys: async () => Object.keys(sizes), match: async (k: string) => ({ arrayBuffer: async () => new ArrayBuffer(sizes[k]) }) }),
+  });
+
+  it('shows the real size of the offline files, and explains a much bigger figure from the browser', async () => {
+    vi.stubGlobal('caches', shellCache({ '/': 1024, '/app.js': 300 * 1024 }));
+    vi.stubGlobal('navigator', { ...navigator, storage: { estimate: async () => ({ usage: 17 * 1024 * 1024, quota: 10 * 1024 ** 3, usageDetails: { indexedDB: 1.6 * 1024 * 1024, caches: 15.7 * 1024 * 1024 } }), persisted: async () => true } });
+    ui = await boot({ hash: '#/stats' });
+    await ui.settle();
+    expect(tile('Storage on this device', 'app files kept for offline')).toBe('301 KB'); // measured, not the browser's 15.7 MB
+    const t = text('section[aria-label="Storage on this device"]');
+    expect(t).toContain('Your browser counts 15.7 MB');
+    expect(t).toContain('older versions');
+  });
+
+  it('adds no explanation when the browser agrees with the measurement', async () => {
+    vi.stubGlobal('caches', shellCache({ '/': 1024, '/app.js': 300 * 1024 }));
+    vi.stubGlobal('navigator', { ...navigator, storage: { estimate: async () => ({ usage: 5 * 1024 * 1024, quota: 10 * 1024 ** 3, usageDetails: { caches: 400 * 1024 } }), persisted: async () => true } });
+    ui = await boot({ hash: '#/stats' });
+    await ui.settle();
+    expect(tile('Storage on this device', 'app files kept for offline')).toBe('301 KB');
+    expect(text('section[aria-label="Storage on this device"]')).not.toContain('Your browser counts');
+  });
+
+  it('falls back to the browser\'s figure, labelled as such, when there is no cache to measure', async () => {
+    vi.stubGlobal('navigator', { ...navigator, storage: { estimate: async () => ({ usage: 5 * 1024 * 1024, quota: 10 * 1024 ** 3, usageDetails: { caches: 4 * 1024 * 1024 } }), persisted: async () => true } });
+    ui = await boot({ hash: '#/stats' });
+    await ui.settle();
+    expect(tile('Storage on this device', "app files kept for offline (browser's figure)")).toBe('4 MB');
+  });
 });

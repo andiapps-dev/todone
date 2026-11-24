@@ -220,7 +220,7 @@ func (s *Store) serverWrite(ctx context.Context, userID string, changes []merge.
 	}
 	for _, r := range res {
 		if !r.OK {
-			if strings.Contains(r.Error, "read-only") || strings.Contains(r.Error, "only the list owner") {
+			if strings.Contains(r.Error, "read-only") || strings.Contains(r.Error, "only the list owner") || strings.Contains(r.Error, "an operator cannot") {
 				return ErrForbidden
 			}
 			return fmt.Errorf("%w: %s", ErrBadRequest, r.Error)

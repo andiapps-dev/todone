@@ -63,8 +63,8 @@ describe('ticking the last subtask on screen', () => {
     tick(t.cake);
     tick(t.balloons);
     expect(t.e.task(t.party)!.completed).toBe(true);
-    await ui.go(`#/l/${t.list}/t/${t.party}`);
-    await ui.add('New subtask', 'Send thank-yous');
+    await ui.go(`#/l/${t.list}/z/${t.party}`);
+    await ui.add(`New task under “${t.e.task(t.party)!.title}”`, 'Send thank-yous'); // on the task's own page
     expect(t.e.tasks(t.list, t.party).map((x) => x.title)).toContain('Send thank-yous');
     expect(t.e.task(t.party)!.completed).toBe(false);
   });

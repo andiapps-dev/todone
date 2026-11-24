@@ -83,6 +83,11 @@ func main() {
 			os.Exit(1)
 		}
 		out[n] = sess{u.ID, tok}
+		// One registered "device" each, so the scheduler hook has somewhere to deliver to.
+		if err := st.SaveSubscription(ctx, u.ID, endpointPrefix+n, "p256dh-test", "auth-test", "test phone", "testserver"); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
@@ -90,7 +95,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	hs := &http.Server{Handler: withSchedulerHook(st, srv.Handler()), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		c := make(chan os.Signal, 1)
 		signal.Notify(c, syscall.SIGINT, syscall.SIGTERM)

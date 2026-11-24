@@ -96,8 +96,11 @@ Requirements for the initial release.
   them all at once, with **Select all** for a whole level. Every action has an Undo; Escape or ✕ cancels.
 - **Repeating tasks**: a task can repeat every N days, weeks (on chosen weekdays), months (on chosen days) or years.
   Completing it moves it to its next date instead of finishing it, unticks its subtasks and offers Undo.
-- **Assigned to** (shared lists only): a task can be given to the list owner or an editor, and a list can be narrowed
-  to the tasks given to me. The server refuses anyone who is not an editor of the list.
+- **Assigned to** (shared lists only): a task can be given to the list owner, an editor or an operator, and a list can be
+  narrowed to the tasks given to me. The server refuses anyone who cannot work on the list (a viewer, a stranger).
+- **Roles on a shared list**: owner, editor, **operator** and viewer. An operator acts on the tasks that are already
+  there (tick, assign, due date, notes) but cannot add, delete, rename, move or reorder them; a viewer can only look.
+  The owner chooses the role per person, and a change reaches that person's screen by itself.
 - **Reminders follow the task**: a reminder can be set for **the due day** (at the person's morning summary time) and then
   follows the due date when it changes, waiting while there is none. Ticking a repeating task moves the person's reminders
   on it to the next date too, with Undo, and the message says so.

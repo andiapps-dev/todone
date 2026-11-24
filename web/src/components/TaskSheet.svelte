@@ -4,29 +4,43 @@
   import { ago } from '../lib/activity';
   import { localZone, type Repeat } from '../lib/engine';
   import { alignFirst, describeRepeat, LAST_DAY, WEEKDAYS } from '../lib/repeat';
-  import { looksLikeAList } from '../lib/bulk';
   import { describeDay, describeWhen, duePresets, dueAt, localInputToIso, REPEAT_LABELS, reminderPresets, tomorrowMorning } from '../lib/when';
   import { clockLabel, lastMorning, loadMorning } from '../lib/morning';
   import { onMount } from 'svelte';
-  import BulkAdd from './BulkAdd.svelte';
   import Sheet from './Sheet.svelte';
-  import { hostOf, normalizeLink } from '../lib/share';
-  import { MAX_TASK_DEPTH } from '../lib/schema';
+  import { isWebLink, linkLabel, normalizeLink } from '../lib/share';
   import { describeTaskRepeat, type TaskRepeat } from '../lib/recurtask';
   const today = $derived(app.today());
   let linkText = $state('');
   let linkError = $state('');
-  function addLink(ev: SubmitEvent): void {
-    ev.preventDefault();
+  /** Save what is in the box if it is a link: a web address, or a link into another app like nn://note/123. */
+  function saveLink(): void {
     const typed = linkText.trim();
+    if (typed === '') {
+      linkError = '';
+      return;
+    }
     const url = normalizeLink(typed);
     if (!url) {
-      linkError = 'That does not look like a web address. Paste the whole link, starting with https://';
+      linkError = 'That does not look like a web address or an app link. Paste the whole link, like https://… or nn://…';
       return;
     }
     linkError = '';
     app.run(() => e().setUrl(task.id, url));
     linkText = '';
+  }
+  /** Enter, or Go on a phone's keyboard. */
+  function addLink(ev: SubmitEvent): void {
+    ev.preventDefault();
+    saveLink();
+  }
+  /** Pasting a link is the whole job, so it saves on the spot; pasting anything else just pastes. */
+  function linkPasted(ev: ClipboardEvent): void {
+    const pasted = ev.clipboardData?.getData('text') ?? '';
+    if (normalizeLink(pasted) === null) return;
+    ev.preventDefault();
+    linkText = pasted;
+    saveLink();
   }
   const people = $derived.by(() => {
     app.version;
@@ -40,7 +54,9 @@
     setRepeat(task.repeat, task.repeatEvery, days);
   }
 
-  let { task, subs, canEdit, onclose }: { task: Task; subs: Task[]; canEdit: boolean; onclose: () => void } = $props();
+  // canEdit: everything (owner, editors). canWork: also an operator, who acts on the task (ticks it, gives it to someone,
+  // sets its date and notes) but cannot rename, star, link, repeat, move or delete it.
+  let { task, subs, canEdit, canWork = canEdit, onclose }: { task: Task; subs: Task[]; canEdit: boolean; canWork?: boolean; onclose: () => void } = $props();
 
   const e = () => app.engine!;
   const entries = $derived.by(() => {
@@ -50,7 +66,6 @@
   /** The less common quick times, kept under "More options". */
   const morePresets = $derived(reminderPresets(app.nowMs, task.due).filter((p) => p.id !== '1h'));
   let repeat = $state<Repeat>('');
-  let repeatOpen = $state(false);
   let customOpen = $state(false);
   let moreOpen = $state(false);
   /** The morning summary time: what "On the due day" means for this person. */
@@ -93,6 +108,17 @@
   }
   let dueClock = $state('');
   let dueDayOpen = $state(false);
+  /**
+   * The date input is laid invisibly over the chip. In desktop Chrome a click on a date field's text only picks a
+   * segment (just its tiny calendar icon opens the calendar), so the chip looked dead. Ask for the calendar outright.
+   */
+  function openPicker(ev: Event): void {
+    try {
+      (ev.currentTarget as HTMLInputElement).showPicker?.();
+    } catch {
+      /* not allowed here (no user gesture, or an old browser): the field still works by typing */
+    }
+  }
   function pickDate(ev: Event): void {
     const v = (ev.currentTarget as HTMLInputElement).value;
     app.run(() => e().setDue(task.id, v || null));
@@ -103,7 +129,8 @@
   function chooseRepeat(): void {
     days = []; // weekdays and days of the month do not carry over
   }
-  const doneSubs = $derived(subs.filter((s) => s.completed).length);
+  /** Whether this task's own page is the one showing behind (or beside) these details. */
+  const hereZoomed = $derived(app.shownZoom === task.id);
 
   const who = $derived.by(() => {
     app.version;
@@ -115,46 +142,17 @@
     app.version;
     return e().ancestors(task.id);
   });
-  /** 1 for a task in the list itself; a task can have subtasks only until this reaches MAX_TASK_DEPTH. */
-  const level = $derived.by(() => {
-    app.version;
-    return e().depth(task.id);
-  });
-  const canNest = $derived(level < MAX_TASK_DEPTH);
   /** Everything nested under this task at every level, not only its own subtasks. */
   const everything = $derived.by(() => {
     app.version;
     return e().progress(task.id);
   });
-  /** How much is nested under each subtask, shown beside it. */
-  const subProgress = $derived.by(() => {
-    app.version;
-    return new Map(subs.map((s) => [s.id, e().progress(s.id)] as const));
-  });
-  // Each subtask's own due date and reminder, shown beside it.
-  const subMeta = $derived.by(() => {
-    app.version;
-    return new Map(subs.map((s) => [s.id, e().reminderAt(s.id)] as const));
-  });
-
-  let subTitle = $state('');
-  let bulkText = $state<string | null>(null);
   const targets = $derived.by(() => {
     app.version;
     return e().moveTargets(task.listId, true).map((id) => ({ id, name: e().listName(id), prefs: e().prefs(id) }));
   });
 
   const dueChoices = $derived(duePresets(app.today()));
-
-  function pasteSubs(ev: ClipboardEvent): void {
-    const t = ev.clipboardData?.getData('text') ?? '';
-    if (looksLikeAList(t)) {
-      ev.preventDefault();
-      bulkText = t;
-    }
-  }
-  let editingSub = $state<string | null>(null);
-  let subDraft = $state('');
 
   function saveTitle(ev: Event): void {
     const t = (ev.currentTarget as HTMLInputElement).value.trim();
@@ -179,36 +177,6 @@
       app.say(below > 0 ? `Deleted “${title}” and ${below} subtask${below === 1 ? '' : 's'}` : 'Task deleted', () => app.run(() => e().restoreTask(id)));
     });
   }
-
-  function addSub(ev: SubmitEvent): void {
-    ev.preventDefault();
-    const t = subTitle.trim();
-    if (!t) return;
-    app.run(() => {
-      if (e().addTask(task.listId, t, { parent: task.id }) !== null) subTitle = '';
-    });
-  }
-
-  function bulk(done: boolean): void {
-    app.run(() => {
-      const n = e().descendants(task.id).filter((s) => s.completed !== done).length; // at every level
-      if (n === 0) return;
-      const undo = e().setAllSubtasks(task.id, done);
-      app.say(`${done ? 'Checked' : 'Unchecked'} ${n} subtask${n === 1 ? '' : 's'}`, () => app.run(undo));
-    });
-  }
-
-  function startEditSub(s: Task): void {
-    if (!canEdit) return;
-    editingSub = s.id;
-    subDraft = s.title;
-  }
-
-  function finishEditSub(s: Task): void {
-    const t = subDraft.trim();
-    editingSub = null;
-    if (t && t !== s.title) app.run(() => e().setTitle(s.id, t));
-  }
 </script>
 
 <Sheet title={task.title} {onclose} dock>
@@ -230,7 +198,7 @@
       class="check"
       type="checkbox"
       checked={task.completed}
-      disabled={!canEdit}
+      disabled={!canWork}
       aria-label={task.completed ? 'Mark not done' : 'Mark done'}
       onchange={(ev) => app.toggleDone(task.id, ev.currentTarget.checked)}
     />
@@ -248,8 +216,8 @@
 
   {#if task.url}
     <div class="link-row">
-      <a class="link-open" href={task.url} target="_blank" rel="noopener noreferrer" title={task.url}>
-        <span aria-hidden="true">🔗</span><span class="link-host">{hostOf(task.url)}</span><span class="link-full dim small">{task.url}</span>
+      <a class="link-open" href={task.url} target={isWebLink(task.url) ? '_blank' : undefined} rel="noopener noreferrer" title={task.url}>
+        <span aria-hidden="true">🔗</span><span class="link-host">{linkLabel(task.url)}</span><span class="link-full dim small">{task.url}</span>
       </a>
       {#if canEdit}<button type="button" class="icon-btn small" aria-label="Remove the link" onclick={() => app.run(() => e().setUrl(task.id, null))}>✕</button>{/if}
     </div>
@@ -258,8 +226,8 @@
   {#if !task.url && canEdit}
     <form class="link-add" onsubmit={addLink}>
       <span aria-hidden="true">🔗</span>
-      <input type="text" inputmode="url" bind:value={linkText} placeholder="Add a link" aria-label="Add a link" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      {#if linkText.trim()}<button type="submit" class="btn small">Add</button>{/if}
+      <!-- No Add button: Enter (or Go) saves, pasting a link saves, and so does leaving the box with a link in it. -->
+      <input type="text" inputmode="url" bind:value={linkText} placeholder="Add a link" aria-label="Add a link" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" onpaste={linkPasted} onblur={saveLink} />
     </form>
     {#if linkError}<p class="dim small link-error" role="alert">{linkError}</p>{/if}
   {/if}
@@ -270,7 +238,7 @@
       <label class="field-row">
         <span class="field-icon" aria-hidden="true">👤</span>
         <span class="field-label">Assigned to</span>
-        <select value={task.assignee ?? ''} disabled={!canEdit} aria-label="Assigned to" onchange={(ev) => app.run(() => e().setAssignee(task.id, ev.currentTarget.value || null))}>
+        <select value={task.assignee ?? ''} disabled={!canWork} aria-label="Assigned to" onchange={(ev) => app.run(() => e().setAssignee(task.id, ev.currentTarget.value || null))}>
           <option value="">Nobody</option>
           {#each people as p (p.userId)}<option value={p.userId}>{p.userId === e().userId ? 'Me' : p.name}</option>{/each}
           {#if task.assignee && !people.some((p) => p.userId === task.assignee)}<option value={task.assignee}>{e().personName(task.assignee)} (no longer on the list)</option>{/if}
@@ -280,15 +248,15 @@
     {/if}
 
     <div class="section-head"><h2>Due</h2></div>
-    {#if canEdit}
+    {#if canWork}
       <div class="presets due-quick" role="group" aria-label="Due date shortcuts">
         {#each dueChoices as c (c.id)}
           <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
         {/each}
         {#if task.due && !dueChoices.some((c) => c.date === task.due)}
-          <label class="chip-btn on pick-date custom-due">{describeDay(task.due, today)}<input type="date" value={task.due} aria-label="Due date" onchange={pickDate} /></label>
+          <label class="chip-btn on pick-date custom-due">{describeDay(task.due, today)}<input type="date" value={task.due} aria-label="Due date" onclick={openPicker} onchange={pickDate} /></label>
         {:else}
-          <label class="chip-btn ghost pick-date">Pick date…<input type="date" value={task.due ?? ''} aria-label="Due date" onchange={pickDate} /></label>
+          <label class="chip-btn pick-date">Pick date…<input type="date" value={task.due ?? ''} aria-label="Due date" onclick={openPicker} onchange={pickDate} /></label>
         {/if}
         {#if task.due}<button type="button" class="chip-btn" aria-label="Clear due date" onclick={() => app.run(() => e().setDue(task.id, null))}>No date</button>{/if}
       </div>
@@ -299,37 +267,32 @@
     {/if}
 
     <div class="field-rows">
-      <button type="button" class="field-row tap repeat-row" aria-expanded={repeatOpen} disabled={!canEdit || (!task.due && !task.repeat)} onclick={() => (repeatOpen = !repeatOpen)}>
+      <!-- One control: the row itself is the dropdown. What it repeats on (every N, which weekdays) shows below once it repeats. -->
+      <label class="field-row repeat-row">
         <span class="field-icon" aria-hidden="true">↻</span>
         <span class="field-label">Repeat</span>
-        <span class="row-value dim">{task.repeat ? describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays) : task.due ? 'Never' : 'Needs a date'}</span>
-        <span class="chev" class:open={repeatOpen} aria-hidden="true">›</span>
-      </button>
-      {#if repeatOpen}
+        <select value={task.repeat} disabled={!canEdit || (!task.due && !task.repeat)} aria-label="Repeat" onchange={(ev) => setRepeat(ev.currentTarget.value as TaskRepeat, task.repeatEvery, task.repeatDays)}>
+          <option value="">{task.due || task.repeat ? 'Never' : 'Needs a date'}</option>
+          <option value="daily">Every day</option>
+          <option value="weekly">Every week</option>
+          <option value="monthly">Every month</option>
+          <option value="yearly">Every year</option>
+        </select>
+      </label>
+      {#if task.repeat}
         <div class="repeat-more">
-          <label class="every">Repeats
-            <select value={task.repeat} disabled={!canEdit} aria-label="Repeat" onchange={(ev) => setRepeat(ev.currentTarget.value as TaskRepeat, task.repeatEvery, task.repeatDays)}>
-              <option value="">Doesn’t repeat</option>
-              <option value="daily">Every day</option>
-              <option value="weekly">Every week</option>
-              <option value="monthly">Every month</option>
-              <option value="yearly">Every year</option>
-            </select>
+          <label class="every">Every
+            <input type="number" min="1" max="99" value={task.repeatEvery} disabled={!canEdit} aria-label="Repeat every" onchange={(ev) => setRepeat(task.repeat, Math.min(99, Math.max(1, Math.floor(Number(ev.currentTarget.value)) || 1)), task.repeatDays)} />
+            {({ daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)', yearly: 'year(s)' } as Record<string, string>)[task.repeat]}
           </label>
-          {#if task.repeat}
-            <label class="every">Every
-              <input type="number" min="1" max="99" value={task.repeatEvery} disabled={!canEdit} aria-label="Repeat every" onchange={(ev) => setRepeat(task.repeat, Math.min(99, Math.max(1, Math.floor(Number(ev.currentTarget.value)) || 1)), task.repeatDays)} />
-              {({ daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)', yearly: 'year(s)' } as Record<string, string>)[task.repeat]}
-            </label>
-            {#if task.repeat === 'weekly'}
-              <div class="weekdays" role="group" aria-label="Repeat on">
-                {#each WEEKDAYS as d, i (d)}
-                  <button type="button" class="chip-btn" class:on={task.repeatDays.includes(i)} aria-pressed={task.repeatDays.includes(i)} disabled={!canEdit} onclick={() => toggleRepeatDay(i)}>{d}</button>
-                {/each}
-              </div>
-            {/if}
-            <p class="dim small">{describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays)}{task.lastDone ? ` · last done ${describeDay(task.lastDone, today)}` : ''}. Tick it and it moves to its next date.</p>
+          {#if task.repeat === 'weekly'}
+            <div class="weekdays" role="group" aria-label="Repeat on">
+              {#each WEEKDAYS as d, i (d)}
+                <button type="button" class="chip-btn" class:on={task.repeatDays.includes(i)} aria-pressed={task.repeatDays.includes(i)} disabled={!canEdit} onclick={() => toggleRepeatDay(i)}>{d}</button>
+              {/each}
+            </div>
           {/if}
+          <p class="dim small">{describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays)}{task.lastDone ? ` · last done ${describeDay(task.lastDone, today)}` : ''}. Tick it and it moves to its next date.</p>
         </div>
       {/if}
     </div>
@@ -358,7 +321,7 @@
               <button type="button" class="chip-btn" onclick={() => addReminder(p.iso)}>{p.label}</button>
             {/each}
             <button type="button" class="chip-btn" disabled={!task.due} title={task.due ? `On the due day at ${clockLabel(morning)}, your morning summary time` : 'Give the task a due date first'} aria-expanded={dueDayOpen} onclick={() => (dueDayOpen = !dueDayOpen)}>On the due day…</button>
-            <button type="button" class="chip-btn ghost" aria-expanded={customOpen} onclick={() => (customOpen = !customOpen)}>Custom…</button>
+            <button type="button" class="chip-btn" class:on={customOpen} aria-expanded={customOpen} onclick={() => (customOpen = !customOpen)}>Custom…</button>
           </div>
         </div>
         {#if dueDayOpen}
@@ -424,61 +387,25 @@
       {/if}
     </section>
   </section>
-  {#if canNest || subs.length > 0 || canEdit}
-  <section class="subs-section" aria-label="Subtasks">
-    {#if canNest || subs.length > 0}
-    <div class="section-head">
-      <h2>Subtasks{subs.length > 0 ? ` · ${doneSubs}/${subs.length}` : ''}</h2>
-      {#if canEdit && subs.length > 0}
-        <span class="bulk">
-          <button class="link-btn" title={everything.total > subs.length ? 'Includes everything nested below' : undefined} onclick={() => bulk(true)}>Check all</button>
-          <button class="link-btn" title={everything.total > subs.length ? 'Includes everything nested below' : undefined} onclick={() => bulk(false)}>Uncheck all</button>
-        </span>
-      {/if}
-    </div>
-    {#if everything.total > subs.length}
-      <p class="dim small subs-total">{everything.done} of {everything.total} done, counting every level</p>
-    {/if}
-    <ul class="sub-list">
-      {#each subs as s (s.id)}
-        <li class="sub" class:done={s.completed}>
-          <input class="check" type="checkbox" checked={s.completed} disabled={!canEdit} aria-label={`Mark “${s.title}” ${s.completed ? 'not done' : 'done'}`} onchange={(ev) => app.toggleDone(s.id, ev.currentTarget.checked)} />
-          {#if editingSub === s.id}
-            <!-- svelte-ignore a11y_autofocus -->
-            <input class="sub-edit" bind:value={subDraft} onblur={() => finishEditSub(s)} onkeydown={(ev) => ev.key === 'Enter' && (ev.currentTarget as HTMLInputElement).blur()} autofocus aria-label="Subtask title" maxlength="500" />
-          {:else}
-            <button class="sub-title" disabled={!canEdit} onclick={() => startEditSub(s)}>{s.title}</button>
-          {/if}
-          {#if s.due || subMeta.get(s.id) || subProgress.get(s.id)?.total}
-            <span class="chips">
-              {#if subProgress.get(s.id)?.total}<span class="chip-s" title="Done, counting everything nested under it">☑ {subProgress.get(s.id)!.done}/{subProgress.get(s.id)!.total}</span>{/if}
-              {#if s.due}<span class="chip-s" class:bad={!s.completed && s.due < app.today()}>{describeDay(s.due, app.today())}</span>{/if}
-              {#if subMeta.get(s.id)}<span class="chip-s">🔔 {describeWhen(subMeta.get(s.id)!, app.nowMs)}</span>{/if}
-            </span>
-          {/if}
-          <button class="icon-btn small" aria-label={`Details for “${s.title}”: due date, reminder`} title="Due date & reminder" onclick={() => app.openTask(task.listId, s.id)}>›</button>
-          {#if canEdit}
-            <button class="icon-btn small" aria-label={`Delete “${s.title}”`} onclick={() => app.run(() => { e().deleteTask(s.id); app.say('Subtask deleted', () => app.run(() => e().restoreTask(s.id))); })}>✕</button>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-    {/if}
-    {#if canEdit && canNest}
-      <form class="inline-add" onsubmit={addSub}>
-        <span aria-hidden="true">＋</span>
-        <input bind:value={subTitle} onpaste={pasteSubs} placeholder="Add a subtask" aria-label="New subtask" maxlength="500" enterkeyhint="done" autocomplete="off" />
-      </form>
-    {:else if canEdit}
-      <p class="dim small deepest">This is as deep as tasks go ({MAX_TASK_DEPTH} levels). Add the next one beside this task instead.</p>
-    {/if}
-  </section>
+  {#if subs.length > 0 && !hereZoomed}
+    <!-- The subtasks live on the task's own page: ticking, renaming, dragging, deleting, nesting and adding. The details
+         neither list them nor add them (a second place for either showed them twice on a wide screen, and on a phone
+         hid all but the one you were adding). This is only a way there, with how far along they are, and it is left
+         out when that page is already the one being looked at. -->
+    <section class="subs-section" aria-label="Subtasks">
+      <button type="button" class="field-row tap subs-link" onclick={() => app.zoomInto(task.listId, task.id)}>
+        <span class="field-icon" aria-hidden="true">☑</span>
+        <span class="field-label">Subtasks</span>
+        <span class="row-value dim">{everything.done} of {everything.total} done</span>
+        <span class="chev" aria-hidden="true">›</span>
+      </button>
+    </section>
   {/if}
 
-  {#if canEdit || task.description}
+  {#if canWork || task.description}
     <section class="notes-section" aria-label="Notes">
       <label class="notes-label" for="task-notes">Notes</label>
-      <textarea id="task-notes" class="notes" placeholder="Add notes" rows="3" maxlength="10000" disabled={!canEdit} value={task.description} onchange={saveNotes}></textarea>
+      <textarea id="task-notes" class="notes" placeholder="Add notes" rows="3" maxlength="10000" disabled={!canWork} value={task.description} onchange={saveNotes}></textarea>
     </section>
   {/if}
 
@@ -503,9 +430,4 @@
     </div>
   {/if}
 
-  {#if bulkText !== null}
-    <Sheet title="Add several subtasks" onclose={() => (bulkText = null)}>
-      <BulkAdd listId={task.listId} parent={task.id} initial={bulkText} onclose={() => (bulkText = null)} />
-    </Sheet>
-  {/if}
 </Sheet>

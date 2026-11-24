@@ -8,6 +8,7 @@ import * as hlc from '../src/lib/hlc';
 import * as frac from '../src/lib/fracindex';
 import { apply, ChangeError, validate } from '../src/lib/merge';
 import { nextDue } from '../src/lib/recurtask';
+import { OPERATOR_TASK_FIELDS, SCHEMAS } from '../src/lib/schema';
 import { extract } from '../src/lib/spoken';
 import { listPrefId, reminderId, uuid5 } from '../src/lib/uuid5';
 import type { Change, Row } from '../src/lib/types';
@@ -197,5 +198,14 @@ describe('reminder ids', () => {
     expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(uuid5('x')).toBe(a);
     expect(uuid5('y')).not.toBe(a);
+  });
+});
+
+describe('what an operator may change', () => {
+  it('is the same set of task fields as on the server, and every task field is decided one way or the other', () => {
+    expect([...OPERATOR_TASK_FIELDS].sort()).toEqual(vectors.operator.allowed);
+    const all = Object.keys(SCHEMAS['task']).sort();
+    expect([...vectors.operator.allowed, ...vectors.operator.denied].sort()).toEqual(all);
+    expect(vectors.operator.allowed.filter((f: string) => vectors.operator.denied.includes(f))).toEqual([]);
   });
 });

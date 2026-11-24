@@ -27,7 +27,7 @@ export interface StatTask {
 export interface StatList {
   id: string;
   name: string;
-  role: 'owner' | 'editor' | 'viewer';
+  role: 'owner' | 'editor' | 'operator' | 'viewer';
   /** People on it besides the owner. */
   others: number;
   archived: boolean;
@@ -198,12 +198,38 @@ export interface BrowserStorage {
   /** Bytes the browser attributes to the database and to the offline app files, when it says. */
   database: number | null;
   files: number | null;
+  /**
+   * The offline app files measured from the app's own cache (the real size of what is stored), not the browser's
+   * figure, which can stay far larger for a while after old versions' caches are deleted. Null when there is no cache.
+   */
+  appFiles: number | null;
   /** Whether the browser promised not to clear this data when space runs low. */
   persistent: boolean | null;
 }
 
+/** The real bytes in the app's offline cache (every `todone-shell-*` cache), or null when there is none to read. */
+export async function measureAppFiles(): Promise<number | null> {
+  try {
+    if (typeof caches === 'undefined') return null;
+    let total = 0;
+    let found = false;
+    for (const name of await caches.keys()) {
+      if (!name.startsWith('todone-shell-')) continue;
+      found = true;
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        const res = await cache.match(req);
+        if (res) total += (await res.arrayBuffer()).byteLength;
+      }
+    }
+    return found ? total : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function browserStorage(): Promise<BrowserStorage> {
-  const out: BrowserStorage = { usage: null, quota: null, database: null, files: null, persistent: null };
+  const out: BrowserStorage = { usage: null, quota: null, database: null, files: null, appFiles: null, persistent: null };
   try {
     const s = typeof navigator !== 'undefined' ? navigator.storage : undefined;
     if (!s) return out;
@@ -215,6 +241,7 @@ export async function browserStorage(): Promise<BrowserStorage> {
       out.files = e.usageDetails?.caches ?? null;
     }
     if (s.persisted) out.persistent = await s.persisted();
+    out.appFiles = await measureAppFiles();
   } catch {
     /* the browser refused; show what we have */
   }

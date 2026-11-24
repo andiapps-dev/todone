@@ -114,6 +114,11 @@ func openTask(ctx context.Context, taskMain string) {
 	eval(ctx, `(() => { const b = `+taskMain+`; const id = b.closest('li.task').dataset.id; const list = location.hash.match(/#\/l\/([0-9a-f-]{36})/)[1]; location.hash = '#/l/' + list + '/t/' + id; })()`, nil)
 }
 
+// zoomTask goes into a task's own page, where its subtasks are listed and added. `taskMain` finds its .task-main button.
+func zoomTask(ctx context.Context, taskMain string) {
+	eval(ctx, `(() => { const b = `+taskMain+`; const id = b.closest('li.task').dataset.id; const list = location.hash.match(/#\/l\/([0-9a-f-]{36})/)[1]; location.hash = '#/l/' + list + '/z/' + id; })()`, nil)
+}
+
 func eval(ctx context.Context, js string, res any) {
 	must(chromedp.Run(ctx, chromedp.Evaluate(js, res)), "evaluate "+js[:min(len(js), 50)])
 }
@@ -150,7 +155,7 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" {
+	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "operator" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
@@ -163,6 +168,8 @@ func main() {
 			twoWindowsScenarios()
 		case "trash":
 			trashScenarios()
+		case "operator":
+			operatorScenarios()
 		case "voice":
 			voiceScenarios()
 		case "sharedefault":
@@ -216,26 +223,38 @@ func main() {
 	}
 	check(waitJS(ctx, `document.querySelectorAll('li.task').length === 3`, 4*time.Second), "three tasks were added without leaving the screen")
 
-	// subtasks under Shoprite
+	// A task's details open over the list, and the address changes so Back closes them.
 	openTask(ctx, `document.querySelector('li.task .task-main')`)
-	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open the task")
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`.sheet`, chromedp.ByQuery)), "open the task")
 	check(waitJS(ctx, `location.hash.includes('/t/')`, 2*time.Second), "tapping a task opens its details (and the address changes, so Back closes it)")
-	for _, s := range []string{"Banana", "Milk", "Eggs"} {
-		typeInto(ctx, `input[aria-label="New subtask"]`, s)
-	}
-	check(waitJS(ctx, `document.querySelectorAll('.sheet li.sub').length === 3`, 4*time.Second), "three subtasks were added")
+	check(waitJS(ctx, `!document.querySelector('input[aria-label="New subtask"]')`, 1*time.Second), "the details have no field for subtasks: those are added on the task's own page")
+	eval(ctx, `history.back()`, nil)
+	check(waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second), "Back closes them")
 
-	// bulk check + undo
-	click(ctx, `[...document.querySelectorAll('.sheet .link-btn')].find(b => b.textContent.trim() === 'Check all')`)
-	check(waitJS(ctx, `[...document.querySelectorAll('.sheet li.sub .check')].every(c => c.checked)`, 3*time.Second), "Check all ticks every subtask")
+	// subtasks under Shoprite, added on its own page
+	zoomTask(ctx, `document.querySelector('li.task .task-main')`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label^="New task under"]`, chromedp.ByQuery)), "go into the task")
+	for _, s := range []string{"Banana", "Milk", "Eggs"} {
+		typeInto(ctx, `input[aria-label^="New task under"]`, s)
+	}
+	check(waitJS(ctx, `document.querySelectorAll('ul.tasks > li.task').length === 3`, 4*time.Second), "three subtasks were added on the task's page")
+	eval(ctx, `location.hash = location.hash.replace('/z/', '/t/')`, nil) // its details, over the list
+	check(waitJS(ctx, `document.querySelector('.sheet .subs-link')?.innerText.includes('0 of 3 done') && !document.querySelector('.sheet li.sub')`, 4*time.Second), "the details count them rather than listing them")
+
+	// The subtasks are on the task's own page, reached from the details; bulk check + undo is in its menu.
+	click(ctx, `document.querySelector('.sheet .subs-link')`)
+	check(waitJS(ctx, `!document.querySelector('.sheet') && document.querySelectorAll('ul.tasks > li.task').length === 3`, 4*time.Second), "the row goes to the task's page, which lists the three")
+	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
+	click(ctx, `[...document.querySelectorAll('[role^=menuitem]')].find(b => b.innerText.startsWith('Check all'))`)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.tasks > li.task .check')].every(c => c.checked)`, 3*time.Second), "Check all ticks every subtask")
 	check(waitJS(ctx, `document.querySelector('.toast')?.textContent.includes('Checked 3 subtasks')`, 3*time.Second), "a toast offers Undo")
 	must(chromedp.Run(ctx, chromedp.Click(`.toast .link`, chromedp.ByQuery)), "undo")
-	check(waitJS(ctx, `[...document.querySelectorAll('.sheet li.sub .check')].every(c => !c.checked)`, 3*time.Second), "Undo unticks them again")
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.tasks > li.task .check')].every(c => !c.checked)`, 3*time.Second), "Undo unticks them again")
 	var parentDone bool
 	eval(ctx, `document.querySelector('li.task .check').checked`, &parentDone)
 	check(!parentDone, "the parent task keeps its own status through all of that")
-	eval(ctx, `history.back()`, nil) // Back closes the sheet
-	check(waitJS(ctx, `!document.querySelector('.sheet') && !location.hash.includes('/t/')`, 3*time.Second), "Back closes the task details and returns to the list")
+	eval(ctx, `history.go(-3)`, nil) // back past the task's page, its details and its page again: the list, where we started
+	check(waitJS(ctx, `!document.querySelector('.sheet') && !document.querySelector('.zoom-head') && !location.hash.includes('/t/') && !location.hash.includes('/z/')`, 3*time.Second), "Back returns to the list")
 
 	check(waitJS(ctx, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "everything synced to the server")
 	check(len(serverTitles()) == 3, "the server holds the three tasks (%v)", serverTitles())
@@ -374,25 +393,32 @@ func main() {
 	fmt.Println("subtask details")
 	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Groceries'))`)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open Groceries again")
-	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Eggs'))`)
-	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New subtask"]`, chromedp.ByQuery)), "open a task's details")
-	typeInto(ctx, `input[aria-label="New subtask"]`, "Free range")
-	check(waitJS(ctx, `[...document.querySelectorAll('li.sub .sub-title')].some(t => t.textContent === 'Free range')`, 3*time.Second), "a subtask is added")
+	zoomTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Eggs'))`)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label^="New task under"]`, chromedp.ByQuery)), "go into Eggs")
+	typeInto(ctx, `input[aria-label^="New task under"]`, "Free range")
+	check(waitJS(ctx, `document.querySelectorAll('ul.tasks > li.task').length === 1`, 3*time.Second), "a subtask is added")
 	// A long subtask list must never squash the date and reminder rows (it once did).
 	for i := 0; i < 14; i++ {
-		typeInto(ctx, `input[aria-label="New subtask"]`, fmt.Sprintf("Item %d", i))
+		typeInto(ctx, `input[aria-label^="New task under"]`, fmt.Sprintf("Item %d", i))
 	}
-	check(waitJS(ctx, `document.querySelectorAll('li.sub').length >= 15`, 5*time.Second), "a task with many subtasks")
+	check(waitJS(ctx, `document.querySelectorAll('ul.tasks > li.task').length === 15`, 5*time.Second), "a task with many subtasks")
+	eval(ctx, `location.hash = location.hash.replace('/z/', '/t/')`, nil) // its details, over the list
+	check(waitJS(ctx, `document.querySelector('.sheet .subs-link')?.innerText.includes('0 of 15 done')`, 3*time.Second), "the details count them all")
 	expandWhen(ctx)
 	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows:not(.assign-rows)'); const r = document.querySelector('.rem-section'); const b = document.querySelector('.sheet-body'); return !!f && !!r && f.getBoundingClientRect().height > 40 && r.getBoundingClientRect().height > 120 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
-	click(ctx, `document.querySelector('li.sub button[aria-label^="Details for"]')`)
+	click(ctx, `document.querySelector('.sheet .subs-link')`)
+	check(waitJS(ctx, `!!document.querySelector('.zoom-head')`, 3*time.Second), "the row goes to the task's page")
+	openTask(ctx, `document.querySelector('ul.tasks > li.task .task-main')`)
 	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('.rem-section') && !!document.querySelector('.due-quick') && !document.querySelector('.when-head')`, 3*time.Second), "a subtask's due date and reminders are on view too")
 	expandWhen(ctx)
 	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('input[aria-label="Due date"]') && !!document.querySelector('input[aria-label="Reminder time"]')`, 3*time.Second), "a subtask has its own due date and reminder, and says what it belongs to")
 	setSelect(ctx, `input[aria-label="Due date"]`, "2031-05-06")
 	setSelect(ctx, `input[aria-label="Reminder time"]`, "2031-05-06T09:00")
 	click(ctx, `document.querySelector('.parent-link')`)
-	check(waitJS(ctx, `(() => { const r = document.querySelector('li.sub'); return !!r && /2031|May/.test(r.innerText) && r.innerText.includes('🔔'); })()`, 3*time.Second), "both show beside the subtask in its parent")
+	eval(ctx, `document.querySelector('.sheet .subs-link')?.click()`, nil) // to the parent's own page, where its subtasks are listed (unless it is already behind the details)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.tasks > li.task')].some(r => /2031|May/.test(r.innerText) && r.innerText.includes('🔔'))`, 3*time.Second), "both show beside the subtask in its parent")
+	eval(ctx, `location.hash = location.hash.replace(/\/(z|t)\/.*$/, '')`, nil) // back to the list, where the next part starts
+	check(waitJS(ctx, `!document.querySelector('.zoom-head') && !document.querySelector('.sheet')`, 3*time.Second), "and back on the list")
 
 	// ------------------------------------------------------ who did what
 	fmt.Println("activity")
@@ -612,6 +638,7 @@ func main() {
 	voiceScenarios()
 	installScenarios()
 	trashScenarios()
+	operatorScenarios()
 	twoWindowsScenarios() // last: it signs the shared test user out, which ends that session for anything after it
 
 	fmt.Println()

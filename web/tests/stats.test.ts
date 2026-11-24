@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserStorage, computeStats, formatBytes, stampMs, type StatList, type StatTask, type StatsInput } from '../src/lib/stats';
+import { browserStorage, measureAppFiles, computeStats, formatBytes, stampMs, type StatList, type StatTask, type StatsInput } from '../src/lib/stats';
 
 const NOW = Date.UTC(2026, 10, 21, 12);
 const DAY = 86_400_000;
@@ -115,13 +115,42 @@ describe('storage figures', () => {
     const set = (v: unknown) => Object.defineProperty(globalThis, 'navigator', { value: v, configurable: true });
     try {
       set({ storage: { estimate: async () => ({ usage: 10, quota: 100, usageDetails: { indexedDB: 6, caches: 4 } }), persisted: async () => true } });
-      expect(await browserStorage()).toEqual({ usage: 10, quota: 100, database: 6, files: 4, persistent: true });
+      expect(await browserStorage()).toEqual({ usage: 10, quota: 100, database: 6, files: 4, appFiles: null, persistent: true });
       set({});
-      expect(await browserStorage()).toEqual({ usage: null, quota: null, database: null, files: null, persistent: null });
+      expect(await browserStorage()).toEqual({ usage: null, quota: null, database: null, files: null, appFiles: null, persistent: null });
       set({ storage: { estimate: async () => { throw new Error('no'); } } });
       expect((await browserStorage()).usage).toBeNull();
     } finally {
       if (was) Object.defineProperty(globalThis, 'navigator', was);
+    }
+  });
+
+  it('measures the offline app files from the cache itself, not from the browser\'s figure', async () => {
+    const was = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+    const body = (n: number) => ({ arrayBuffer: async () => new ArrayBuffer(n) });
+    const fake = (entries: Record<string, Record<string, number>>) => ({
+      keys: async () => Object.keys(entries),
+      open: async (name: string) => ({
+        keys: async () => Object.keys(entries[name]),
+        match: async (req: string) => body(entries[name][req]),
+      }),
+    });
+    const set = (v: unknown) => Object.defineProperty(globalThis, 'caches', { value: v, configurable: true });
+    try {
+      set(fake({ 'todone-shell-abc': { '/': 1000, '/a.js': 3000 } }));
+      expect(await measureAppFiles()).toBe(4000);
+      // several shells (an old one not yet cleared) all count; caches that are not ours do not
+      set(fake({ 'todone-shell-old': { '/': 500 }, 'todone-shell-new': { '/': 1000 }, 'something-else': { '/': 99999 } }));
+      expect(await measureAppFiles()).toBe(1500);
+      set(fake({ 'something-else': { '/': 1 } }));
+      expect(await measureAppFiles()).toBeNull(); // none of ours
+      set({ keys: async () => { throw new Error('no'); } });
+      expect(await measureAppFiles()).toBeNull(); // refused
+      set(undefined);
+      expect(await measureAppFiles()).toBeNull(); // no Cache Storage here
+    } finally {
+      if (was) Object.defineProperty(globalThis, 'caches', was);
+      else delete (globalThis as { caches?: unknown }).caches;
     }
   });
 });

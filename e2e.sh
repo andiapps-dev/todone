@@ -34,7 +34,7 @@ done
 
 export PGHOST=127.0.0.1 PGPORT="$PG_PORT" PGUSER=postgres PGPASSWORD=todone-test-only PGDATABASE=todone_test PGSSLMODE=disable
 go build -o "$TMP/testserver" ./cmd/testserver
-"$TMP/testserver" -port "$API_PORT" -users sam,kim -app static/app -pages static > "$TMP/ready.json" 2> "$TMP/server.log" &
+"$TMP/testserver" -port "$API_PORT" -users sam,kim,lee -app static/app -pages static > "$TMP/ready.json" 2> "$TMP/server.log" &
 SERVER_PID=$!
 for _ in $(seq 1 50); do [ -s "$TMP/ready.json" ] && break; sleep 0.2; done
 [ -s "$TMP/ready.json" ] || { echo "server did not start:"; cat "$TMP/server.log"; exit 1; }
@@ -44,4 +44,6 @@ E2E_TOKEN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["use
 export E2E_TOKEN
 E2E_TOKEN_KIM=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["users"]["kim"]["token"])' "$TMP/ready.json")
 export E2E_TOKEN_KIM
+E2E_TOKEN_LEE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["users"]["lee"]["token"])' "$TMP/ready.json")
+export E2E_TOKEN_LEE
 (cd e2e && go run . 2>&1 | grep -v "could not unmarshal")

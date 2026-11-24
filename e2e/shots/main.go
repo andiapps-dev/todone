@@ -356,7 +356,7 @@ func main() {
 	eval(`[...document.querySelectorAll('.task-main')].find(b => b.innerText.includes('Party preparation'))?.click()`)
 	wait(`!!document.querySelector('.zoom-details')`)
 	eval(`document.querySelector('.zoom-details')?.click()`)
-	wait(`!!document.querySelector('.sheet .subs-section')`)
+	wait(`!!document.querySelector('.sheet .sheet-title')`)
 	shot("9-task-with-nested-subtasks")
 
 	eval(`history.back()`)

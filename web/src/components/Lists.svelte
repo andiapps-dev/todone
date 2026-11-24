@@ -109,7 +109,7 @@
         {:else}
           {l.stats.tasksLeft} left{#if l.stats.overdue > 0}<span class="overdue">&nbsp;·&nbsp;{l.stats.overdue} overdue</span>{/if}
         {/if}
-        {#if l.role === 'viewer'}<span class="dim">&nbsp;·&nbsp;view only</span>{/if}
+        {#if l.role === 'viewer'}<span class="dim">&nbsp;·&nbsp;view only</span>{:else if l.role === 'operator'}<span class="dim">&nbsp;·&nbsp;operator</span>{/if}
       </span>
       {#if l.stats.tasks > 0}<span class="bar" aria-hidden="true"><i style:width="{l.stats.percent}%"></i></span>{/if}
     </a>

@@ -135,7 +135,7 @@
     <ul class="tasks results">
       {#each overdue as it (it.id)}
         <li class="task">
-          <input class="check" type="checkbox" checked={false} disabled={app.engine!.role(it.listId) === 'viewer'} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
+          <input class="check" type="checkbox" checked={false} disabled={!app.engine!.canWork(it.listId)} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
           <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
             <span class="title">{it.title}</span>
             <span class="chips">

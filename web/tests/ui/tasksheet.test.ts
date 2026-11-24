@@ -20,7 +20,21 @@ async function openFirst(tasks: string[] = ['Eggs'], list = 'Groceries') {
 /** The address of the list itself (the details of a task open over its own page; closing them by address lands on the list). */
 const listTop = (): string => /^#\/l\/[0-9a-f-]{36}/.exec(location.hash)![0];
 const sheet = () => ui.$('.sheet')!;
-const subs = () => ui.$$('.sheet li.sub .sub-title').map((s) => s.textContent!.trim());
+/** The titles of the open task's subtasks, read from the data (the sheet no longer lists them; its task's page does). */
+const subs = () => {
+  const e = ui.app.engine!;
+  const list = e.listIds()[0];
+  return e.tasks(list, e.tasks(list, null)[0].id).map((t) => t.title);
+};
+const subsRow = () => ui.$('.sheet .subs-link');
+/** The first task's details opened over the list itself, not over that task's own page (where its subtasks are on show already). */
+const fromTheList = async () => {
+  const e = ui.app.engine!;
+  const list = e.listIds()[0];
+  const parent = e.tasks(list, null)[0].id;
+  await ui.go(`#/l/${list}/t/${parent}`);
+  return { e, list, parent };
+};
 const setField = async (sel: string, value: string, event = 'change') => {
   const el = ui.$<HTMLInputElement>(sel)!;
   el.value = value;
@@ -86,79 +100,89 @@ describe('opening a task', () => {
   });
 });
 
+/** Give the first task these subtasks (the details cannot: subtasks are added on the task's own page). */
+const addSubs = (...titles: string[]) => {
+  const e = ui.app.engine!;
+  const list = e.listIds()[0];
+  const parent = e.tasks(list, null)[0].id;
+  for (const t of titles) e.addTask(list, t, { parent });
+  return { e, list, parent };
+};
+
 describe('subtasks', () => {
-  it('are added one by one, and a blank one is ignored', async () => {
+  it('are neither added nor listed in the details: that is the task\'s own page, and the details only point there', async () => {
     await openFirst();
-    await ui.add('New subtask', '   ');
-    expect(subs()).toEqual([]);
-    for (const s of ['Free range', 'Brown', 'Dozen']) await ui.add('New subtask', s);
-    expect(subs()).toEqual(['Free range', 'Brown', 'Dozen']);
-    expect(ui.$('.sheet .subs-section h2')!.textContent).toContain('0/3');
-  });
-
-  it('Check all and Uncheck all tick every one, report how many, and can be undone', async () => {
-    await openFirst();
-    for (const s of ['A', 'B', 'C']) await ui.add('New subtask', s);
-    await ui.clickText('.bulk .link-btn', 'Check all');
-    expect(ui.$$<HTMLInputElement>('.sheet li.sub .check').every((c) => c.checked)).toBe(true);
-    expect(ui.$('.toast')!.textContent).toContain('Checked 3 subtasks');
-    await ui.click(ui.$('.toast .link'));
-    expect(ui.$$<HTMLInputElement>('.sheet li.sub .check').every((c) => !c.checked)).toBe(true);
-    await ui.clickText('.bulk .link-btn', 'Uncheck all'); // nothing to uncheck: says nothing, changes nothing
-    expect(ui.$('.toast')).toBeNull();
-    // The parent keeps its own status through all of that.
-    expect(ui.$<HTMLInputElement>('.sheet-title-row .check')!.checked).toBe(false);
-  });
-
-  it('are ticked individually and shown as progress', async () => {
-    await openFirst();
-    for (const s of ['A', 'B']) await ui.add('New subtask', s);
-    await ui.click(ui.$('.sheet li.sub .check'));
-    expect(ui.$('.sheet .subs-section h2')!.textContent).toContain('1/2');
-  });
-
-  it('are renamed in place', async () => {
-    await openFirst();
-    await ui.add('New subtask', 'Brwn');
-    await ui.click(ui.$('.sheet li.sub .sub-title'));
-    const edit = ui.$<HTMLInputElement>('.sheet input.sub-edit')!;
-    edit.value = 'Brown';
-    edit.dispatchEvent(new Event('input', { bubbles: true }));
-    edit.dispatchEvent(new FocusEvent('blur'));
+    expect(ui.$('input[aria-label="New subtask"]')).toBeNull(); // no field to add one
+    expect(subsRow()).toBeNull(); // and nothing to go to yet
+    addSubs('Free range', 'Brown', 'Dozen');
     await ui.settle();
-    expect(subs()).toEqual(['Brown']);
+    expect(subs()).toEqual(['Free range', 'Brown', 'Dozen']);
+    expect(ui.$('.sheet li.sub')).toBeNull(); // not listed here
+    expect(subsRow()).toBeNull(); // and no way to a page that is already showing behind this one
+    await fromTheList();
+    expect(subsRow()!.textContent).toContain('0 of 3 done'); // over the list, the row says how far along they are
+    expect(ui.$('.sheet li.sub')).toBeNull();
+    expect(ui.$('input[aria-label="New subtask"]')).toBeNull();
   });
 
-  it('are deleted, with Undo', async () => {
+  it('are counted, and the count follows ticking', async () => {
     await openFirst();
-    await ui.add('New subtask', 'A');
-    await ui.click(ui.$('.sheet li.sub button[aria-label^="Delete"]'));
-    expect(subs()).toEqual([]);
-    await ui.click(ui.$('.toast .link'));
-    expect(subs()).toEqual(['A']);
+    addSubs('A', 'B');
+    const { e, list, parent } = await fromTheList();
+    e.setCompleted(e.tasks(list, parent)[0].id, true);
+    await ui.settle();
+    expect(subsRow()!.textContent).toContain('1 of 2 done');
+  });
+
+  it('count everything nested under them, at every level', async () => {
+    await openFirst();
+    const { e, list, parent } = await fromTheList();
+    const a = e.addTask(list, 'A', { parent })!;
+    e.addTask(list, 'A1', { parent: a });
+    e.addTask(list, 'A2', { parent: a });
+    e.setCompleted(e.tasks(list, a)[0].id, true);
+    await ui.settle();
+    expect(subsRow()!.textContent).toContain('1 of 3 done');
   });
 
   it('can be opened for their own due date and reminder, and say what they belong to', async () => {
     await openFirst();
-    await ui.add('New subtask', 'Free range');
-    await ui.click(ui.$('.sheet li.sub button[aria-label^="Details for"]'));
+    const { e, list } = addSubs('Free range');
+    const sub = e.tasks(list, e.tasks(list, null)[0].id)[0].id;
+    ui.app.openTask(list, sub);
+    await ui.settle();
     expect(ui.$('.sheet .parent-link')!.textContent).toContain('Eggs');
-    expect(ui.$('input[aria-label="New subtask"]')).not.toBeNull(); // a subtask can have subtasks of its own
     expect(ui.$('.sheet .move-btn')).not.toBeNull(); // a subtask can be moved too
     await ui.click(ui.$('.sheet .parent-link'));
     expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Eggs');
   });
+});
 
-  it('can be pasted as several lines at once', async () => {
+describe('the way to a task\'s subtasks', () => {
+  it('is one row, and tapping it goes to the task\'s own page and closes the details', async () => {
     await openFirst();
-    const input = ui.$<HTMLInputElement>('input[aria-label="New subtask"]')!;
-    const ev = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
-    ev.clipboardData = { getData: () => '- Rice\n- Beans' };
-    input.dispatchEvent(ev);
+    addSubs('Free range');
+    const { list, parent } = await fromTheList();
+    await ui.click(subsRow());
+    expect(location.hash).toBe(`#/l/${list}/z/${parent}`);
+    expect(ui.$('.sheet')).toBeNull();
+    expect(ui.text()).toContain('Free range'); // and there they are, to tick, rename, drag or delete
+  });
+
+  it('is not shown when that page is already the one showing, so nothing is listed twice', async () => {
+    await openFirst();
+    addSubs('Free range');
+    const { list, parent } = await fromTheList();
+    await ui.click(subsRow());
+    ui.app.openTask(list, parent); // the Details button on that page
     await ui.settle();
-    expect(ev.defaultPrevented).toBe(true);
-    await ui.clickText('.sheet .btn.primary', 'Add 2');
-    expect(subs()).toEqual(['Rice', 'Beans']);
+    expect(ui.$('.sheet')).not.toBeNull();
+    expect(subsRow()).toBeNull();
+  });
+
+  it('is not shown for a task with no subtasks', async () => {
+    await openFirst();
+    expect(subsRow()).toBeNull();
   });
 });
 

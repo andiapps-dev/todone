@@ -15,7 +15,15 @@
   const isOwner = $derived(info?.role === 'owner');
 
   let username = $state('');
-  let role = $state<'editor' | 'viewer'>('editor');
+  type Role = 'editor' | 'operator' | 'viewer';
+  let role = $state<Role>('editor');
+  /** What each role means, said where it is chosen. */
+  const ROLE_HELP: Record<Role, string> = {
+    editor: 'Can add, change and delete tasks.',
+    operator: 'Can tick tasks off, assign them and change dates and notes. Cannot add, delete or rename them.',
+    viewer: 'Can look, but not change anything.',
+  };
+  const ROLE_BADGE: Record<string, string> = { editor: 'can edit', operator: 'operator', viewer: 'view only' };
   let busy = $state(false);
   let focused = $state(false);
   let found = $state<Person[]>([]);
@@ -92,7 +100,7 @@
     }
   }
 
-  async function changeRole(m: { username: string }, next: 'editor' | 'viewer'): Promise<void> {
+  async function changeRole(m: { username: string }, next: Role): Promise<void> {
     await act(() => app.api.share(listId, m.username, next), m.username);
   }
 
@@ -126,14 +134,16 @@
               value={m.role}
               disabled={busy || offline}
               aria-label={`Access for ${m.displayName || m.username}`}
-              onchange={(e) => changeRole(m, e.currentTarget.value as 'editor' | 'viewer')}
+              title={ROLE_HELP[m.role as Role]}
+              onchange={(e) => changeRole(m, e.currentTarget.value as Role)}
             >
               <option value="editor">Can edit</option>
+              <option value="operator">Operator</option>
               <option value="viewer">View only</option>
             </select>
             <button class="icon" disabled={busy || offline} aria-label={`Remove ${m.displayName || m.username}`} onclick={() => remove(m)}>✕</button>
           {:else}
-            <span class="badge">{m.role === 'viewer' ? 'view only' : 'can edit'}</span>
+            <span class="badge" title={ROLE_HELP[m.role as Role]}>{ROLE_BADGE[m.role] ?? m.role}</span>
           {/if}
         </li>
       {/each}
@@ -168,6 +178,7 @@
         </div>
         <select bind:value={role} aria-label="Access level">
           <option value="editor">Can edit</option>
+          <option value="operator">Operator</option>
           <option value="viewer">View only</option>
         </select>
         <button class="btn primary" type="submit" disabled={busy || offline || !username.trim()}>Share</button>
@@ -175,6 +186,7 @@
     {:else}
       <button class="btn danger" disabled={busy || offline} onclick={leave}>Leave this list</button>
     {/if}
+    {#if isOwner}<p class="dim small role-help" aria-live="polite">{ROLE_HELP[role]}</p>{/if}
     {#if offline}<p class="dim small">You're offline. Sharing changes need a connection.</p>{/if}
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {/if}

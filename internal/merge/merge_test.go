@@ -431,3 +431,200 @@ func TestNullIsRejectedWhereNotAllowed(t *testing.T) {
 		t.Errorf("remind_at: null rejected: %v", err)
 	}
 }
+
+// ---- found by mutation testing: each of these was a change to merge.go that no test noticed ----
+
+// at builds a stamp for a given moment (ms after the test epoch) and device, so which write is later is explicit.
+func at(ms int64, node string) hlc.Stamp {
+	return hlc.Stamp(fmt.Sprintf("%013x-0000-%s", now.UnixMilli()-1000+ms, node))
+}
+
+func titleChange(stamp, base hlc.Stamp, v string) Change {
+	return Change{Type: TypeTask, ID: taskID, Fields: map[string]FieldState{"title": {Value: jv(v), Stamp: stamp, Base: base}}}
+}
+
+// A conflict needs ALL of: the winner had not seen the value it replaces, a different device wrote that value, and it
+// is a different value. Take away any one and nothing is lost, so the inbox must stay empty (a false conflict is
+// noise people learn to ignore).
+func TestWinningOverAnUnseenValueIsAConflictOnlyWhenDifferentDeviceAndDifferentValue(t *testing.T) {
+	a := newDevice(t, "a", 0)
+	row := mustApply(t, nil, newTask(a)).Row
+	row = mustApply(t, &row, titleChange(at(10, "b"), "", "Walmart")).Row // b wrote this at t=10
+
+	unseen := at(5, "a") // a's base: from before b's write, so a never saw "Walmart"
+	seen := at(10, "b")
+
+	if r := mustApply(t, &row, titleChange(at(20, "a"), unseen, "Costco")); len(r.Conflicts) != 1 || r.Conflicts[0].Field != "title" {
+		t.Fatalf("different device, different value, unseen: want 1 conflict, got %+v", r.Conflicts)
+	}
+	if r := mustApply(t, &row, titleChange(at(20, "a"), unseen, "Walmart")); len(r.Conflicts) != 0 {
+		t.Fatalf("the same value is not a conflict: %+v", r.Conflicts)
+	}
+	if r := mustApply(t, &row, titleChange(at(20, "a"), seen, "Costco")); len(r.Conflicts) != 0 {
+		t.Fatalf("a writer who had seen the value is not in conflict: %+v", r.Conflicts)
+	}
+	// the same device replacing its own earlier write, even from an old base, loses nothing
+	if r := mustApply(t, &row, titleChange(at(20, "b"), unseen, "Aldi")); len(r.Conflicts) != 0 {
+		t.Fatalf("a device replacing its own write is not a conflict: %+v", r.Conflicts)
+	}
+}
+
+// Whether a change altered anything decides whether the list's version moves and other devices are nudged.
+func TestChangedSaysWhetherAnythingMoved(t *testing.T) {
+	a := newDevice(t, "a", 0)
+	first := newTask(a)
+	row := mustApply(t, nil, first).Row
+
+	if r := mustApply(t, &row, first); r.Changed {
+		t.Fatal("a retry of an applied change must not count as a change")
+	}
+	row = mustApply(t, &row, titleChange(at(50, "b"), "", "Newer")).Row
+	if r := mustApply(t, &row, titleChange(at(40, "a"), "", "Older")); r.Changed {
+		t.Fatal("a losing (older) write changed nothing, so must not report Changed")
+	}
+	if r := mustApply(t, &row, titleChange(at(60, "a"), "", "Newest")); !r.Changed {
+		t.Fatal("a winning write must report Changed")
+	}
+	c := Change{Type: TypeTask, ID: taskID, Fields: map[string]FieldState{"description": {Value: jv("n"), Stamp: at(70, "a")}}}
+	if r := mustApply(t, &row, c); !r.Changed {
+		t.Fatal("filling a field that was empty must report Changed")
+	}
+}
+
+// Fields are checked in name order, so the same bad request always gets the same error, whatever order a
+// client or Go's map iteration happens to present them in.
+func TestTheFirstProblemReportedIsAlwaysTheSameOne(t *testing.T) {
+	d := newDevice(t, "a", 0)
+	for i := 0; i < 50; i++ {
+		c := newTask(d)
+		c.Fields["title"] = FieldState{Value: jv(""), Stamp: c.Fields["title"].Stamp} // too short
+		c.Fields["position"] = FieldState{Value: jv(5), Stamp: c.Fields["position"].Stamp}
+		err := Validate(c, nil, now)
+		if err == nil || !strings.Contains(err.Error(), `"position"`) {
+			t.Fatalf("round %d: want the alphabetically first bad field (position), got %v", i, err)
+		}
+	}
+}
+
+func TestAnEmptyValueIsMissing(t *testing.T) {
+	d := newDevice(t, "a", 0)
+	for _, v := range []json.RawMessage{nil, {}} {
+		c := newTask(d)
+		c.Fields["title"] = FieldState{Value: v, Stamp: c.Fields["title"].Stamp}
+		if err := Validate(c, nil, now); err == nil || !strings.Contains(err.Error(), "missing value") {
+			t.Fatalf("value %q: want a missing value error, got %v", v, err)
+		}
+	}
+	// a one-byte value is a value: the number 0 for a field that takes numbers is not "missing"
+	c := newTask(d)
+	c.Fields["repeat_every"] = FieldState{Value: json.RawMessage(`1`), Stamp: c.Fields["title"].Stamp}
+	if err := Validate(c, nil, now); err != nil {
+		t.Fatalf("a one-byte value was refused: %v", err)
+	}
+}
+
+func TestSameValueIgnoresWhitespaceAndFallsBackToBytesForBrokenJSON(t *testing.T) {
+	if !sameValue(json.RawMessage(`{"a": 1}`), json.RawMessage(`{"a":1}`)) {
+		t.Fatal("formatting differences are not different values")
+	}
+	if sameValue(json.RawMessage(`{"a":1}`), json.RawMessage(`{"a":2}`)) {
+		t.Fatal("different values compared equal")
+	}
+	if !sameValue(json.RawMessage(`not json`), json.RawMessage(`not json`)) || sameValue(json.RawMessage(`not json`), json.RawMessage(`still not`)) {
+		t.Fatal("unparseable values should compare as raw bytes")
+	}
+}
+
+// A device whose clock runs ahead is believed up to MaxClockSkew, and no further: far enough to cope with a badly
+// set phone, not so far that one wrong stamp from the future would win every later edit of a field.
+func TestAStampFromTheFutureIsBelievedOnlyWithinTheSkewLimit(t *testing.T) {
+	if MaxClockSkew != 24*time.Hour {
+		t.Fatalf("MaxClockSkew = %v: changing it changes what clients may send, so change this test knowingly", MaxClockSkew)
+	}
+	for _, c := range []struct {
+		ahead time.Duration
+		ok    bool
+	}{{0, true}, {23 * time.Hour, true}, {23*time.Hour + 50*time.Minute, true}, {24*time.Hour + 10*time.Minute, false}, {25 * time.Hour, false}} {
+		stamp := hlc.Stamp(fmt.Sprintf("%013x-0000-a", now.Add(c.ahead).UnixMilli()))
+		err := Validate(titleChange(stamp, "", "Milk"), nil, now)
+		if c.ok && err != nil && strings.Contains(err.Error(), "stamp") {
+			t.Errorf("%v ahead should be accepted: %v", c.ahead, err)
+		}
+		if !c.ok && (err == nil || !strings.Contains(err.Error(), "title")) {
+			t.Errorf("%v ahead should be refused, got %v", c.ahead, err)
+		}
+	}
+}
+
+// ---- links to other apps ----
+
+func TestAppLinksAreAcceptedAndDangerousOnesAreNot(t *testing.T) {
+	ok := []string{
+		"https://example.com/a", "http://example.com", "https://example.com:8080/x?y=1#z", "http://[::1]/x",
+		"nn://note/69d90b5a50197fd9aac516dd", // Notesnook
+		"NN://Note/ABC", "obsidian://open?vault=x&file=y", "notion://www.notion.so/page", "slack://channel?team=T1&id=C1",
+		"things:///show?id=1", "x-callback-url://a", "my.app+v2://thing/1",
+	}
+	for _, u := range ok {
+		if err := CheckLink(u); err != nil {
+			t.Errorf("%q refused: %v", u, err)
+		}
+	}
+	bad := map[string]string{
+		"":                            "empty",
+		"nn:/note/1":                  "one slash",
+		"nn:note/1":                   "no slashes",
+		"nn://":                       "nothing after the //",
+		"x://a":                       "a one-letter scheme (a drive letter, not an app)",
+		"1abc://x":                    "scheme must start with a letter",
+		"my app://x":                  "a space",
+		"nn://note/a b":               "a space later on",
+		"nn://note/a\nb":              "a control character",
+		"nn://user:pw@host/x":         "a login in it",
+		"nn://user@host":              "a login in it",
+		"mailto:a@b.com":              "no //",
+		"javascript:alert(1)":         "runs script",
+		"javascript://x%0Aalert(1)":   "runs script even with //",
+		"JaVaScRiPt://x%0Aalert(1)":   "in any case",
+		"data://text/html,x":          "data",
+		"file:///etc/passwd":          "reads a file",
+		"blob://x":                    "blob",
+		"intent://x#Intent;end":       "Android intent",
+		"ms-msdt://x":                 "Windows support tool handler",
+		"MS-Settings://x":             "any ms-",
+		"search-ms://query=x":         "Windows search handler",
+		"chrome://settings":           "the browser's own pages",
+		"chrome-extension://abc/x":    "an extension's page",
+		"view-source://x":             "view-source",
+		"about://blank":               "about",
+		"//example.com/x":             "no scheme",
+		"example.com":                 "no scheme",
+		"https://":                    "no host",
+		"https://user:pw@example.com": "a login in a web address",
+	}
+	for u, why := range bad {
+		if err := CheckLink(u); err == nil {
+			t.Errorf("%q was accepted (%s)", u, why)
+		}
+	}
+	if err := CheckLink("nn://" + strings.Repeat("a", MaxURLLength)); err == nil {
+		t.Error("an over-long link was accepted")
+	}
+	// A web address still has to be a web address: the capture paths (extension, share) stay web-only.
+	if CheckURL("nn://note/1") == nil {
+		t.Error("CheckURL, for what other apps send in, must stay web-only")
+	}
+}
+
+func TestATaskTakesAnAppLinkAsItsLink(t *testing.T) {
+	d := newDevice(t, "a", 0)
+	c := newTask(d)
+	c.Fields["url"] = FieldState{Value: jv("nn://note/69d90b5a50197fd9aac516dd"), Stamp: c.Fields["title"].Stamp}
+	if err := Validate(c, nil, now); err != nil {
+		t.Fatalf("a task refused a Notesnook link: %v", err)
+	}
+	c.Fields["url"] = FieldState{Value: jv("javascript://x%0Aalert(1)"), Stamp: c.Fields["title"].Stamp}
+	if err := Validate(c, nil, now); err == nil {
+		t.Fatal("a task accepted a link that runs script")
+	}
+}

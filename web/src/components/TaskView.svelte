@@ -77,7 +77,7 @@
 </script>
 
 {#snippet doneRow(it: SearchItem)}
-  {@const canEdit = app.engine!.canEdit(it.listId)}
+  {@const canEdit = app.engine!.canWork(it.listId)}
   <li class="task done">
     {#if it.repeated}
       <span class="check repeat-done" role="img" aria-label="Done, and repeating" title="Done; it repeats, so it is open again for next time">↻</span>
@@ -97,8 +97,9 @@
 
 {#snippet row(it: SearchItem)}
   {@const canEdit = app.engine!.canEdit(it.listId)}
+  {@const canWork = app.engine!.canWork(it.listId)}
   <li class="task">
-    <input class="check" type="checkbox" checked={false} disabled={!canEdit} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
+    <input class="check" type="checkbox" checked={false} disabled={!canWork} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
     <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
       <span class="title">{it.title}</span>
       <span class="chips">

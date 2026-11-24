@@ -74,7 +74,7 @@
   <ul class="tasks results">
     {#each results as it (it.id)}
       <li class="task" class:done={it.completed}>
-        <input class="check" type="checkbox" checked={it.completed} disabled={app.engine!.role(it.listId) === 'viewer'} aria-label={`Mark “${it.title}” ${it.completed ? 'not done' : 'done'}`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
+        <input class="check" type="checkbox" checked={it.completed} disabled={!app.engine!.canWork(it.listId)} aria-label={`Mark “${it.title}” ${it.completed ? 'not done' : 'done'}`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
         <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
           <span class="title">{it.title}</span>
           <span class="chips">
