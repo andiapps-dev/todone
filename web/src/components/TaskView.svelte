@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../app.svelte';
+  import { app, listHash } from '../app.svelte';
   import { describeDay, describeDayLong, describeWhen, duePresets } from '../lib/when';
   import { doneTodayItems, importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
   import type { SearchItem } from '../lib/search';
@@ -84,7 +84,7 @@
     {:else}
       <input class="check" type="checkbox" checked disabled={!canEdit} aria-label={`“${it.title}” is done. Untick to reopen`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
     {/if}
-    <a class="task-main" href={`#/l/${it.listId}/t/${it.id}`}>
+    <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
       <span class="title">{it.title}</span>
       <span class="chips">
         <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
@@ -99,7 +99,7 @@
   {@const canEdit = app.engine!.canEdit(it.listId)}
   <li class="task">
     <input class="check" type="checkbox" checked={false} disabled={!canEdit} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-    <a class="task-main" href={`#/l/${it.listId}/t/${it.id}`}>
+    <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
       <span class="title">{it.title}</span>
       <span class="chips">
         <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>

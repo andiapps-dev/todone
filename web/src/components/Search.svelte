@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../app.svelte';
+  import { app, listHash } from '../app.svelte';
   import { DEFAULT_FILTERS, hasActiveFilters, search, type DueFilter, type Filters, type KindFilter, type StatusFilter } from '../lib/search';
   import { describeDay } from '../lib/when';
   import SyncStatus from './SyncStatus.svelte';
@@ -75,7 +75,7 @@
     {#each results as it (it.id)}
       <li class="task" class:done={it.completed}>
         <input class="check" type="checkbox" checked={it.completed} disabled={app.engine!.role(it.listId) === 'viewer'} aria-label={`Mark “${it.title}” ${it.completed ? 'not done' : 'done'}`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-        <a class="task-main" href={`#/l/${it.listId}/t/${it.id}`}>
+        <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
           <span class="title">{it.title}</span>
           <span class="chips">
             <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
