@@ -313,3 +313,44 @@ describe('someone who can only view the list', () => {
     expect(e.reminderEntries(TASK).map((r) => r.onDue).sort()).toEqual(['', '07:00']);
   });
 });
+
+describe('On the due day at a time you choose', () => {
+  it('is in the Custom… panel, starts at the morning time, and adds a reminder at the time picked (7 PM, every week)', async () => {
+    const { e, id } = await open({ morning: '07:00', due: '2031-05-04' });
+    await ui.click(chip('Custom…'));
+    const time = ui.$<HTMLInputElement>('input[aria-label="Time on the due day"]')!;
+    expect(time.value).toBe('07:00');
+    await setField('input[aria-label="Time on the due day"]', '19:00');
+    await ui.click(ui.find('.due-day-row button', 'Add'));
+    const [r] = e.reminderEntries(id);
+    expect(r.onDue).toBe('19:00');
+    expect(r.at).toBe(dueAt('2031-05-04', '19:00'));
+    expect(ui.text()).toContain('7:00');
+    expect(ui.$('input[aria-label="Time on the due day"]')).toBeNull(); // the panel closes
+    // weekly task: ticking it carries the 7 PM reminder to next week
+    e.setRepeat(id, 'weekly', 1, [0], ui.app.today());
+    e.setDue(id, '2031-05-04');
+    ui.app.toggleDone(id, true);
+    await ui.settle();
+    expect(e.reminderEntries(id)[0].at).toBe(dueAt(e.task(id)!.due!, '19:00'));
+  });
+
+  it('leaves the quick "On the due day" chip on the morning time', async () => {
+    const { e, id } = await open({ morning: '06:45', due: '2031-05-04' });
+    await ui.click(chip('Custom…'));
+    await setField('input[aria-label="Time on the due day"]', '19:00');
+    await ui.click(chip('On the due day'));
+    expect(e.reminderEntries(id)[0].onDue).toBe('06:45');
+  });
+
+  it('is unavailable without a date, and an emptied time means the morning time', async () => {
+    const { e, id } = await open({ due: null });
+    await ui.click(chip('Custom…'));
+    expect(ui.$<HTMLInputElement>('input[aria-label="Time on the due day"]')!.disabled).toBe(true);
+    expect(ui.$<HTMLButtonElement>('.due-day-row button')!.disabled).toBe(true);
+    await ui.clickText('.due-quick .chip-btn', 'Tomorrow');
+    await setField('input[aria-label="Time on the due day"]', '');
+    await ui.click(ui.find('.due-day-row button', 'Add'));
+    expect(e.reminderEntries(id).map((r) => r.onDue)).toEqual(['07:00']);
+  });
+});
