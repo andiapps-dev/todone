@@ -70,7 +70,7 @@ ON CONFLICT (user_id) DO UPDATE SET share_list=$2, share_ask=$3`, userID, list, 
 	return err
 }
 
-// MemberRole is a person's role on a list: "owner", "editor", "operator", "viewer", or "" when they are not on it (or it does
+// MemberRole is a person's role on a list: "owner", "editor", "helper", "viewer", or "" when they are not on it (or it does
 // not exist).
 func (s *Store) MemberRole(ctx context.Context, listID, userID string) (string, error) {
 	r, err := listRole(ctx, s.db, listID, userID)

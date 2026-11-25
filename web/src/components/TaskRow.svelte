@@ -22,7 +22,7 @@
     task: Task;
     /** Everything: owner and editors. */
     canEdit: boolean;
-    /** Tick it, at least: an operator can, and cannot do the rest. */
+    /** Tick it, at least: a helper can, and cannot do the rest. */
     canWork?: boolean;
     draggable: boolean;
     /** Initials to show instead of names, when many people have tasks on this list. */
@@ -54,7 +54,7 @@
   const reminderDue = $derived(remindAt !== null && !task.completed && Date.parse(remindAt) <= app.nowMs);
   const assignee = $derived.by(() => {
     app.version;
-    return task.assignee ? app.engine!.personName(task.assignee) : '';
+    return task.assignee ? app.engine!.personLabel(task.assignee) : '';
   });
   /**
    * A task that still has open subtasks shows a ring of how much is done instead of a checkbox: it is finished by

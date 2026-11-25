@@ -158,8 +158,8 @@ func (c *Client) editable(listID string) bool {
 	return r == "owner" || r == "editor"
 }
 
-// operates reports whether this person is an operator of the list: they act on its tasks but cannot add or restructure.
-func (c *Client) operates(listID string) bool { return c.roles[listID] == "operator" }
+// operates reports whether this person is a helper of the list: they act on its tasks but cannot add or restructure.
+func (c *Client) operates(listID string) bool { return c.roles[listID] == "helper" }
 
 // ---- local writes (work offline) ----
 

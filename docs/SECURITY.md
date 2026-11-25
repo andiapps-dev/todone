@@ -39,21 +39,30 @@ to confirm).
 
 ## Assigning tasks
 
-A task's `assignee` is checked on the server on every push: it must be the list owner, an editor or an operator of that
+A task's `assignee` is checked on the server on every push: it must be the list owner, an editor or a helper of that
 list, so a viewer, a stranger or a made-up id is refused; clearing it is always allowed. A link typed by hand is normalised on
 the device (https added and tracking dropped for a web address; a link into another app kept as typed; anything else
 refused) and then validated by the server's rule for a task's link (see "Links are untrusted input").
 
-## The Operator role
+## Old pages writing to a newer server
 
-An operator may only change certain fields of tasks that already exist (see "The Operator role" in DESIGN.md). It is
+A page left open across an update is the same risk as an old client, and is closed the same way twice: the page shows
+a blocking dialog and stops syncing, and the server refuses (426) any write from a page that says it is a different build
+than the server's (the server's build id is the one written beside the embedded app). Reading by GET is still allowed.
+Pages that do not say which build they are (older apps, the browser extension, scripts) are unaffected, because there
+is nothing to compare; this protects against the web app's own staleness, not against a hostile client, which the
+server's other checks already handle. See "When the page is not the build the server runs" in DESIGN.md.
+
+## The Helper role
+
+A helper may only change certain fields of tasks that already exist (see "The Helper role" in DESIGN.md). It is
 enforced in `Store.Push`, the one place every write passes through (the app, the notification's Done button, voice and
 link capture all use it), so nothing depends on the app hiding a control. Checked in tests as each role, with requests
 sent from a real browser that bypass the app: adding, renaming, reordering, moving, deleting, trashing, starring,
 linking and repeating are refused; a change that mixes an allowed field with a forbidden one is refused whole; an
-operator cannot create a task even with only an allowed field; one cannot use the role to reach another list; a
-demoted operator's queued work is refused as read-only; and saving a link into the list (an add) is refused, as for a
-viewer. The multi-user simulation includes operators and has them try each of these as adversaries.
+helper cannot create a task even with only an allowed field; one cannot use the role to reach another list; a
+demoted helper's queued work is refused as read-only; and saving a link into the list (an add) is refused, as for a
+viewer. The multi-user simulation includes helpers and has them try each of these as adversaries.
 
 ## Saving links: connection codes
 

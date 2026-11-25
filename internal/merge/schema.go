@@ -127,25 +127,25 @@ var Schemas = map[string]map[string]FieldSpec{
 	},
 }
 
-// OperatorTaskFields are the only task fields a list's operator may write. An operator acts on the tasks that are
+// HelperTaskFields are the only task fields a list's helper (stored as the role "helper") may write. A helper acts on the tasks that are
 // already there: ticking them off (completed, and for a repeating task its next due_date and last_done), giving them to
 // someone (assignee), and setting the date and notes. Everything else about a task (its title, where it sits, whether it
-// exists, its link, star and repeat rules) is the editors', and an operator cannot create a task at all.
-// A test fails for any task field that is in neither this set nor OperatorDeniedTaskFields, so adding a field means
+// exists, its link, star and repeat rules) is the editors', and a helper cannot create a task at all.
+// A test fails for any task field that is in neither this set nor HelperDeniedTaskFields, so adding a field means
 // deciding which side it is on.
-var OperatorTaskFields = map[string]bool{"completed": true, "assignee": true, "due_date": true, "last_done": true, "description": true}
+var HelperTaskFields = map[string]bool{"completed": true, "assignee": true, "due_date": true, "last_done": true, "description": true}
 
-// OperatorDeniedTaskFields are the task fields an operator may not write (see OperatorTaskFields).
-var OperatorDeniedTaskFields = map[string]bool{
+// HelperDeniedTaskFields are the task fields a helper may not write (see HelperTaskFields).
+var HelperDeniedTaskFields = map[string]bool{
 	"list_id": true, "parent_id": true, "title": true, "important": true, "url": true, "repeat": true, "repeat_every": true,
 	"repeat_days": true, "position": true, "deleted": true, "trashed": true,
 }
 
-// OperatorRefusal reports why an operator may not make c to an existing task, or "" if they may.
-func OperatorRefusal(c Change) string {
+// HelperRefusal reports why a helper may not make c to an existing task, or "" if they may.
+func HelperRefusal(c Change) string {
 	for _, name := range sortedFields(c.Fields) {
-		if !OperatorTaskFields[name] {
-			return fmt.Sprintf("an operator cannot change a task's %s", strings.ReplaceAll(name, "_", " "))
+		if !HelperTaskFields[name] {
+			return fmt.Sprintf("a helper cannot change a task's %s", strings.ReplaceAll(name, "_", " "))
 		}
 	}
 	return ""

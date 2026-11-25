@@ -13,8 +13,8 @@ android {
         applicationId = "com.andiapps.todonevoice"
         minSdk = 26
         targetSdk = 37
-        versionCode = 27
-        versionName = "1.9.0"
+        versionCode = 28
+        versionName = "1.10.0"
     }
 
     buildTypes {

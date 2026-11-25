@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { app } from '../app.svelte';
   import type { NotificationSettings } from '../lib/api';
-  import { setShowOthersDone, showOthersDone } from '../lib/othersdone';
 
-  let othersDone = $state(showOthersDone());
+  /** Called once the settings are on the page (it grows then, so a jump to a section below has to be made again). */
+  let { onready }: { onready?: () => void } = $props();
 
   let s = $state<NotificationSettings | null>(null);
   let quiet = $state(false);
@@ -27,6 +27,8 @@
     } catch {
       error = 'These settings need a connection. Try again when you are online.';
     }
+    await tick();
+    onready?.();
   });
 
   async function save(): Promise<void> {
@@ -47,14 +49,24 @@
   }
 </script>
 
-<section class="card stack-left" aria-label="Notification preferences">
-  <h2>Your preferences</h2>
+<section class="card stack-left" aria-label="Your day">
+  <h2>Your day</h2>
   {#if error}<p class="notice-text" role="alert">{error}</p>{/if}
   {#if s}
     <label class="switch-row">
       <input type="checkbox" checked={s.pushEnabled} onchange={(ev) => { s!.pushEnabled = ev.currentTarget.checked; void save(); }} />
       <span class="sw-text"><span>Send me notifications</span><span class="dim small">Reminders still show in the app.</span></span>
     </label>
+
+    <label class="switch-row">
+      <input type="checkbox" checked={s.digestEnabled} onchange={(ev) => { s!.digestEnabled = ev.currentTarget.checked; void save(); }} />
+      <span class="sw-text"><span>Morning summary</span><span class="dim small">What is due today, once a day, when something is.</span></span>
+    </label>
+    {#if s.digestEnabled}
+      <div class="quiet-times">
+        <label>Send it at <input class="pref-input" type="time" value={s.digestTime || '07:00'} aria-label="Morning summary time" onchange={(ev) => { s!.digestTime = ev.currentTarget.value || '07:00'; void save(); }} /></label>
+      </div>
+    {/if}
 
     <label class="switch-row">
       <input type="checkbox" checked={quiet} onchange={(ev) => { quiet = ev.currentTarget.checked; void save(); }} />
@@ -67,25 +79,11 @@
       </div>
     {/if}
 
-    <label class="switch-row">
-      <input type="checkbox" checked={s.digestEnabled} onchange={(ev) => { s!.digestEnabled = ev.currentTarget.checked; void save(); }} />
-      <span class="sw-text"><span>Morning summary</span><span class="dim small">What is due today, once a day.</span></span>
-    </label>
-    {#if s.digestEnabled}
-      <div class="quiet-times">
-        <label>Send it at <input class="pref-input" type="time" value={s.digestTime || '07:00'} aria-label="Morning summary time" onchange={(ev) => { s!.digestTime = ev.currentTarget.value || '07:00'; void save(); }} /></label>
-      </div>
-    {/if}
-
     <label class="stack-left snooze">
       <span class="sw-text"><span>Snooze length</span><span class="dim small">What the Snooze button on a notification does.</span></span>
       <select class="pref-input" aria-label="Snooze length" value={s.snoozeMinutes} onchange={(ev) => { s!.snoozeMinutes = Number(ev.currentTarget.value); void save(); }}>
         {#each SNOOZES as m (m)}<option value={m}>{m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`}</option>{/each}
       </select>
-    </label>
-    <label class="switch-row">
-      <input type="checkbox" checked={othersDone} onchange={(ev) => { othersDone = ev.currentTarget.checked; setShowOthersDone(othersDone); }} />
-      <span class="sw-text"><span>Activity on shared lists</span><span class="dim small">A short message while the app is open when someone finishes a task or gives you one. This device only.</span></span>
     </label>
     <p class="dim small">Time zone: <b>{s.tz || 'not reported yet'}</b>. Quiet hours, the morning summary, and reminders set to “follow my time zone” use it, and it updates when you open ToDone somewhere new.</p>
     {#if saved}<p class="dim small" role="status">{saved}</p>{/if}

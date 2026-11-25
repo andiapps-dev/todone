@@ -1,7 +1,10 @@
 // Application state shared by every screen. The engine owns the data; this file
 // owns "which screen am I on, who am I, and what should the user be told".
 
+import { getWhose, setWhose, type Whose } from './lib/whose';
 import { Api, AuthError, NetworkError, type ConflictItem, type Me } from './lib/api';
+import { judgeBuild, type Mismatch } from './lib/buildcheck';
+import { MISMATCH_RELOADED } from './lib/reloadapp';
 import { Engine, localZone } from './lib/engine';
 import { disable as disablePush } from './lib/push';
 import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
@@ -33,7 +36,8 @@ export type Route =
   | { name: 'share' }
   | { name: 'connect' }
   | { name: 'reminders'; tab: 'due' | 'upcoming' | 'overdue' }
-  | { name: 'notifications' }
+  /** `section` is the part of the page to show first. */
+  | { name: 'settings'; section?: 'device' | 'sharing' }
   | { name: 'stats' }
   | { name: 'admin' }
   | { name: 'trash' }
@@ -57,7 +61,10 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/reminders') return { name: 'reminders', tab: 'due' };
   if (hash === '#/reminders/upcoming') return { name: 'reminders', tab: 'upcoming' };
   if (hash === '#/reminders/overdue') return { name: 'reminders', tab: 'overdue' };
-  if (hash === '#/notifications') return { name: 'notifications' };
+  if (hash === '#/settings') return { name: 'settings' };
+  if (hash === '#/settings/sharing') return { name: 'settings', section: 'sharing' };
+  // Where notifications used to be on their own: old bookmarks and open pages still arrive.
+  if (hash === '#/notifications') return { name: 'settings', section: 'device' };
   if (hash === '#/stats') return { name: 'stats' };
   if (hash === '#/admin') return { name: 'admin' };
   if (hash === '#/trash') return { name: 'trash' };
@@ -130,6 +137,13 @@ class App {
   /** Wall-clock time, refreshed every 30 s, so "due now" updates while the app is open. */
   nowMs = $state(Date.now());
 
+  /** The saved Everyone / Me choice (see lib/whose.ts), here so counts on screen follow it as it changes. */
+  justMe = $state(getWhose() === 'me');
+  chooseWhose(v: Whose): void {
+    setWhose(v); // a person's id is not remembered
+    if (v === 'all' || v === 'me') this.justMe = v === 'me';
+  }
+
   /** A newer version of the app has been downloaded and is waiting for a reload. */
   updateReady = $state(false);
 
@@ -141,7 +155,27 @@ class App {
   /** What the phone's share sheet handed us (ToDone opened at /share), until it is saved or dismissed. */
   share: SharePayload | null = $state(null);
 
-  readonly api = new Api();
+  readonly api = new Api({ clientBuild: __BUILD_ID__, onServer: (info) => this.seenServer(info) });
+
+  /** Set when this page is not the build the server is serving: the page then says so and stops sending changes. */
+  buildMismatch: Mismatch | null = $state(null);
+  /** Reloading did not help (the browser held on to the old files): offer to clear them. */
+  stillMismatched = $state(false);
+
+  private seenServer(info: { build: string | null; version: string | null }): void {
+    if (this.buildMismatch) return;
+    const m = judgeBuild({ build: __BUILD_ID__, version: __APP_VERSION__ }, info);
+    if (!m) return;
+    this.buildMismatch = m;
+    let reloadedFor: string | null = null;
+    try {
+      reloadedFor = sessionStorage.getItem(MISMATCH_RELOADED);
+    } catch {
+      /* private mode: no memory of having reloaded */
+    }
+    this.stillMismatched = reloadedFor === m.server.build;
+    this.engine?.pauseSync();
+  }
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
   private toastSeq = 0;
   private lastConflictCheck: number | null = null;
@@ -222,6 +256,7 @@ class App {
       engine.onOthersDone = (events) => this.announceOthersDone(events);
       engine.onAssignedToMe = (events) => this.announceAssigned(events);
       this.engine = engine;
+      if (this.buildMismatch) engine.pauseSync(); // the server answered /api/me before this engine existed
       this.phase = 'ready';
       const resumeList = takeVoiceResume(); // Safari: the page was reloaded to revive the microphone
       if (resumeList !== null) {
@@ -288,7 +323,7 @@ class App {
   /** Send sentences that were said while offline (see lib/say.ts), then show what they added. */
   async sendWaitingSentences(): Promise<void> {
     const id = this.user?.id;
-    if (!id) return;
+    if (!id || this.buildMismatch) return; // a page that is not the server's build sends nothing
     try {
       const q = new SayQueue(localStorage, `todone.say.${id}`);
       if (q.size === 0) return;
@@ -435,11 +470,11 @@ class App {
   }
 
   /** Add a task typed as a sentence; `said` carries the date, time and repeat found in it (see lib/spoken.ts). */
-  addTyped(listId: string, text: string, said: Spoken | null, parent?: string | null): boolean {
+  addTyped(listId: string, text: string, said: Spoken | null, parent?: string | null, assignee?: string): boolean {
     let ok = true;
     this.run(() => {
       try {
-        const made = this.engine!.addTask(listId, said ? said.text : text, { ...(parent ? { parent } : {}), ...(said ? { due: said.due || null, repeat: said.repeat, repeatEvery: said.every, repeatDays: said.days } : {}) });
+        const made = this.engine!.addTask(listId, said ? said.text : text, { ...(parent ? { parent } : {}), ...(assignee ? { assignee } : {}), ...(said ? { due: said.due || null, repeat: said.repeat, repeatEvery: said.every, repeatDays: said.days } : {}) });
         if (made && said?.remind) this.engine!.addReminder(made, said.remind.toISOString());
         if (made === null) {
           this.say("Couldn't place that task; try again.");

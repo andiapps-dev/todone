@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { app } from '../app.svelte';
   import type { ApiToken } from '../lib/api';
-  import ShareDefault from './ShareDefault.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
@@ -64,7 +63,7 @@
 <section class="connect">
   <p class="dim">Click the ToDone button in Chrome on any page, pick a list (like “Watch later”), and the page's link and description are saved at the top of it. It installs from this server, not a web store. A connection code also lets the ToDone Voice app on an Android phone add tasks.</p>
 
-  <ShareDefault />
+  <p class="dim small">Which list saved things go to is in <a href="#/settings/sharing">Settings</a>.</p>
 
   <h2 class="connect-h">First, install the extension</h2>
   <ol class="connect-steps">

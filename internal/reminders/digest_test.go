@@ -242,7 +242,8 @@ func TestOnlyYourOwnVisibleTasksAreInYourSummary(t *testing.T) {
 	for _, d := range tasks {
 		titles = append(titles, d.Title)
 	}
-	want := map[string]bool{"Unassigned": true, "For Kim": true}
+	// On a shared list only what has her name on it: an unassigned chore is nobody's morning.
+	want := map[string]bool{"For Kim": true}
 	if len(titles) != len(want) {
 		t.Fatalf("Kim sees %v", titles)
 	}
@@ -256,7 +257,7 @@ func TestOnlyYourOwnVisibleTasksAreInYourSummary(t *testing.T) {
 	for _, d := range mine {
 		m = append(m, d.Title)
 	}
-	wantSam := map[string]bool{"Sam private": true, "Unassigned": true, "For Sam": true}
+	wantSam := map[string]bool{"Sam private": true, "For Sam": true} // owning the shared list makes no difference
 	if len(m) != len(wantSam) {
 		t.Fatalf("Sam sees %v", m)
 	}

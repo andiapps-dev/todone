@@ -162,11 +162,11 @@ func reminderScenarios() {
 	eval(sam, fmt.Sprintf(`location.hash = %q`, listHash), nil)
 	check(waitJS(sam, `[...document.querySelectorAll('li.task')].some(li => li.innerText.includes('Water plants') && !li.classList.contains('done'))`, 4*time.Second), "the task is still open")
 
-	eval(sam, `location.hash = '#/notifications'`, nil)
+	eval(sam, `location.hash = '#/settings'`, nil)
 	check(waitJS(sam, `/Time zone:\s*\S+/.test(document.body.innerText) && !document.body.innerText.includes('not reported yet')`, 6*time.Second), "the app has told the server which time zone this device is in")
-	must(chromedp.Run(sam, chromedp.WaitVisible(`section[aria-label="Notification preferences"] input[type=checkbox]`, chromedp.ByQuery)), "preferences load")
-	click(sam, `[...document.querySelectorAll('section[aria-label="Notification preferences"] label')].find(l => l.innerText.includes('Quiet hours')).querySelector('input')`)
-	check(waitJS(sam, `!!document.querySelector('input[aria-label="Quiet hours start"]') && document.querySelector('section[aria-label="Notification preferences"]').innerText.includes('Saved')`, 5*time.Second), "turning on quiet hours shows the times and saves")
+	must(chromedp.Run(sam, chromedp.WaitVisible(`section[aria-label="Your day"] input[type=checkbox]`, chromedp.ByQuery)), "preferences load")
+	click(sam, `[...document.querySelectorAll('section[aria-label="Your day"] label')].find(l => l.innerText.includes('Quiet hours')).querySelector('input')`)
+	check(waitJS(sam, `!!document.querySelector('input[aria-label="Quiet hours start"]') && document.querySelector('section[aria-label="Your day"]').innerText.includes('Saved')`, 5*time.Second), "turning on quiet hours shows the times and saves")
 	setSelect(sam, `select[aria-label="Snooze length"]`, "30")
 	check(waitJS(sam, `document.querySelector('select[aria-label="Snooze length"]').value === '30'`, 3*time.Second), "snooze length can be changed")
 	eval(sam, `location.reload()`, nil)
@@ -188,8 +188,8 @@ func reminderScenarios() {
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 15*time.Second), "it syncs when the connection returns")
 
 	// Notification permission page.
-	eval(sam, `location.hash = '#/notifications'`, nil)
-	check(waitJS(sam, `document.body.innerText.includes('Get reminders as notifications') || document.body.innerText.includes('Not set up yet')`, 8*time.Second), "the Notifications screen explains the state of this device")
+	eval(sam, `location.hash = '#/settings'`, nil)
+	check(waitJS(sam, `document.body.innerText.includes('Get reminders as notifications') || document.body.innerText.includes('Not set up yet')`, 8*time.Second), "Settings explains the state of this device")
 
 	// The service worker: deliver a real push message and inspect the notification it shows.
 	fmt.Println("push notification handling")

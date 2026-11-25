@@ -159,10 +159,10 @@ describe('and when it should stay quiet', () => {
   });
 });
 
-describe('the switch on the Notifications screen', () => {
+describe('the switch in Settings, under This device', () => {
   it('turns the message off and on for this device', async () => {
-    ui = await boot({ hash: '#/notifications' });
-    const box = () => ui.$$<HTMLInputElement>('section[aria-label="Notification preferences"] input[type="checkbox"]').at(-1)!;
+    ui = await boot({ hash: '#/settings' });
+    const box = () => ui.$$<HTMLInputElement>('section[aria-label="This device"] input[type="checkbox"]').at(-1)!;
     expect(box().checked).toBe(true);
     box().checked = false;
     box().dispatchEvent(new Event('change', { bubbles: true }));

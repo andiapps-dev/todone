@@ -22,12 +22,12 @@ beforeEach(() => {
 });
 
 /** Olga's list "Family", already given a look by her, shared with me. */
-async function sharedWithMe(role: 'viewer' | 'editor') {
+async function sharedWithMe(role: 'owner' | 'editor' | 'helper' | 'viewer') {
   ui = await boot({ user: { id: ME, username: 'sam', displayName: 'Me' } });
   const f = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v, stamp, by: OLGA }]));
   ui.server.on('/api/sync/pull', () => ({
     json: {
-      lists: [{ id: LIST, owner: { userId: OLGA, username: 'olga', displayName: 'Olga', role: 'owner' }, role, version: 1, members: [{ userId: ME, username: 'sam', displayName: 'Me', role }] }],
+      lists: [{ id: LIST, owner: role === 'owner' ? { userId: ME, username: 'sam', displayName: 'Me', role: 'owner' } : { userId: OLGA, username: 'olga', displayName: 'Olga', role: 'owner' }, role, version: 1, members: role === 'owner' ? [] : [{ userId: ME, username: 'sam', displayName: 'Me', role }] }],
       entities: [{ type: 'list', id: LIST, listId: LIST, fields: f({ name: 'Family', color: 'blue', icon: '🎁', done_mode: 'bottom', hide_done_subtasks: true }), rev: 1 }],
       removed: [],
     },
@@ -36,12 +36,6 @@ async function sharedWithMe(role: 'viewer' | 'editor') {
   await ui.settle();
   return ui.app.engine!;
 }
-const openLook = async () => {
-  await ui.go(`#/l/${LIST}`);
-  await ui.click(ui.$('button[aria-label="List options"]'));
-  await ui.clickText('[role="menuitem"]', 'List appearance');
-};
-
 describe('a list someone else owns', () => {
   it('shows their color and icon to me, on the home page and in the sidebar', async () => {
     await sharedWithMe('editor');
@@ -58,20 +52,26 @@ describe('a list someone else owns', () => {
     expect(e.prefs(LIST)).toMatchObject({ color: 'blue', icon: '🎁' });
   });
 
-  for (const role of ['editor', 'viewer'] as const) {
-    it(`cannot be restyled by a ${role}: the appearance screen is read-only and says who set it`, async () => {
+  // Only the owner can change how a list looks, so only the owner is offered the screen: a menu item that opens a page
+  // saying "you cannot" is just in the way.
+  for (const role of ['editor', 'helper', 'viewer'] as const) {
+    it(`is not offered to a ${role}, who cannot restyle the list`, async () => {
       await sharedWithMe(role);
-      await openLook();
-      expect(ui.$('.look-note')!.textContent).toContain('Set by Olga');
-      const controls = ui.$$<HTMLButtonElement>('.swatch, .icon-pick');
-      expect(controls.length).toBeGreaterThan(10);
-      expect(controls.every((b) => b.disabled)).toBe(true);
-      expect(ui.$('.look input[type="checkbox"], .look .mode')).toBeNull(); // nothing about done tasks to choose any more
-      // What Olga chose is shown as chosen.
-      expect(ui.$('[aria-label="List color"] [aria-checked="true"]')!.getAttribute('data-color')).toBe('blue');
-      expect(ui.$('[aria-label="List icon"] [aria-checked="true"]')!.textContent).toBe('🎁');
+      await ui.go(`#/l/${LIST}`);
+      await ui.click(ui.$('button[aria-label="List options"]'));
+      const items = ui.$$('[role^="menuitem"]').map((b) => b.textContent!.trim());
+      expect(items).not.toContain('List appearance…');
+      expect(items).toContain('Pin to top'); // what is theirs to change is still there
+      expect(items).toContain('Archive list');
     });
   }
+
+  it('is offered to the owner', async () => {
+    await sharedWithMe('owner');
+    await ui.go(`#/l/${LIST}`);
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    expect(ui.$$('[role^="menuitem"]').map((b) => b.textContent!.trim())).toContain('List appearance…');
+  });
 });
 
 describe('a list I own', () => {

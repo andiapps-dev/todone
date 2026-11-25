@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
-  import { badgesFor, effectiveWhose, getWhose, setWhose, type Whose } from '../lib/whose';
+  import { badgesFor, effectiveWhose, getWhose, type Whose } from '../lib/whose';
   import WhoseFilter from './WhoseFilter.svelte';
   import { tick, untrack } from 'svelte';
   import { isWide } from '../lib/wide';
@@ -45,10 +45,11 @@
     { mode: 'due', label: 'Due date' },
   ];
 
-  let who = $state<Whose>(getWhose()); // Everyone, Me (hide what is given to someone else) or one person (shared lists)
+  let who = $state<Whose>(getWhose()); // Everyone, Me (only what is assigned to me) or one person (shared lists)
   function chooseWhose(v: Whose): void {
     who = v;
-    setWhose(v);
+    app.chooseWhose(v);
+    app.endSelect(); // what was picked may no longer be on screen
   }
   // Finished tasks stay where they were ticked. This only keeps them out of sight, on this device, until asked for.
   // svelte-ignore state_referenced_locally
@@ -208,7 +209,7 @@
         break;
       }
       case 'reorder': {
-        if (!view?.canEdit || view.sort !== 'manual' || hideDone) break; // only where what is on screen is every task, in your own order
+        if (!view?.canEdit || view.sort !== 'manual' || hideDone || view.filter !== 'all') break; // only where what is on screen is every task, in your own order
         const to = at + act.by;
         if (to < 0 || to >= rows.length) break;
         app.run(() => {
@@ -226,23 +227,34 @@
     const e = app.engine!;
     if (!e.listIds().includes(id)) return null;
     const everyone = e.assignable(id).length > 0;
-    const other = (t: Task): boolean => !!t.assignee && t.assignee !== e.userId;
-    // Someone else's task stays if something under it is not someone else's (so that part is still reachable).
-    const keep = (t: Task): boolean => !other(t) || e.descendants(t.id).some((d) => !other(d));
+    const mine = (t: Task): boolean => t.assignee === e.userId;
+    // A task that is not mine stays if something under it is (so that part is still reachable).
+    const keep = (t: Task): boolean => mine(t) || e.descendants(t.id).some(mine);
     const people = everyone ? e.assignedPeople(id) : [];
-    const filter = effectiveWhose(who, people);
+    // A list only I use is all mine, whatever is chosen elsewhere.
+    const filter = everyone ? effectiveWhose(who, people) : 'all';
     const wanted = (t: Task): boolean => t.assignee === filter || e.descendants(t.id).some((d) => d.assignee === filter);
-    const rows = e
-      .tasks(id, zoom?.id ?? null)
+    const all = e.tasks(id, zoom?.id ?? null);
+    const rows = all
       .filter((t) => (filter === 'all' ? true : filter === 'me' ? keep(t) : wanted(t)))
       .map((t) => ({ task: t }));
+    /**
+     * While filtered, the tasks showing that are the filtered person's own (a parent shown only to reach one of them is
+     * not). Actions on "the done tasks" and "all of them" stop at these. Undefined when everything is showing.
+     */
+    const matching = filter === 'all' ? undefined : rows.filter((r) => (filter === 'me' ? mine(r.task) : r.task.assignee === filter)).map((r) => r.task.id);
     return {
+      matching,
+      clearable: rows.filter((r) => r.task.completed && (!matching || matching.includes(r.task.id))).length,
       name: e.listName(id),
       role: e.role(id),
       canEdit: e.canEdit(id),
       canWork: e.canWork(id),
       sort: e.sortMode(id),
       shared: everyone,
+      total: all.length,
+      /** While Me or a person is showing, what is added is given to them, or it would vanish as it was typed. */
+      addFor: e.assignable(id).find((p) => p.userId === (filter === 'me' ? e.userId : filter))?.userId,
       people,
       filter,
       badges: badgesFor(people),
@@ -296,7 +308,8 @@
   // Drag handles are always there while the list is in its own order (there is nothing to switch on). They go while done
   // tasks are hidden (what is on screen is then not every task, so a drop position would mean the wrong place), in any
   // sorted order (the order is not the person's to set), and when there is nothing to put in order.
-  const reorderable = $derived(!!view && view.canEdit && view.sort === 'manual' && !hideDone && view.rows.length > 1);
+  // Only with everything on screen: a place among the tasks shown is not a place among all of them.
+  const reorderable = $derived(!!view && view.canEdit && view.sort === 'manual' && !hideDone && view.filter === 'all' && view.rows.length > 1);
 
   let showPeople = $state(false);
   let showLook = $state(false);
@@ -306,7 +319,7 @@
   let renaming = $state(false);
   let renameText = $state('');
 
-  const add = (text: string, said: Spoken | null = null): boolean => app.addTyped(id, text, said, zoom?.id);
+  const add = (text: string, said: Spoken | null = null): boolean => app.addTyped(id, text, said, zoom?.id, view?.addFor);
 
   function dropped(tid: string, index: number): void {
     app.run(() => {
@@ -316,7 +329,7 @@
 
   function clearFinished(): void {
     app.run(() => {
-      const { count, undo } = app.engine!.clearFinished(id, zoom?.id ?? null);
+      const { count, undo } = app.engine!.clearFinished(id, zoom?.id ?? null, view?.matching);
       if (count > 0) app.say(`Cleared ${count} done ${count === 1 ? 'task' : 'tasks'}`, () => app.run(undo));
     });
   }
@@ -431,21 +444,22 @@
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>{/if}
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}>{zoom ? 'Import here…' : 'Import a checklist…'}</button>{/if}
             {/if}
-            {#if view.canWork && zoom && openBelow > 0}
+            <!-- Check all, Uncheck all and Move done reach every task here, so they wait for everything to be showing. -->
+            {#if view.canWork && zoom && openBelow > 0 && view.filter === 'all'}
               <button role="menuitem" onclick={() => { close(); checkAll(); }}>Check all ({openBelow})</button>
             {/if}
             {#if view.doneCount > 0 || hideDone}
               <div class="menu-label">Done tasks</div>
               <!-- A plain item that says what it will do (not a tick-box), so the four items of this section line up. -->
               <button role="menuitem" onclick={() => { close(); toggleHideDone(); }}>{hideDone ? 'Show done' : 'Hide done'}{view.doneCount > 0 ? ` (${view.doneCount})` : ''}</button>
-              {#if view.canEdit && view.sort === 'manual' && view.doneAbove}
+              {#if view.canEdit && view.sort === 'manual' && view.doneAbove && view.filter === 'all'}
                 <button role="menuitem" onclick={() => { close(); moveDoneDown(); }}>Move done to bottom</button>
               {/if}
-              {#if view.canWork && view.doneCount > 0}
+              {#if view.canWork && view.doneCount > 0 && view.filter === 'all'}
                 <button role="menuitem" onclick={() => { close(); uncheckAll(); }}>Uncheck all</button>
               {/if}
-              {#if view.canEdit && view.doneCount > 0}
-                <button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}>Clear done ({view.doneCount})</button>
+              {#if view.canEdit && view.clearable > 0}
+                <button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}>Clear done ({view.clearable})</button>
               {/if}
             {/if}
           {/snippet}
@@ -456,7 +470,7 @@
             <hr />
             <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}>{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
             {#if view.role === 'owner'}<button role="menuitem" onclick={() => { close(); startRename(); }}>Rename list</button>{/if}
-            <button role="menuitem" onclick={() => { close(); showLook = true; }}>List appearance…</button>
+            {#if view.role === 'owner'}<button role="menuitem" onclick={() => { close(); showLook = true; }}>List appearance…</button>{/if}
             <button role="menuitem" onclick={() => { close(); togglePref('archived'); }}>{view.prefs.archived ? 'Restore from archive' : 'Archive list'}</button>
             {#if view.role === 'owner'}
               <hr />
@@ -494,17 +508,22 @@
       {summary}{#if view.stats.overdue > 0}<span class="overdue">&nbsp;·&nbsp;{view.stats.overdue} overdue</span>{/if}
     </span>
     {#if view.role !== 'owner'}
-      <span class="badge">{view.role === 'viewer' ? 'view only' : `${view.role === 'operator' ? 'operator · ' : ''}shared by ${view.info?.owner.displayName || view.info?.owner.username}`}</span>
+      <span class="badge">{`${view.role === 'viewer' ? 'viewer · ' : view.role === 'helper' ? 'helper · ' : ''}shared by ${view.info?.owner.displayName || view.info?.owner.username}`}</span>
     {/if}
     {#if view.stats.tasks > 0}<span class="bar" aria-hidden="true"><i style:width="{view.stats.percent}%"></i></span>{/if}
   </div>
   {/if}
 
-  {#if view.people.length > 0}
+  {#if view.shared}
     <div class="count-line list-who"><span class="grow"></span><WhoseFilter people={view.people} value={view.filter} onchange={chooseWhose} /></div>
   {/if}
 
-  {#if view.rows.length === 0}
+  {#if view.rows.length === 0 && view.total > 0}
+    <div class="empty-state">
+      <p class="empty-title">{view.filter === 'me' ? 'Nothing here is assigned to you' : `Nothing here is assigned to ${view.people.find((p) => p.id === view.filter)?.name ?? 'them'}`}</p>
+      <button class="link-btn" onclick={() => chooseWhose('all')}>Show everyone's</button>
+    </div>
+  {:else if view.rows.length === 0}
     <div class="empty-state">
       <p class="empty-title">{zoom ? 'Nothing under this yet' : 'Nothing here yet'}</p>
       <p class="dim">{view.canEdit ? (zoom ? (canAddHere ? 'Add a subtask below.' : `Tasks go ${MAX_TASK_DEPTH} levels deep, and this is the deepest.`) : 'Add your first task below.') : 'Tasks added to this list will show up here.'}</p>
@@ -530,10 +549,10 @@
   {/if}
 
   {#if view.canEdit && app.selecting}
-    <SelectBar />
+    <SelectBar showing={view.matching} />
   {:else if view.canEdit}
     {#if canAddHere}
-      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : 'Add a task'} smart voice={view.name} onsubmit={add} onpastelist={(t) => (bulk = { text: t })} />
+      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : view.addFor ? `Add a task for ${view.filter === 'me' ? 'you' : (view.people.find((p) => p.id === view.addFor)?.name ?? 'them')}` : 'Add a task'} smart voice={view.name} onsubmit={add} onpastelist={(t) => (bulk = { text: t })} />
     {/if}
   {/if}
 
@@ -542,11 +561,11 @@
   {/if}
 
   {#if bulk}
-    <Sheet title="Add several tasks" onclose={() => (bulk = null)}><BulkAdd listId={id} parent={zoom?.id ?? null} initial={bulk.text} onclose={() => (bulk = null)} /></Sheet>
+    <Sheet title="Add several tasks" onclose={() => (bulk = null)}><BulkAdd listId={id} assignee={view.addFor} parent={zoom?.id ?? null} initial={bulk.text} onclose={() => (bulk = null)} /></Sheet>
   {/if}
 
   {#if showImport}
-    <Sheet title="Import a checklist" onclose={() => (showImport = false)}><ImportOutline listId={id} listName={view.name} under={zoom ? { id: zoom.id, title: zoom.title } : null} onclose={() => (showImport = false)} /></Sheet>
+    <Sheet title="Import a checklist" onclose={() => (showImport = false)}><ImportOutline assignee={view.addFor} listId={id} listName={view.name} under={zoom ? { id: zoom.id, title: zoom.title } : null} onclose={() => (showImport = false)} /></Sheet>
   {/if}
 
   {#if showActivity}

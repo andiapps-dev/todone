@@ -76,22 +76,51 @@ describe('Everyone / Me on the Today page', () => {
     expect(ui.text()).toContain('3 tasks');
   });
 
-  it('Me hides what is assigned to someone else, keeps mine and nobody\'s, and is remembered', async () => {
+  it('Me shows only what is assigned to me on a shared list, and is remembered', async () => {
     await plan();
     await ui.click(tab('Me'));
-    expect(titles()).toEqual(['Dishes', 'Laundry']);
-    expect(ui.text()).toContain('2 tasks');
+    expect(titles()).toEqual(['Laundry']); // Dishes is nobody's, so it is not mine
+    expect(ui.text()).toContain('1 task');
     expect(localStorage.getItem('todone.view.justme')).toBe('1');
     await ui.click(tab('Everyone'));
     expect(titles()).toEqual(['Bins', 'Dishes', 'Laundry']);
   });
 
-  it('is not offered when nothing on the page is someone else\'s', async () => {
+  it('counts everything on a list only I use as mine, without it being assigned', async () => {
+    const e = await plan();
+    const own = e.createList('Private');
+    e.addTask(own, 'Passport', { due: ui.app.today() });
+    await ui.settle();
+    await ui.click(tab('Me'));
+    expect(titles()).toEqual(['Laundry', 'Passport']);
+  });
+
+  it('is offered when something is unassigned on a shared list, even with nobody else\'s on the page', async () => {
     const e = await plan();
     e.setAssignee(B, null);
     await ui.settle();
+    expect(ui.$('.seg')).not.toBeNull();
+    await ui.click(tab('Me'));
+    expect(titles()).toEqual(['Laundry']);
+  });
+
+  it('is not offered when everything on the page is mine', async () => {
+    const e = await plan();
+    e.setAssignee(A, ME);
+    e.setAssignee(B, ME);
+    await ui.settle();
     expect(ui.$('.seg')).toBeNull();
     expect(titles()).toEqual(['Bins', 'Dishes', 'Laundry']);
+  });
+
+  it('says so when none of it is mine', async () => {
+    const e = await plan();
+    e.setAssignee(C, KIM);
+    await ui.settle();
+    await ui.click(tab('Me'));
+    expect(titles()).toEqual([]);
+    expect(ui.text()).toContain('Nothing assigned to you');
+    expect(ui.$('.seg')).not.toBeNull(); // the way back
   });
 
   it('also narrows Overdue', async () => {
@@ -101,7 +130,7 @@ describe('Everyone / Me on the Today page', () => {
     expect(ui.$$('h2.section').map((h) => h.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Today 2', 'Overdue 1']);
     await ui.click(tab('Me'));
     expect(ui.$$('h2.section')).toHaveLength(0); // only Today is left, so no headings
-    expect(titles()).toEqual(['Dishes', 'Laundry']);
+    expect(titles()).toEqual(['Laundry']);
   });
 
   it('with three other people each task shows the coloured initial and the name, matching the People menu', async () => {
@@ -127,5 +156,109 @@ describe('Everyone / Me on the Today page', () => {
     expect(titles()).toEqual(['Bins']);
     await ui.click(tab('Kim')); // tapping it again goes back to everyone
     expect(titles()).toEqual(['Bins', 'Dishes', 'Laundry']);
+  });
+});
+
+describe('Me inside a shared list', () => {
+  const rows = () => ui.$$('ul.tasks li.task .title').map((t) => t.textContent!.trim()).sort();
+  async function inList(many = false) {
+    const e = await plan(many);
+    await ui.go(`#/l/${LIST}`);
+    return e;
+  }
+
+  it('shows only what is assigned to me', async () => {
+    await inList();
+    await ui.click(tab('Me'));
+    expect(rows()).toEqual(['Laundry']);
+  });
+
+  it('gives what is added to me, so it does not vanish as it is typed', async () => {
+    const e = await inList();
+    await ui.click(tab('Me'));
+    expect(ui.$<HTMLInputElement>('input[aria-label="New task"]')!.placeholder).toBe('Add a task for you');
+    await ui.add('New task', 'Hoover');
+    expect(rows()).toEqual(['Hoover', 'Laundry']);
+    expect(e.tasks(LIST, null).find((t) => t.title === 'Hoover')!.assignee).toBe(ME);
+  });
+
+  it('assigns nobody when everything is showing', async () => {
+    const e = await inList();
+    await ui.add('New task', 'Hoover');
+    expect(e.tasks(LIST, null).find((t) => t.title === 'Hoover')!.assignee).toBeNull();
+  });
+
+  it('gives what is added to the person being shown, and says so in the add box', async () => {
+    const e = await inList();
+    await ui.click(tab('Kim'));
+    expect(ui.$<HTMLInputElement>('input[aria-label="New task"]')!.placeholder).toBe('Add a task for Kim');
+    await ui.add('New task', 'Hoover');
+    expect(rows()).toEqual(['Bins', 'Hoover']);
+    expect(e.tasks(LIST, null).find((t) => t.title === 'Hoover')!.assignee).toBe(KIM);
+  });
+
+  it('gives several added at once, and an imported checklist, to whoever is named', async () => {
+    const e = await inList();
+    const ids = [...e.addMany(LIST, ['One', 'Two'], { assignee: ME }), ...e.addOutline(LIST, [{ title: 'Top', done: false, children: [{ title: 'Under', done: false, children: [] }] }], null, ME)];
+    expect(ids.map((id) => e.task(id)!.assignee)).toEqual([ME, ME, ME, ME]);
+    const nobody = e.addMany(LIST, ['Three'], { assignee: 'someone-not-on-the-list' });
+    expect(e.task(nobody[0])!.assignee).toBeNull();
+  });
+
+  it('cannot reorder while only some of the list is showing', async () => {
+    const e = await inList();
+    e.setAssignee(A, ME);
+    await ui.settle();
+    expect(ui.$('ul.tasks [data-handle]')).not.toBeNull();
+    await ui.click(tab('Me'));
+    expect(rows()).toEqual(['Dishes', 'Laundry']);
+    expect(ui.$('ul.tasks [data-handle]')).toBeNull();
+  });
+
+  it('says so, with a way back, when nothing in the list is mine', async () => {
+    const e = await inList();
+    e.setAssignee(C, KIM);
+    await ui.settle();
+    await ui.click(tab('Me'));
+    expect(ui.text()).toContain('Nothing here is assigned to you');
+    expect(ui.text()).not.toContain('Nothing here yet');
+    await ui.click(ui.find('.empty-state .link-btn', 'Show everyone'));
+    expect(rows()).toEqual(['Bins', 'Dishes', 'Laundry']);
+  });
+});
+
+describe('the counts on the way to those pages', () => {
+  const count = (where: string) => ui.$(`.view-card[href="#/${where}"] .view-count`)!.textContent;
+  const side = (where: string) => ui.$(`a[href="#/${where}"] .side-count`)!.textContent;
+
+  it('follow Me, on the home page and in the sidebar, and go back with Everyone', async () => {
+    await plan();
+    await ui.go('#/');
+    expect([count('today'), side('today')]).toEqual(['3', '3']);
+    await ui.go('#/today');
+    await ui.click(tab('Me'));
+    expect(side('today')).toBe('1'); // the sidebar is on screen all along and follows at once
+    await ui.go('#/');
+    expect([count('today'), side('today')]).toEqual(['1', '1']);
+    await ui.go('#/today');
+    await ui.click(tab('Everyone'));
+    expect(side('today')).toBe('3');
+    await ui.go('#/');
+    expect(count('today')).toBe('3');
+  });
+
+  it('count what is on my private lists as mine', async () => {
+    const e = await plan();
+    e.addTask(e.createList('Private'), 'Passport', { due: ui.app.today() });
+    await ui.settle();
+    ui.app.chooseWhose('me');
+    await ui.go('#/');
+    expect(count('today')).toBe('2');
+  });
+
+  it('are not changed by picking a person, which is not remembered', async () => {
+    await plan();
+    await ui.click(tab('Kim'));
+    expect(side('today')).toBe('3');
   });
 });

@@ -96,9 +96,9 @@ Requirements for the initial release.
   them all at once, with **Select all** for a whole level. Every action has an Undo; Escape or ✕ cancels.
 - **Repeating tasks**: a task can repeat every N days, weeks (on chosen weekdays), months (on chosen days) or years.
   Completing it moves it to its next date instead of finishing it, unticks its subtasks and offers Undo.
-- **Assigned to** (shared lists only): a task can be given to the list owner, an editor or an operator, and a list can be
+- **Assigned to** (shared lists only): a task can be given to the list owner, an editor or a helper, and a list can be
   narrowed to the tasks given to me. The server refuses anyone who cannot work on the list (a viewer, a stranger).
-- **Roles on a shared list**: owner, editor, **operator** and viewer. An operator acts on the tasks that are already
+- **Roles on a shared list**: owner, editor, **helper** and viewer. A helper acts on the tasks that are already
   there (tick, assign, due date, notes) but cannot add, delete, rename, move or reorder them; a viewer can only look.
   The owner chooses the role per person, and a change reaches that person's screen by itself.
 - **Reminders follow the task**: a reminder can be set for **the due day** (at the person's morning summary time) and then
@@ -118,7 +118,8 @@ Every task and subtask must support:
 - Edit or remove existing reminders.
 - Support recurring reminders in the future (see Should Have).
 - Reminders should be designed to work offline wherever the platform permits.
-- **Morning summary**: one notification a day, at a time the person chooses (07:00 by default) in their own time zone, listing the tasks due today and how many are overdue. Sent only when something is due, only for tasks the person can see and that are not given to someone else, and never late.
+- **Morning summary**: one notification a day, at a time the person chooses (07:00 by default) in their own time zone, listing the tasks due today and how many are overdue. Sent only when something is due, only for tasks the person can see that are theirs (assigned to them, or on a list only they use), and never late.
+- **Me**: the Everyone / Me choice (Today, Upcoming, Important, shared lists) shows under Me only what is assigned to the person, plus everything on lists only they use. A task added in a shared list while Me or a person is showing is assigned to that person. The Today, Upcoming and Important counts follow Me.
 
 **Important:** the PWA must not assume that an iPhone can reliably schedule
 arbitrary local notifications while offline. Notification capabilities and

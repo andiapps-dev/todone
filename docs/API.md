@@ -37,7 +37,7 @@ they have signed in once.
 | `POST /api/sync/pull` | `{cursors:{listId:version}}` → `{lists, entities, removed}` |
 | `GET /api/events` | Server-sent events: `hello`, `sync` (`{"type":"list"|"access","list":id,"version":n}`), `: ping` every 20 s |
 | `GET /api/lists/{id}/members` | `{members:[{userId,username,displayName,role}]}` (404 if you cannot see the list) |
-| `PUT /api/lists/{id}/members/{username}` | `{"role":"editor"|"operator"|"viewer"}` → 204. An operator can tick, assign, date and annotate existing tasks but not add, delete or rename (see DESIGN.md). Owner only. 404 if that user has never signed in. A person newly added to the list gets a push notification ("Sam shared a list with you", the list name and whether they can edit); a role change to someone already on it is not announced, and nothing is sent if they have notifications off, are in quiet hours, or have no device registered. Sharing never waits on, or fails because of, the push. |
+| `PUT /api/lists/{id}/members/{username}` | `{"role":"editor"|"helper"|"viewer"}` → 204. A helper can tick, assign, date and annotate existing tasks but not add, delete or rename (see DESIGN.md). Owner only. 404 if that user has never signed in. A person newly added to the list gets a push notification ("Sam shared a list with you", the list name and whether they can edit); a role change to someone already on it is not announced, and nothing is sent if they have notifications off, are in quiet hours, or have no device registered. Sharing never waits on, or fails because of, the push. |
 | *(push, sync)* | A `POST /api/sync/push` that gives a task to someone other than the caller (sets `assignee` to them, or creates the task with them on it) sends that person a push notification, one per person per request ("Kim gave you a task" / "Kim gave you 5 tasks"), under the same rules as the sharing notice. Only a change that wins the merge counts; self-assignment, clearing, and repeating the same person announce nothing. The sync never waits on, or fails because of, the push. |
 | `DELETE /api/lists/{id}/members/{userId}` | 204. Owner removes anyone; a member may remove themselves. |
 | `GET /api/conflicts` | `{conflicts:[{id,listId,entityType,entityId,field,yourValue,keptValue,…}]}` |
@@ -49,7 +49,7 @@ they have signed in once.
 | `GET /api/settings`, `PUT /api/settings` | Your notification preferences `{pushEnabled, quietStart, quietEnd, tz, snoozeMinutes, digestEnabled, digestTime}` (quiet times and `digestTime` are `"HH:MM"`, quiet times may be empty for none; snooze 1-1440; the morning summary defaults to on at `07:00`). A `PUT` that leaves a field out keeps its saved value, so an older copy of the app cannot switch the summary off by accident. Invalid values are 400. |
 | `PUT /api/settings/zone` | `{tz}` an IANA zone name → `{changed}`. The app sends its device's zone; a change re-times the caller's following reminders and moves quiet hours. Unknown zone is 400. |
 | `POST /api/reminders/{id}/snooze` | `{minutes?}` (1-1440, default 10; body optional) → 204. Used by the notification's Snooze button |
-| `POST /api/reminders/{id}/done` | → 204. Completes the reminder's task; 403 for a view-only member (an operator may). Used by the Done button |
+| `POST /api/reminders/{id}/done` | → 204. Completes the reminder's task; 403 for a view-only member (a helper may). Used by the Done button |
 | `GET /healthz` | `ok` |
 | `GET /signin` | A small page to sign in and run an end-to-end sync check (public; no session needed to load it) |
 
@@ -157,7 +157,7 @@ One setting per person, used by the phone's share sheet and the browser extensio
 With a `listId` and `ask: false`, a shared page is saved straight to that list (the phone then closes the window to return
 to the app it came from; the extension's popup saves and closes itself). With `ask: true`, or no list, the person is asked
 which list, with `listId` (if any) offered first. `listId` is kept when `ask` is true, so switching back loses nothing.
-Set it in the app under **Save links & connect apps**. The phone keeps a copy of the last answer so a share still works with
+Set it in the app under **Settings → Saving into ToDone**. The phone keeps a copy of the last answer so a share still works with
 no connection.
 
 ### Saying a sentence: `POST /api/capture/say`
@@ -178,7 +178,7 @@ items and where they go from the person's own lists and tasks:
   matched but flagged. Anything further off is not guessed at (it goes to review).
 - No destination (`buy milk`) → `defaultList` (default `Inbox`, made if missing). Items are split only when
   the words look like a list (a comma, or two "and"s): "salt and pepper" stays one.
-- Only lists you may edit are destinations; a viewer's or an operator's list is never written to (saving a link adds a task).
+- Only lists you may edit are destinations; a viewer's or a helper's list is never written to (saving a link adds a task).
 
 **Dates and reminders.** Spoken dates and times are read first, so they are not mistaken for part of a list
 name, and are taken in the zone sent as `tz` (the device's; else the person's saved zone; else the server's):
@@ -246,3 +246,10 @@ Administrators only (the `App-ToDone-Admin` group). Each person: `id, username, 
 groups, lastLoginAt, sessions, devices` (devices with notifications set up), `lists` (owned), and since 1.5.0
 `createdAt`, `lastSeenAt` (latest session activity to within an hour; null if never), `notificationsOn` (their own
 switch), `platforms` (for example `"Android · Chrome"`, one per kind of current session) and `tokens` (connected apps).
+
+## Which build answered, and refusing an old page
+
+Every `/api/` reply carries `X-ToDone-Version` (the release) and, when the server has a built app to identify,
+`X-ToDone-Build` (one value per build of the web app). The web app sends its own as `X-ToDone-Client-Build` on every
+request; if it is present and differs from the server's build, any request other than GET, HEAD or OPTIONS is answered
+`426` with `{"error":"this page is out of date: reload it"}`. Requests without the header are not affected.

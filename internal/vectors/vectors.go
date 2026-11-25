@@ -35,18 +35,18 @@ type Vectors struct {
 	Merge       []MergeCase      `json:"merge"`
 	DueRepeat   []DueRepeatCase  `json:"dueRepeat"`
 	Spoken      []SpokenCase     `json:"spoken"`
-	Operator    OperatorVectors  `json:"operator"`
+	Helper      HelperVectors    `json:"helper"`
 	Meta        map[string]any   `json:"meta"`
 }
 
-// OperatorVectors is which task fields a list's operator may write and which not, so the web app (which hides what an
-// operator cannot do) agrees with the server (which refuses it).
-type OperatorVectors struct {
+// HelperVectors is which task fields a list's helper may write and which not, so the web app (which hides what an
+// helper cannot do) agrees with the server (which refuses it).
+type HelperVectors struct {
 	Allowed []string `json:"allowed"`
 	Denied  []string `json:"denied"`
 }
 
-func genOperator() OperatorVectors {
+func genHelper() HelperVectors {
 	keys := func(m map[string]bool) []string {
 		out := []string{}
 		for k := range m {
@@ -55,7 +55,7 @@ func genOperator() OperatorVectors {
 		sort.Strings(out)
 		return out
 	}
-	return OperatorVectors{Allowed: keys(merge.OperatorTaskFields), Denied: keys(merge.OperatorDeniedTaskFields)}
+	return HelperVectors{Allowed: keys(merge.HelperTaskFields), Denied: keys(merge.HelperDeniedTaskFields)}
 }
 
 // DueRepeatCase is one question to recur.NextDue (the next due date of a repeating task) and Go's answer.
@@ -168,7 +168,7 @@ func Generate() ([]byte, error) {
 	v.ReminderIDs = genReminderIDs()
 	v.ListPrefIDs = genListPrefIDs()
 	v.Validation = genValidation()
-	v.Operator = genOperator()
+	v.Helper = genHelper()
 	v.Merge = genMerge()
 	v.DueRepeat = genDueRepeat()
 	v.Spoken = genSpoken(rand.New(rand.NewSource(7)))

@@ -690,3 +690,20 @@ a.list-card:focus-visible, a.view-card:focus-visible { outline-offset: 2px; }
 .trash-title { overflow-wrap: anywhere; }
 .menu-label.scope { text-transform: none; letter-spacing: 0; font-size: 0.8rem; font-weight: 650; color: var(--fg); padding-top: 10px; overflow-wrap: anywhere; }
 .menu-label.scope:not(:first-child) { border-top: 1px solid var(--line); margin-top: 6px; }
+
+/* ---- this page is not the build the server runs: in the middle, over everything, and not dismissible ---- */
+.mismatch-scrim { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgb(8 12 20 / 0.78); backdrop-filter: blur(3px); animation: fade 0.2s ease-out; }
+.mismatch-card { width: min(480px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; display: grid; gap: 14px; justify-items: center; text-align: center; padding: 30px 26px 26px; background: var(--surface); color: var(--fg); border: 3px solid var(--bad); border-radius: 22px; box-shadow: var(--shadow-lg); }
+.mismatch-card:focus { outline: none; }
+.mismatch-icon { font-size: 3rem; line-height: 1; }
+.mismatch-card h2 { margin: 0; font-size: 1.5rem; }
+.mismatch-card p { margin: 0; font-size: 1.05rem; line-height: 1.45; }
+.mismatch-still { padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 0.95rem !important; }
+.mismatch-btn { width: 100%; min-height: 58px; border: 0; border-radius: 16px; background: var(--accent); color: #fff; font-size: 1.2rem; font-weight: 700; cursor: pointer; }
+.mismatch-btn:disabled { opacity: 0.7; cursor: default; }
+.mismatch-alt { min-height: 44px; border: 0; background: none; color: var(--dim); text-decoration: underline; font-size: 1rem; cursor: pointer; }
+
+/* The Settings screen (components/Settings.svelte). */
+.settings { display: grid; gap: 14px; padding-bottom: 32px; }
+.settings > section { margin-top: 0; scroll-margin-top: 72px; }
+.settings .share-pref { margin: 0; justify-self: stretch; }

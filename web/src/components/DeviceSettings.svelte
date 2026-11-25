@@ -1,10 +1,11 @@
 <script lang="ts">
-  import SyncStatus from './SyncStatus.svelte';
-  import NotificationPrefs from './NotificationPrefs.svelte';
-  import TopBar from './TopBar.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { app } from '../app.svelte';
+  import { setShowOthersDone, showOthersDone } from '../lib/othersdone';
   import { currentState, deviceLabel, disable, enable, isIOS, type PushState } from '../lib/push';
+
+  let { onready }: { onready?: () => void } = $props();
+  let othersDone = $state(showOthersDone());
 
   let ps = $state<PushState | null>(null);
   let busy = $state(false);
@@ -14,7 +15,11 @@
   async function refresh(): Promise<void> {
     ps = await currentState(app.api);
   }
-  onMount(refresh);
+  onMount(async () => {
+    await refresh();
+    await tick();
+    onready?.();
+  });
 
   async function turnOn(): Promise<void> {
     busy = true;
@@ -56,15 +61,12 @@
   }
 </script>
 
-<TopBar title="Notifications" back="#/reminders">
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
-
-<section class="card stack-left">
+<section class="card stack-left" aria-label="This device">
+  <h2>This device</h2>
   {#if !ps}
     <p class="dim">Checking this device…</p>
   {:else if ps.support.kind === 'needs-install'}
-    <h2>Add ToDone to your Home Screen first</h2>
+    <h3>Add ToDone to your Home Screen first</h3>
     <p>iPhones only allow notifications for apps on the Home Screen.</p>
     <ol>
       <li>Open this page in <b>Safari</b>.</li>
@@ -72,14 +74,14 @@
       <li>Open <b>ToDone</b> from its new icon (not from Safari) and come back here.</li>
     </ol>
   {:else if ps.support.kind === 'unsupported'}
-    <h2>Not available on this device</h2>
+    <h3>Not available on this device</h3>
     <p class="dim">{ps.support.reason}</p>
     <p>You can still use the <a href="#/reminders">Reminders list</a> inside the app.</p>
   {:else if !ps.serverEnabled}
-    <h2>Not set up yet</h2>
+    <h3>Not set up yet</h3>
     <p class="dim">Notifications aren't turned on for this server yet. The <a href="#/reminders">Reminders list</a> in the app still works.</p>
   {:else if ps.permission === 'denied'}
-    <h2>Notifications are blocked</h2>
+    <h3>Notifications are blocked</h3>
     <p>ToDone was told not to show notifications. To change that:</p>
     <ul class="steps">
       <li><b>iPhone:</b> Settings → Notifications → ToDone → Allow Notifications.</li>
@@ -88,14 +90,14 @@
     </ul>
     <button class="btn" onclick={refresh}>I changed it</button>
   {:else if ps.subscribed}
-    <h2>Reminders are on for this device</h2>
+    <h3>Reminders are on for this device</h3>
     <p class="dim">You'll get a notification when a reminder is due, with Done and Snooze buttons where your phone allows.</p>
     <div class="row-actions">
       <button class="btn primary" disabled={busy} onclick={test}>Send a test</button>
       <button class="btn" disabled={busy} onclick={turnOff}>Turn off here</button>
     </div>
     {#if !isIOS()}
-      <h3>Not popping up on screen?</h3>
+      <p><b>Not popping up on screen?</b></p>
       <p class="dim small">
         Phones often file notifications quietly. On <b>Samsung</b>: Settings → Notifications → Advanced settings → turn on
         “Manage notification categories for each app”, then Settings → Apps → ToDone → Notifications → General → <b>Allow pop-up</b>.
@@ -103,7 +105,7 @@
       </p>
     {/if}
   {:else}
-    <h2>Get reminders as notifications</h2>
+    <h3>Get reminders as notifications</h3>
     <p class="dim">When a reminder comes due, ToDone can notify you even when the app is closed. Your phone will ask for permission.</p>
     <label class="field">
       <span class="dim small">Name this device</span>
@@ -112,6 +114,9 @@
     <button class="btn primary" disabled={busy} onclick={turnOn}>Turn on reminders</button>
   {/if}
   {#if message}<p class="notice-text" role="status">{message}</p>{/if}
-</section>
 
-<NotificationPrefs />
+  <label class="switch-row">
+    <input type="checkbox" checked={othersDone} onchange={(ev) => { othersDone = ev.currentTarget.checked; setShowOthersDone(othersDone); }} />
+    <span class="sw-text"><span>Activity on shared lists</span><span class="dim small">A short message while the app is open when someone finishes a task or gives you one. This device only.</span></span>
+  </label>
+</section>

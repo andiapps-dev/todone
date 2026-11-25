@@ -149,4 +149,4 @@
   {/if}
 {/if}
 
-<p class="dim small footnote">Your reminders live on this device too, so this works offline. <a href="#/notifications">Notification settings</a></p>
+<p class="dim small footnote">Your reminders live on this device too, so this works offline. <a href="#/settings">Notification settings</a></p>

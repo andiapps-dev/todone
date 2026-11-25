@@ -212,7 +212,7 @@ func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int,
 				var n int
 				if err := tx.QueryRowContext(ctx, `
 SELECT count(*) FROM (SELECT owner_id::text AS u FROM lists WHERE id=$1
-UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role IN ('editor','operator')) m WHERE u=$2`, listID, who).Scan(&n); err != nil {
+UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role IN ('editor','helper')) m WHERE u=$2`, listID, who).Scan(&n); err != nil {
 					return err
 				}
 				if n == 0 {
@@ -237,13 +237,13 @@ UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role IN ('edit
 			continue
 		}
 
-		if role == "operator" && c.Type == merge.TypeTask {
-			// An operator acts on tasks that are already there, and only on certain fields of them.
+		if role == "helper" && c.Type == merge.TypeTask {
+			// A helper acts on tasks that are already there, and only on certain fields of them.
 			if existing == nil {
-				reject(res, "an operator cannot add tasks")
+				reject(res, "a helper cannot add tasks")
 				continue
 			}
-			if msg := merge.OperatorRefusal(c); msg != "" {
+			if msg := merge.HelperRefusal(c); msg != "" {
 				reject(res, "%s", msg)
 				continue
 			}

@@ -95,7 +95,7 @@ describe('sharing with a default list', () => {
 
     await share(seed, { url: 'https://example.org/c', title: 'Third' }, { listId: seed.id, ask: false });
     await ui.click(ui.find('.share-done .link-btn', 'Change where shared things go'));
-    expect(ui.app.route.name).toBe('connect');
+    expect(ui.app.route).toEqual({ name: 'settings', section: 'sharing' });
   });
 
   it('shares the same page twice without adding it twice', async () => {
@@ -213,7 +213,7 @@ describe('choosing where shared things go', () => {
     ui = await boot({ setup: (s) => s.on('/api/settings/share', (body, method) => ((current = method === 'PUT' ? (body as typeof pref) : current), { json: current })) });
     const ids: Record<string, string> = {};
     for (const n of names) ids[n] = ui.app.engine!.createList(n);
-    await ui.go('#/connect');
+    await ui.go('#/settings');
     await ui.settle(6);
     return ids;
   }
@@ -256,7 +256,7 @@ describe('choosing where shared things go', () => {
     ui = await boot({ setup: (s) => s.on('/api/settings/share', () => ({ json: { listId: '', ask: false } })) });
     const id = ui.app.engine!.createList('Reading');
     ui.server.on('/api/settings/share', () => ({ json: { listId: id, ask: false } }));
-    await ui.go('#/connect');
+    await ui.go('#/settings');
     await ui.settle(6);
     expect(radio('Save straight to a list').checked).toBe(true);
     expect(ui.$<HTMLSelectElement>('select[aria-label="List for shared things"]')!.value).toBe(id);
@@ -288,7 +288,7 @@ describe('choosing where shared things go', () => {
   it('says it needs a connection, and shows what this device last knew', async () => {
     ui = await boot({ setup: (s) => s.on('/api/settings/share', () => ({ status: 503, json: {} })) });
     ui.app.engine!.createList('Reading');
-    await ui.go('#/connect');
+    await ui.go('#/settings');
     await ui.settle(6);
     expect(ui.text()).toContain('need a connection');
     expect(radio('Ask me which list each time').disabled).toBe(true);

@@ -155,7 +155,7 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "operator" {
+	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
@@ -168,8 +168,14 @@ func main() {
 			twoWindowsScenarios()
 		case "trash":
 			trashScenarios()
-		case "operator":
-			operatorScenarios()
+		case "helper":
+			helperScenarios()
+		case "live":
+			liveUpdateScenarios()
+		case "me":
+			meScenarios()
+		case "version":
+			versionScenarios()
 		case "voice":
 			voiceScenarios()
 		case "sharedefault":
@@ -584,25 +590,26 @@ func main() {
 		eval(ctx, `getComputedStyle(document.body).backgroundColor`, &v)
 		return v
 	}
-	accountTheme := func(label string) {
-		if !waitJS(ctx, `!!document.querySelector('.menu')`, 300*time.Millisecond) { // the menu stays open after a choice
-			click(ctx, `document.querySelector('button[aria-label="Account"]')`)
-		}
-		click(ctx, fmt.Sprintf(`[...document.querySelectorAll('[role=menuitemradio]')].find(b => b.innerText.includes(%q))`, label))
+	eval(ctx, `location.hash = '#/settings'`, nil)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[name="theme"]`, chromedp.ByQuery)), "Settings has the choice of appearance")
+	chooseTheme := func(label string) {
+		click(ctx, fmt.Sprintf(`document.querySelector('input[name="theme"][aria-label=%q]')`, label))
 	}
-	accountTheme("Dark")
+	chooseTheme("Dark")
 	check(waitJS(ctx, `document.documentElement.getAttribute('data-theme') === 'dark' && getComputedStyle(document.body).backgroundColor === 'rgb(12, 16, 24)'`, 3*time.Second), "choosing Dark makes the app dark")
-	accountTheme("Light")
+	chooseTheme("Light")
 	check(waitJS(ctx, `document.documentElement.getAttribute('data-theme') === 'light' && getComputedStyle(document.body).backgroundColor === 'rgb(245, 246, 248)'`, 3*time.Second), "choosing Light makes it light")
-	accountTheme("Dark")
+	chooseTheme("Dark")
 	eval(ctx, `location.reload()`, nil)
-	must(chromedp.Run(ctx, chromedp.WaitVisible(`ul.lists`, chromedp.ByQuery)), "reloaded")
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[name="theme"]`, chromedp.ByQuery)), "reloaded")
 	check(waitJS(ctx, `document.documentElement.getAttribute('data-theme') === 'dark'`, 3*time.Second), "the choice is remembered after a reload")
-	accountTheme("Automatic")
+	chooseTheme("Automatic")
 	check(waitJS(ctx, `!document.documentElement.hasAttribute('data-theme')`, 3*time.Second), "Automatic removes the override")
 	_ = bg
+	backToLists(ctx)
 
 	// the account menu offers the person's data as a JSON download
+	click(ctx, `document.querySelector('button[aria-label="Account"]')`)
 	check(waitJS(ctx, `(() => { const a = [...document.querySelectorAll('.menu a[role=menuitem]')].find(x => x.innerText === 'Export my data'); return !!a && a.getAttribute('href') === '/api/export' && a.hasAttribute('download') })()`, 3*time.Second), "the account menu offers Export my data")
 	var exported string
 	eval(ctx, `(() => { const x = new XMLHttpRequest(); x.open('GET', '/api/export', false); x.send(); const j = JSON.parse(x.responseText); return JSON.stringify({app: j.app, lists: j.lists.length, titles: j.lists.flatMap(l => l.tasks.map(t => t.title)).length > 0}) })()`, &exported)
@@ -638,7 +645,9 @@ func main() {
 	voiceScenarios()
 	installScenarios()
 	trashScenarios()
-	operatorScenarios()
+	helperScenarios()
+	meScenarios()
+	versionScenarios()
 	twoWindowsScenarios() // last: it signs the shared test user out, which ends that session for anything after it
 
 	fmt.Println()

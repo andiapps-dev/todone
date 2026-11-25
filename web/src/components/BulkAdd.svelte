@@ -2,7 +2,7 @@
   import { app } from '../app.svelte';
   import { MAX_BULK, parseLines } from '../lib/bulk';
 
-  let { listId, parent = null, initial = '', onclose }: { listId: string; parent?: string | null; initial?: string; onclose: () => void } = $props();
+  let { listId, parent = null, initial = '', assignee, onclose }: { listId: string; parent?: string | null; initial?: string; assignee?: string; onclose: () => void } = $props();
 
   // The text starts as what was pasted; after that it is the person's to edit.
   // svelte-ignore state_referenced_locally
@@ -16,7 +16,7 @@
   function add(): void {
     if (shown.length === 0) return;
     app.run(() => {
-      const ids = app.engine!.addMany(listId, shown, { parent });
+      const ids = app.engine!.addMany(listId, shown, { parent, assignee });
       onclose();
       if (ids.length < shown.length) app.say(`Added ${ids.length} of ${shown.length}; the rest could not be placed.`);
       else app.say(`Added ${ids.length} ${noun}${ids.length === 1 ? '' : 's'}`, () => app.run(() => app.engine!.deleteMany(ids, false)));

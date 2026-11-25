@@ -3,7 +3,7 @@
   import { describeDay, describeDayLong, describeWhen, duePresets } from '../lib/when';
   import { doneTodayItems, importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
   import type { SearchItem } from '../lib/search';
-  import { badgesFor, belongs, effectiveWhose, getWhose, peopleOf, setWhose, type Whose } from '../lib/whose';
+  import { badgesFor, belongs, effectiveWhose, getWhose, peopleOf, type Whose } from '../lib/whose';
   import WhoChip from './WhoChip.svelte';
   import WhoseFilter from './WhoseFilter.svelte';
   import Menu from './Menu.svelte';
@@ -13,14 +13,14 @@
   let { kind }: { kind: 'today' | 'important' | 'upcoming' } = $props();
 
   /**
-   * Everyone / Me / one person: hides what is assigned to someone else (or everyone but that person), and in Done what
-   * someone else finished. Everyone / Me is remembered on this device. The control only shows when something on the
-   * page is someone else's, so a private list never sees it.
+   * Everyone / Me / one person: Me shows what is assigned to me (and what is on lists only I use), a person what is
+   * assigned to them, and in Done what that person finished. Everyone / Me is remembered on this device. The control
+   * only shows when something on the page is not mine, so someone with only private lists never sees it.
    */
   let who = $state<Whose>(getWhose());
   function chooseWhose(v: Whose): void {
     who = v;
-    setWhose(v);
+    app.chooseWhose(v);
   }
 
   const today = $derived(app.today());
@@ -36,10 +36,10 @@
   const allGroups = $derived(kind === 'upcoming' ? upcomingGroups(all, today) : []);
   const people = $derived(peopleOf([...allOverdue, ...allItems, ...allGroups.flatMap((g) => g.items)]));
   /** Only then is the control worth offering. */
-  const othersOnPage = $derived(othersDid || people.length > 0);
+  const othersOnPage = $derived(othersDid || [...allOverdue, ...allItems, ...allGroups.flatMap((g) => g.items)].some((i) => !i.mine));
   const filter = $derived(othersOnPage ? effectiveWhose(who, people) : 'all');
   const badges = $derived(badgesFor(people));
-  const keep = (list: SearchItem[]): SearchItem[] => (filter === 'all' ? list : list.filter((i) => belongs(filter, i.assignee, i.assignedToOther)));
+  const keep = (list: SearchItem[]): SearchItem[] => (filter === 'all' ? list : list.filter((i) => belongs(filter, i.assignee, i.mine)));
   const overdue = $derived(keep(allOverdue));
   const items = $derived(keep(allItems));
   const done = $derived(
@@ -49,7 +49,9 @@
   const total = $derived(overdue.length + items.length + groups.reduce((n, g) => n + g.items.length, 0));
   const title = $derived(kind === 'today' ? 'Today' : kind === 'upcoming' ? 'Upcoming' : 'Important');
   const empty = $derived(
-    kind === 'today'
+    filter === 'me' && allOverdue.length + allItems.length + allGroups.length > 0
+      ? ['Nothing assigned to you', 'Tap Everyone to see the rest.']
+      : kind === 'today'
       ? everyoneDone.length > 0
         ? ['All clear for today', 'Nothing is left that is due today.']
         : ['Nothing for today', 'Tasks that are due or overdue, or have a reminder today, show up here.']

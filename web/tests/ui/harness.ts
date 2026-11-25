@@ -14,6 +14,8 @@ export interface FakeServer {
   on: (path: string, reply: (body: unknown, method: string) => { status?: number; json?: unknown } | undefined) => void;
   /** Change lists the server will hand out on the next pull. */
   signedIn: boolean;
+  /** Headers added to every reply (for example the build the server says it is running). Changeable while a test runs. */
+  headers: Record<string, string>;
 }
 
 let seq = 0;
@@ -35,9 +37,10 @@ export async function boot(opts: { user?: { id: string; username: string; displa
     calls: [],
     on: (p, f) => void handlers.set(p, f),
     signedIn: me !== null,
+    headers: {},
   };
   const respond = (status: number, json?: unknown) =>
-    new Response(json === undefined ? null : JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } });
+    new Response(json === undefined ? null : JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json', ...server.headers } });
 
   vi.stubGlobal(
     'fetch',

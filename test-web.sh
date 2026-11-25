@@ -32,9 +32,9 @@ done
 
 export PGHOST=127.0.0.1 PGPORT="$PG_PORT" PGUSER=postgres PGPASSWORD=todone-test-only PGDATABASE=todone_test PGSSLMODE=disable
 go build -o "$TMP/testserver" ./cmd/testserver
-# sam, kim and lee belong to engine.test.ts; the others are one file each (reminderdevices, operatorsync), so files can
-# run in parallel without finding each other's lists.
-"$TMP/testserver" -port "$API_PORT" -users sam,kim,lee,rex,rita,ruth,omar,opal,otto > "$TMP/ready.json" 2> "$TMP/server.log" &
+# sam, kim and lee belong to engine.test.ts; the others are one file each (reminderdevices, helpersync, mejoin), so
+# files can run in parallel without finding each other's lists.
+"$TMP/testserver" -port "$API_PORT" -users sam,kim,lee,rex,rita,ruth,omar,opal,otto,mia,max > "$TMP/ready.json" 2> "$TMP/server.log" &
 SERVER_PID=$!
 for _ in $(seq 1 50); do [ -s "$TMP/ready.json" ] && break; sleep 0.2; done
 [ -s "$TMP/ready.json" ] || { echo "test server did not start:"; cat "$TMP/server.log"; exit 1; }

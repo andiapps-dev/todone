@@ -54,7 +54,7 @@
     setRepeat(task.repeat, task.repeatEvery, days);
   }
 
-  // canEdit: everything (owner, editors). canWork: also an operator, who acts on the task (ticks it, gives it to someone,
+  // canEdit: everything (owner, editors). canWork: also a helper, who acts on the task (ticks it, gives it to someone,
   // sets its date and notes) but cannot rename, star, link, repeat, move or delete it.
   let { task, subs, canEdit, canWork = canEdit, onclose }: { task: Task; subs: Task[]; canEdit: boolean; canWork?: boolean; onclose: () => void } = $props();
 
@@ -240,8 +240,8 @@
         <span class="field-label">Assigned to</span>
         <select value={task.assignee ?? ''} disabled={!canWork} aria-label="Assigned to" onchange={(ev) => app.run(() => e().setAssignee(task.id, ev.currentTarget.value || null))}>
           <option value="">Nobody</option>
-          {#each people as p (p.userId)}<option value={p.userId}>{p.userId === e().userId ? 'Me' : p.name}</option>{/each}
-          {#if task.assignee && !people.some((p) => p.userId === task.assignee)}<option value={task.assignee}>{e().personName(task.assignee)} (no longer on the list)</option>{/if}
+          {#each people as p (p.userId)}<option value={p.userId}>{p.userId === e().userId ? `${p.name} (you)` : p.name}</option>{/each}
+          {#if task.assignee && !people.some((p) => p.userId === task.assignee)}<option value={task.assignee}>{e().personLabel(task.assignee)} (no longer on the list)</option>{/if}
         </select>
       </label>
     </div>

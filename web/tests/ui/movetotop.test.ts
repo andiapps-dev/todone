@@ -110,7 +110,7 @@ describe('the list menu and the account menu keep related things together', () =
     expect(rules.length).toBeGreaterThanOrEqual(3);
     expect(m.slice(-2)).toEqual(['—', 'Sign out']);
     const between = (a: string, b: string) => m.indexOf(a) < m.indexOf('—', m.indexOf(a)) && m.indexOf('—', m.indexOf(a)) < m.indexOf(b);
-    expect(between('Notifications', 'Trash')).toBe(true); // a rule between setup and your data
+    expect(between('Settings', 'Trash')).toBe(true); // a rule between setup and your data
     expect(m.indexOf('Trash')).toBeLessThan(m.indexOf('Export my data'));
   });
 });

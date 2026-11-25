@@ -185,6 +185,6 @@ describe('sharing a list', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await ui.settle();
     expect(ui.$('input[aria-label="New task"]')).toBeNull(); // no add bar
-    expect(ui.$('.badge')!.textContent).toContain('view only');
+    expect(ui.$('.badge')!.textContent).toContain('viewer');
   });
 });

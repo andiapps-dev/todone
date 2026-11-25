@@ -1,15 +1,7 @@
 <script lang="ts">
   import { app } from '../app.svelte';
   import { install } from '../lib/install.svelte';
-  import { getTheme, setTheme, type Theme } from '../lib/theme';
   import Menu from './Menu.svelte';
-
-  let theme = $state<Theme>(getTheme());
-  const THEMES: [Theme, string][] = [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']];
-  function chooseTheme(t: Theme): void {
-    theme = t;
-    setTheme(t);
-  }
 
   const appVersion = __APP_VERSION__;
   // Set on the page by the dev instance's server (never on the real one).
@@ -27,12 +19,7 @@
       <b>{app.user?.displayName || app.user?.username}</b>
       <span class="dim small">{app.user?.username}</span>
     </div>
-    <div class="menu-label">Appearance</div>
-    {#each THEMES as [t, label] (t)}
-      <button role="menuitemradio" aria-checked={theme === t} onclick={() => chooseTheme(t)}><span class="tick">{theme === t ? '✓' : ''}</span>{label}</button>
-    {/each}
-    <hr />
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/notifications'; }}>Notifications</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/settings'; }}>Settings</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/connect'; }}>Save links &amp; connect apps</button>
     {#if install.canOfferInstall}
       <button role="menuitem" onclick={() => { close(); void install.start(); }}>Install ToDone</button>

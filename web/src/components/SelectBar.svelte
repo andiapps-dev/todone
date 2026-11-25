@@ -8,6 +8,9 @@
   import Menu from './Menu.svelte';
   import Sheet from './Sheet.svelte';
 
+  /** While the list is filtered, the only tasks "Select all" may pick. */
+  let { showing }: { showing?: string[] } = $props();
+
   const e = () => app.engine!;
   const tasks = $derived.by(() => {
     app.version;
@@ -105,11 +108,14 @@
       return { message: here ? `Moved ${plural(undos.length, 'task', 'tasks')} ${where}` : `Moved ${plural(undos.length, 'task', 'tasks')} to ${name}${parent ? `, under “${parentTitle}”` : ''}`, undo: () => undos.reverse().forEach((u) => u()) };
     });
   }
-  /** Pick every task on the level of the first one picked (its list, or the task it is under). */
+  /** Pick every task on the level of the first one picked (its list, or the task it is under), of those showing. */
   function selectAll(): void {
     const first = tasks[0];
     if (!first) return;
-    app.selected = e().tasks(first.listId, first.parentId, 'manual').map((t) => t.id);
+    app.selected = e()
+      .tasks(first.listId, first.parentId, 'manual')
+      .map((t) => t.id)
+      .filter((id) => !showing || showing.includes(id));
   }
   function remove(): void {
     act(() => {

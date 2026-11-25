@@ -127,7 +127,7 @@ func sharingScenarios() {
 	check(waitJS(sam, `[...document.querySelectorAll('li.task')].some(t => t.innerText.includes('Eggs'))`, 20*time.Second), "Kim's task appears for Sam without reloading")
 
 	setSelect(sam, `select[aria-label="Access for Kim"]`, "viewer")
-	check(waitJS(kim, `document.body.innerText.includes('view only')`, 20*time.Second), "making Kim view-only is shown on her screen")
+	check(waitJS(kim, `document.body.innerText.includes('viewer')`, 20*time.Second), "making Kim a viewer is shown on her screen")
 	check(waitJS(kim, `!document.querySelector('input[aria-label="New task"]')`, 3*time.Second), "and removes her add box")
 
 	click(sam, `document.querySelector('button[aria-label="Remove Kim"]')`)
