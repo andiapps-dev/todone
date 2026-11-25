@@ -123,7 +123,7 @@
 </TopBar>
 
 <div class="count-line">
-  <p class="dim small result-count" aria-live="polite">{total} {total === 1 ? 'task' : 'tasks'}</p>
+  <p class="dim small result-count" aria-live="polite">{total === 0 ? '' : `${total} ${total === 1 ? 'task' : 'tasks'}`}</p>
   {#if othersOnPage}<WhoseFilter {people} value={filter} onchange={chooseWhose} />{/if}
 </div>
 

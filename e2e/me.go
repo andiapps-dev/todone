@@ -158,4 +158,24 @@ func meScenarios() {
 	check(k != nil && k["completed"] == true, "Kim's finished task is untouched on the server")
 	check(serverTask("Me: nobody") != nil && serverTask("Me: lee") != nil, "and so is everything else")
 	whoseTab(sam, "Everyone")
+
+	fmt.Println("recent activity: what the others did")
+	goTo(sam, "#/")
+	click(sam, `document.querySelector('button[aria-label="Account"]')`)
+	click(sam, `[...document.querySelectorAll('[role=menuitem]')].find(b => b.innerText.trim() === 'Recent activity')`)
+	// Other scenarios share the server and this one adds several alike, so look inside folded rows too.
+	const said = `[...document.querySelectorAll('ul.activity > li')].map(li => li.textContent.replace(/\s+/g, ' ')).join(' | ')`
+	check(waitJS(sam, `(`+said+`).includes('Kim completed “Me: kim”') && (`+said+`).includes('Me chores')`, 10*time.Second), "Sam sees from the account menu that Kim completed her task, and in which list")
+	check(waitJS(sam, `!/(^|\| )You /.test(`+said+`)`, 3*time.Second), "his own changes are left out at first")
+	click(sam, `[...document.querySelectorAll('.search-box .btn')].find(b => b.innerText.startsWith('Filters'))`)
+	setSelect(sam, `select[aria-label="Whose changes"]`, "all")
+	check(waitJS(sam, `/(^|\| )You /.test(`+said+`)`, 5*time.Second), "and Everyone adds them")
+	setSelect(sam, `select[aria-label="Kind of change"]`, "completed")
+	check(waitJS(sam, `(`+said+`).includes('completed') && !/ added | gave /.test(`+said+`)`, 5*time.Second), "narrowing to Completed leaves only completions")
+	typeText := `(() => { const i = document.querySelector('input[aria-label="Filter by task name"]'); i.value = 'me: kim'; i.dispatchEvent(new Event('input', {bubbles: true})) })()`
+	eval(sam, typeText, nil)
+	setSelect(sam, `select[aria-label="When"]`, "today")
+	check(waitJS(sam, `(`+said+`).includes('Me: kim') && !(`+said+`).includes('Me: sam')`, 5*time.Second), "typing a name and picking Today narrows further")
+	goTo(kim, "#/activity")
+	check(waitJS(kim, `(`+said+`).includes('Sam gave') && (`+said+`).includes('to you')`, 10*time.Second), "Kim sees that Sam gave her a task")
 }

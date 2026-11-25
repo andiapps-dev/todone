@@ -232,7 +232,7 @@
   {#if !pref?.ask}
     <label class="switch-row share-always">
       <input type="checkbox" bind:checked={always} />
-      <span>Always save to the list I pick, without asking <span class="dim small">(change this under Save links &amp; connect apps)</span></span>
+      <span>Always save to the list I pick, without asking <span class="dim small">(change this in Settings)</span></span>
     </label>
   {/if}
 {/if}

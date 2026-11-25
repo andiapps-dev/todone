@@ -39,11 +39,14 @@ export type Route =
   /** `section` is the part of the page to show first. */
   | { name: 'settings'; section?: 'device' | 'sharing' }
   | { name: 'stats' }
+  | { name: 'help' }
+  | { name: 'activity'; list?: string }
   | { name: 'admin' }
   | { name: 'trash' }
   | { name: 'search'; list?: string };
 
 const SEARCH_ROUTE = /^#\/search(?:\/([0-9a-f-]{36}))?$/;
+const ACTIVITY_ROUTE = /^#\/activity(?:\/([0-9a-f-]{36}))?$/;
 const LIST_ROUTE = /^#\/l\/([0-9a-f-]{36})(?:\/z\/([0-9a-f-]{36}))?(?:\/t\/([0-9a-f-]{36}))?$/;
 
 /** The address of a list, optionally zoomed into one of its tasks and/or with a task's details open. */
@@ -66,8 +69,11 @@ export function parseRoute(hash: string): Route {
   // Where notifications used to be on their own: old bookmarks and open pages still arrive.
   if (hash === '#/notifications') return { name: 'settings', section: 'device' };
   if (hash === '#/stats') return { name: 'stats' };
+  if (hash === '#/help') return { name: 'help' };
   if (hash === '#/admin') return { name: 'admin' };
   if (hash === '#/trash') return { name: 'trash' };
+  const am = ACTIVITY_ROUTE.exec(hash);
+  if (am) return { name: 'activity', list: am[1] };
   const sm = SEARCH_ROUTE.exec(hash);
   if (sm) return { name: 'search', list: sm[1] };
   const m = LIST_ROUTE.exec(hash);

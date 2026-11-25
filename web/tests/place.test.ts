@@ -48,6 +48,8 @@ describe('restoring the last place', () => {
     expect(worthRemembering('#/')).toBe(true);
     expect(worthRemembering('#/notifications')).toBe(false);
     expect(worthRemembering('#/settings')).toBe(false);
+    expect(worthRemembering('#/help')).toBe(false);
+    expect(worthRemembering('#/activity')).toBe(false);
     expect(worthRemembering('#/search')).toBe(false);
     expect(isLaunch('')).toBe(true);
   });

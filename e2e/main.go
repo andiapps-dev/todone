@@ -436,8 +436,9 @@ func main() {
 	}
 	check(waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second), "sheets closed")
 	menu("Recent activity")
-	check(waitJS(ctx, `document.querySelector('ul.activity')?.innerText.includes('You added “Eggs”')`, 3*time.Second), "recent activity says who added a task")
-	click(ctx, `document.querySelector('[aria-label="Close"]')`)
+	check(waitJS(ctx, `location.hash.startsWith('#/activity/') && document.querySelector('ul.activity')?.innerText.includes('You added “Eggs”')`, 3*time.Second), "recent activity says who added a task")
+	click(ctx, `document.querySelector('a.back-btn')`)
+	check(waitJS(ctx, `!!document.querySelector('button[aria-label="List options"]')`, 3*time.Second), "and back is the list")
 	// Eggs has subtasks now, so tapping it goes into it; its own details are behind the Details button.
 	click(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Eggs'))`)
 	click(ctx, `document.querySelector('.zoom-details')`)
@@ -521,7 +522,7 @@ func main() {
 		eval(ctx, fmt.Sprintf(`Number([...document.querySelectorAll('.view-card')].find(c => c.innerText.includes(%q))?.querySelector('.view-count')?.innerText ?? -1)`, name), &n)
 		return n
 	}
-	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].map(c => c.querySelector('.view-name').innerText).join('|') === 'Today|Upcoming|Important'`, 2*time.Second), "the main page has the Today, Upcoming, Important and Done today views")
+	check(waitJS(ctx, `[...document.querySelectorAll('.view-card')].map(c => c.querySelector('.view-name').innerText).join('|') === 'Today|Upcoming|Important'`, 2*time.Second), "the main page has the Today, Upcoming and Important views")
 	check(viewCount("Today") >= 1 && viewCount("Important") >= 1, "with counts (Today %d, Important %d)", viewCount("Today"), viewCount("Important"))
 	click(ctx, `[...document.querySelectorAll('.view-card')].find(c => c.innerText.includes('Today'))`)
 	check(waitJS(ctx, `[...document.querySelectorAll('ul.results .task')].some(li => li.innerText.includes('Salsa') && li.innerText.includes('Groceries'))`, 3*time.Second), "Today lists the task due today, with its list")

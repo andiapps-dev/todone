@@ -4,7 +4,15 @@
   import { setShowOthersDone, showOthersDone } from '../lib/othersdone';
   import { currentState, deviceLabel, disable, enable, isIOS, type PushState } from '../lib/push';
 
-  let { onready }: { onready?: () => void } = $props();
+  let { onready, onstate }: { onready?: () => void; onstate?: (receiving: boolean) => void } = $props();
+  let synced = $state('');
+  async function syncNow(): Promise<void> {
+    synced = 'Syncing…';
+    await app.engine?.sync();
+    // A follow-up sync may already be under way, so only a real problem is reported as one.
+    const state = app.engine?.status.state;
+    synced = state === 'offline' ? 'Offline: it will sync when you are back' : state === 'error' || state === 'signedOut' ? 'Could not sync' : 'Synced';
+  }
   let othersDone = $state(showOthersDone());
 
   let ps = $state<PushState | null>(null);
@@ -14,6 +22,7 @@
 
   async function refresh(): Promise<void> {
     ps = await currentState(app.api);
+    onstate?.(ps.subscribed);
   }
   onMount(async () => {
     await refresh();
@@ -119,4 +128,9 @@
     <input type="checkbox" checked={othersDone} onchange={(ev) => { othersDone = ev.currentTarget.checked; setShowOthersDone(othersDone); }} />
     <span class="sw-text"><span>Activity on shared lists</span><span class="dim small">A short message while the app is open when someone finishes a task or gives you one. This device only.</span></span>
   </label>
+
+  <div class="row-actions">
+    <button type="button" class="btn small" onclick={syncNow}>Sync now</button>
+    {#if synced}<span class="dim small" role="status">{synced}</span>{/if}
+  </div>
 </section>

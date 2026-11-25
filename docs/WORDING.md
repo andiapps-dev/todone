@@ -8,7 +8,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **done** for a task that is finished: "Done tasks" (list menu section), "Hide done (3)", "Move done to bottom", "Clear done (3)", "N done tasks hidden", "All done 🎉" | finished, completed, ticked | One word. A *list* whose tasks are all done is **Completed** (the group on the main page). |
 | **check / uncheck** the box: "Uncheck all", "Unchecked 3 items" | tick / untick | The control is a checkbox. |
 | **List appearance** (menu item, window title and heading) | Look & feel, "Colour, icon & view" | The menu item and the window it opens have the same name. |
-| **Save links & connect apps** (menu item and page title) | Save links from Chrome | The page makes connection codes for the browser extension *and* the Android voice app, and it is not only Chrome. |
+| **Save links & connect apps** (link in Settings, and page title) | Save links from Chrome | The page makes connection codes for the browser extension *and* the Android voice app, and it is not only Chrome. |
 | **Replaced edits** (the page), "See them" (the notice) | Review changes | "Review" is reserved for the voice feature (below). |
 | **Needs review** / "to review" | | A sentence the voice pipeline was not sure about is filed as a "Review: …" task in the Needs review list. |
 | **Install ToDone** | Install app | The menu item, the sheet and the banner say the same. |

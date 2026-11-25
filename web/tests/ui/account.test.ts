@@ -19,26 +19,22 @@ describe('the account menu', () => {
     expect(ui.$('.menu-head')!.textContent).toContain('Sam');
   });
 
-  it('goes to Settings and to Save links & connect apps, and no longer holds the settings itself', async () => {
+  it('goes to Settings, and no longer holds what is in there', async () => {
     ui = await boot();
     await openMenu();
     expect(ui.$$('[role="menu"] [role="menuitemradio"]')).toHaveLength(0); // Appearance is in Settings
-    expect(item('Notifications')).toBeNull();
+    for (const moved of ['Notifications', 'Save links', 'Sync now']) expect(item(moved), moved).toBeNull();
     await ui.click(item('Settings'));
     expect(location.hash).toBe('#/settings');
-    await ui.go('#/');
-    await openMenu();
-    await ui.click(item('Save links'));
-    expect(location.hash).toBe('#/connect');
   });
 
-  it('syncs on request', async () => {
-    ui = await boot();
+  it('syncs on request, from Settings under This device', async () => {
+    ui = await boot({ hash: '#/settings' });
     const before = ui.server.calls.filter((c) => c.path === '/api/sync/pull').length;
-    await openMenu();
-    await ui.click(item('Sync now'));
+    await ui.clickText('section[aria-label="This device"] .btn', 'Sync now');
     await ui.settle(8);
     expect(ui.server.calls.filter((c) => c.path === '/api/sync/pull').length).toBeGreaterThan(before);
+    expect(ui.$('section[aria-label="This device"]')!.textContent).toContain('Synced');
   });
 
   it('offers a download of everything the person has', async () => {
@@ -61,7 +57,7 @@ describe('the account menu', () => {
   it('closes when something is chosen', async () => {
     ui = await boot();
     await openMenu();
-    await ui.click(item('Sync now'));
+    await ui.click(item('Settings'));
     expect(ui.$('[role="menu"]')).toBeNull();
   });
 

@@ -19,6 +19,7 @@
   }
 
   let page = $state<HTMLElement>();
+  let deviceOff = $state(false);
   /** Bring the section the address names into view. */
   function show(): void {
     if (!section) return;
@@ -33,8 +34,8 @@
 </TopBar>
 
 <div class="settings" bind:this={page}>
-  <DaySettings onready={show} />
-  <DeviceSettings onready={show} />
+  <DaySettings onready={show} {deviceOff} />
+  <DeviceSettings onready={show} onstate={(on) => (deviceOff = !on)} />
 
   <section class="card stack-left" aria-label="Appearance">
     <h2>Appearance</h2>

@@ -17,7 +17,6 @@
   import SelectBar from './SelectBar.svelte';
   import TaskActions from './TaskActions.svelte';
   import type { Spoken } from '../lib/spoken';
-  import Activity from './Activity.svelte';
   import ListLook from './ListLook.svelte';
   import Menu from './Menu.svelte';
   import People from './People.svelte';
@@ -315,7 +314,6 @@
   let showLook = $state(false);
   let bulk = $state<{ text: string } | null>(null);
   let showImport = $state(false);
-  let showActivity = $state(false);
   let renaming = $state(false);
   let renameText = $state('');
 
@@ -422,7 +420,7 @@
     <a class="btn" href="#/">Back to lists</a>
   </div>
 {:else}
-  <TopBar title={view.name} icon={look.icon} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
+  <TopBar stacked sub={!!zoom} title={view.name} icon={look.icon} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
     {#snippet actions()}
       <SearchButton listId={id} /><Bell /><SyncStatus />
       <Menu label="List options">
@@ -431,12 +429,14 @@
                done tasks) and the rest on the whole list. Say which, so "Clear done" is never a guess. -->
           {#snippet head()}
             <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
-            <div class="menu-label">Sort by</div>
-            {#each SORTS as s (s.mode)}
-              <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
-                <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
-              </button>
-            {/each}
+            <details class="menu-sub">
+              <summary>Sort: {SORTS.find((s) => s.mode === view.sort)?.label}</summary>
+              {#each SORTS as s (s.mode)}
+                <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
+                  <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
+                </button>
+              {/each}
+            </details>
           {/snippet}
           {#snippet level()}
             {#if view.canEdit}
@@ -466,7 +466,7 @@
           {#snippet tail()}
             <hr />
             <button role="menuitem" onclick={() => { close(); copyList(); }}>Copy list</button>
-            <button role="menuitem" onclick={() => { close(); showActivity = true; }}>Recent activity</button>
+            <button role="menuitem" onclick={() => { close(); location.hash = `#/activity/${id}`; }}>Recent activity</button>
             <hr />
             <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}>{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
             {#if view.role === 'owner'}<button role="menuitem" onclick={() => { close(); startRename(); }}>Rename list</button>{/if}
@@ -568,9 +568,6 @@
     <Sheet title="Import a checklist" onclose={() => (showImport = false)}><ImportOutline assignee={view.addFor} listId={id} listName={view.name} under={zoom ? { id: zoom.id, title: zoom.title } : null} onclose={() => (showImport = false)} /></Sheet>
   {/if}
 
-  {#if showActivity}
-    <Sheet title="Recent activity" onclose={() => (showActivity = false)}><Activity listId={id} onpick={() => (showActivity = false)} /></Sheet>
-  {/if}
 
   {#if showLook}
     <Sheet title="List appearance" onclose={() => (showLook = false)}><ListLook listId={id} /></Sheet>

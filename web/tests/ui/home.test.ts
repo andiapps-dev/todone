@@ -69,7 +69,7 @@ describe('the way back to the lists', () => {
 describe('on every screen but the lists themselves', () => {
   it('is in the top bar of Today, Upcoming, Important, Search, Reminders, Notifications and the rest', async () => {
     await plan();
-    for (const hash of ['#/today', '#/upcoming', '#/important', '#/search', '#/reminders', '#/settings', '#/notifications', '#/stats', '#/connect']) {
+    for (const hash of ['#/today', '#/upcoming', '#/important', '#/search', '#/reminders', '#/settings', '#/notifications', '#/stats', '#/activity', '#/help', '#/connect']) {
       await ui.go(hash);
       const home = homeButton();
       expect(home, hash).not.toBeNull();

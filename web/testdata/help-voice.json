@@ -1,0 +1,9 @@
+{
+  "comment": "The voice examples the Help page shows. internal/voice/help_test.go runs each through the real parser, with a Groceries list holding the tasks Shoprite and BJs.",
+  "examples": [
+    { "say": "Add milk, eggs and bread to groceries", "items": ["milk", "eggs", "bread"], "list": "Groceries", "under": "" },
+    { "say": "Add milk to shoprite groceries", "items": ["milk"], "list": "Groceries", "under": "Shoprite" },
+    { "say": "Add yogurt to BJs in Groceries", "items": ["yogurt"], "list": "Groceries", "under": "BJs" }
+  ],
+  "dates": ["Add call mom on friday at 9 AM", "Add check the oven tonight at 6 PM", "Add water the plants every Tuesday"]
+}

@@ -1,0 +1,104 @@
+<script lang="ts">
+  // Short directions for using ToDone. Keep it short: what to tap or say, not how it works inside.
+  import voice from '../../testdata/help-voice.json';
+  import { ROLE_HELP } from '../lib/roles';
+  import ShortcutList from './ShortcutList.svelte';
+  import SyncStatus from './SyncStatus.svelte';
+  import TopBar from './TopBar.svelte';
+</script>
+
+<TopBar title="Help" back="#/">
+  {#snippet actions()}<SyncStatus />{/snippet}
+</TopBar>
+
+<div class="help">
+  <details class="card">
+    <summary>Adding tasks</summary>
+    <ul>
+      <li>Type in the box at the bottom of a list and press <b>↑</b> or Enter.</li>
+      <li>Say when in plain words: “Call mom tomorrow at 9am”, “Bins every Tuesday”. A preview shows what was understood; <b>✕</b> keeps the words as typed.</li>
+      <li>For many at once, open the list's <b>⋯</b> menu: <b>Add several…</b> or <b>Import a checklist…</b>. Pasting several lines works too.</li>
+    </ul>
+  </details>
+
+  <details class="card">
+    <summary>Adding by voice</summary>
+    <p>Tap the <b>microphone</b> beside the add box and say a sentence. Start with “Add”, then what, then where.</p>
+    <ul>
+      {#each voice.examples as ex (ex.say)}
+        <li>“{ex.say}” <span class="dim">→ {ex.list}{ex.under ? `, under ${ex.under}` : ''}</span></li>
+      {/each}
+    </ul>
+    <p>With a date or a repeat:</p>
+    <ul>
+      {#each voice.dates as say (say)}<li>“{say}”</li>{/each}
+    </ul>
+    <ul>
+      <li>To put something under a task (a shop, say), that task must be directly in the list and not ticked off.</li>
+      <li>Name no list and it goes to the list you are in, or to <b>Inbox</b> from the home page.</li>
+      <li>If ToDone isn't sure, it puts it in <b>Needs review</b> with a reminder, rather than guess.</li>
+      <li>On iPhone, if the microphone stops responding, tap the box and use the microphone on your keyboard.</li>
+      <li>The Android phone and watch apps add by voice too.</li>
+    </ul>
+  </details>
+
+  <details class="card">
+    <summary>Working with tasks</summary>
+    <ul>
+      <li>Tap a task to go into it. Add subtasks there; <b>Details</b> has its date, reminders, repeat, notes and link.</li>
+      <li>Press and hold a task (on a computer, right-click or <b>⋯</b>) to date, move, duplicate or delete it.</li>
+      <li>To change several, press and hold one and choose <b>Select several</b>.</li>
+      <li><b>☆</b> marks a task Important.</li>
+      <li>Ticked tasks stay where they are. The list's <b>⋯</b> menu can hide them, clear them or untick them all.</li>
+      <li>Deleted something? Most things offer <b>Undo</b>, and <b>Trash</b> in the account menu keeps them for 30 days.</li>
+    </ul>
+  </details>
+
+  <details class="card">
+    <summary>Sharing a list</summary>
+    <ul>
+      <li>Open your list, then <b>⋯ → Share &amp; people</b>. Type the person's name, choose what they can do, and tap <b>Share</b>.</li>
+      <li>They need to have signed in to ToDone once.</li>
+      <li><b>Editor</b>: {ROLE_HELP.editor}</li>
+      <li><b>Helper</b>: {ROLE_HELP.helper}</li>
+      <li><b>Viewer</b>: {ROLE_HELP.viewer}</li>
+      <li>To give someone a task, open its <b>Details</b> and choose <b>Assigned to</b>.</li>
+      <li><b>Recent activity</b> shows who changed what: in the account menu for every list, or in a list's <b>⋯</b> menu for that one.</li>
+    </ul>
+  </details>
+
+  <details class="card">
+    <summary>Today, and who is shown</summary>
+    <ul>
+      <li><b>Today</b> has what is due or overdue, and anything with a reminder today. <b>Upcoming</b> is the next 7 days.</li>
+      <li><b>Me</b> shows what is assigned to you, plus everything on lists only you use. Pick a name to see theirs.</li>
+      <li>A task added while <b>Me</b> or a name is showing is given to that person.</li>
+    </ul>
+  </details>
+
+  <details class="card">
+    <summary>Reminders and notifications</summary>
+    <ul>
+      <li>Open a task's <b>Details</b> and use <b>Remind me</b>. The bell at the top lists what is due.</li>
+      <li>To be notified, open <a href="#/notifications">Settings → This device</a> and turn reminders on. iPhones need ToDone added to the Home Screen first.</li>
+      <li><a href="#/settings">Settings → Your day</a> sets your morning summary and quiet hours.</li>
+    </ul>
+  </details>
+
+  <details class="card">
+    <summary>Saving links</summary>
+    <ul>
+      <li>On Android, install ToDone, then use <b>Share → ToDone</b> from any app.</li>
+      <li>On a computer, use the browser extension from <a href="#/connect">Save links &amp; connect apps</a>.</li>
+      <li>Choose where they land in <a href="#/settings/sharing">Settings → Saving into ToDone</a>.</li>
+    </ul>
+  </details>
+
+  <details class="card">
+    <summary>Keyboard shortcuts</summary>
+    <p class="dim">On a computer. Press <kbd>?</kbd> anywhere to see them.</p>
+    <ShortcutList />
+  </details>
+
+  <p class="dim small">ToDone works offline. What you change is sent when you're back on a connection.</p>
+</div>
