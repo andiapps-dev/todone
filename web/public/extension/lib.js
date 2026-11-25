@@ -65,7 +65,7 @@ export function buildPayload(draft, choice) {
 
 /**
  * What the popup should do once it knows the lists. `reply` is GET /api/capture/targets: the lists, and the person's
- * choice for where saved things go (set in ToDone, under "Save links & connect apps"), which the phone's share
+ * choice for where saved things go (set in ToDone, under Settings), which the phone's share
  * sheet follows too. With a default list and no wish to be asked, the page is saved straight there; otherwise the
  * person picks, with the default (or the list used last time) already chosen.
  */

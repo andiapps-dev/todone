@@ -179,6 +179,20 @@ describe('the Settings screen', () => {
   });
 });
 
+describe('a list\'s name on a phone', () => {
+  it('has its own full-width line under the buttons, on list pages only', async () => {
+    ui = await boot();
+    await ui.add('New list name', 'A list with rather a long name for a phone');
+    expect(ui.$('.topbar')!.classList.contains('stacked')).toBe(true);
+    await ui.go('#/today');
+    expect(ui.$('.topbar')!.classList.contains('stacked')).toBe(false);
+    const css_ = css();
+    const phone = css_.slice(css_.indexOf('@media (max-width: 959px) {\n  .topbar.stacked'));
+    expect(phone).toMatch(/\.topbar\.stacked \{[^}]*flex-wrap:\s*wrap/);
+    expect(phone).toMatch(/\.topbar\.stacked \.bar-title \{[^}]*flex-basis:\s*100%/);
+  });
+});
+
 describe('the trail at the top of a task\'s details', () => {
   it('is one line that shrinks, and stays clear of the close button', () => {
     const r = rule('.crumbs');

@@ -116,7 +116,8 @@ describe('the list menu', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await ui.settle();
     await menu('Recent activity');
-    expect(ui.$('.sheet')!.textContent).toContain('You added “Milk”');
+    expect(location.hash).toMatch(/^#\/activity\//);
+    expect(ui.$('ul.activity')!.textContent).toContain('You added “Milk”');
   });
 });
 

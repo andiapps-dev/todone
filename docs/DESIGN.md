@@ -389,6 +389,16 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   "Not now") and an Install entry in the account menu. On iPhone it says why:
   reminders only arrive once installed.
 - **Appearance**: Automatic (follows the device), Light or Dark, kept on the device.
+- **Recent activity** (`#/activity`, `#/activity/<list>`, `Activity.svelte`, `lib/activity.ts`), reached only from
+  menus (account menu; a list's menu). Worked out on the device from field stamps and `by`, so no server change and it
+  works offline, and it is *not* a history (only the latest write of each field is known). Filters (task name, who, list, kind,
+  time in whole local days) narrow before the event limit. Who starts on others (`by` set and not me). `fold` joins three or more alike in a row
+  (person, kind, target, list; same day, under 30 minutes apart). Fields written within 5 s of creation are part of
+  creating; a repeating tick reads from `last_done`.
+- **Help** (`#/help`, `Help.svelte`): short directions, one collapsed topic each. What can drift is shared or
+  tested: shortcuts (`ShortcutList.svelte`, also the `?` sheet), role descriptions (`lib/roles.ts`, also People),
+  and the voice examples (`web/testdata/help-voice.json`, run through the real parser by `internal/voice/help_test.go`).
+  Change a gesture or a menu name and the wording here needs the same change.
 - **Settings** (`#/settings`, `Settings.svelte`) is the one place for what a person sets for themselves, in this order:
   **Your day** (kept on the server, so it follows the person: notifications, morning summary and its time, quiet hours,
   snooze, time zone), **This device** (push on or off here, a test, the shared-list activity messages), **Appearance**,

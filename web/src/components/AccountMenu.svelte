@@ -20,15 +20,15 @@
       <span class="dim small">{app.user?.username}</span>
     </div>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/settings'; }}>Settings</button>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/connect'; }}>Save links &amp; connect apps</button>
     {#if install.canOfferInstall}
       <button role="menuitem" onclick={() => { close(); void install.start(); }}>Install ToDone</button>
     {/if}
     <hr />
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/activity'; }}>Recent activity</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}>Trash</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}>Stats &amp; storage</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/help'; }}>Help</button>
     <hr />
-    <button role="menuitem" onclick={() => { close(); void app.engine?.sync(); }}>Sync now</button>
     <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}>Export my data</a>
     {#if app.user?.isAdmin}
       <div class="menu-label">Administrator</div>

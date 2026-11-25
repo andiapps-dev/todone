@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ROLE_HELP } from '../lib/roles';
   import { app } from '../app.svelte';
   import { AuthError, HttpError, NetworkError, type Person } from '../lib/api';
 
@@ -18,11 +19,6 @@
   type Role = 'editor' | 'helper' | 'viewer';
   let role = $state<Role>('editor');
   /** What each role means, said where it is chosen. */
-  const ROLE_HELP: Record<Role, string> = {
-    editor: 'Can add, change and delete tasks.',
-    helper: 'Can tick tasks off, assign them and change dates and notes. Cannot add, delete or rename them.',
-    viewer: 'Can look, but not change anything.',
-  };
   const ROLE_BADGE: Record<string, string> = { editor: 'editor', helper: 'helper', viewer: 'viewer' };
   let busy = $state(false);
   let focused = $state(false);

@@ -2,10 +2,11 @@
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
 
-  let { title = '', back, brand = false, icon = '', actions }: { title?: string; back?: string; brand?: boolean; icon?: string; actions?: Snippet } = $props();
+  // `stacked`: on a phone the title gets its own line under the buttons, for a name the person chose and may be long.
+  let { title = '', back, brand = false, icon = '', stacked = false, sub = false, actions }: { title?: string; back?: string; brand?: boolean; icon?: string; stacked?: boolean; sub?: boolean; actions?: Snippet } = $props();
 </script>
 
-<header class="topbar">
+<header class="topbar" class:stacked class:sub>
   {#if back}<a class="icon-btn back-btn" href={back} aria-label="Back">‹</a>{/if}
   {#if brand}
     <a class="brand" href="#/" aria-label="All lists">To<span>Done</span></a>

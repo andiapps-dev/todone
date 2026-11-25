@@ -576,10 +576,19 @@ export class Engine {
   }
 
   /** Recent changes to a list's tasks, newest first. */
-  activity(listId: string, limit = 50): ActivityEvent[] {
+  activity(listId: string, limit = 50, keep?: (e: ActivityEvent) => boolean): ActivityEvent[] {
     const tasks: Row[] = [];
     for (const [k, r] of this.rows) if (r.type === TYPE_TASK && this.listOf.get(k) === listId) tasks.push(r);
-    return buildActivity(tasks, (u) => this.personName(u), limit);
+    return buildActivity(tasks, (u) => this.personName(u), limit, keep).map((e) => ({ ...e, listId, key: `${listId}/${e.key}` }));
+  }
+
+  /** Recent changes across every list that is not archived, newest first. */
+  activityAll(limit = 200, keep?: (e: ActivityEvent) => boolean): ActivityEvent[] {
+    return this.listIds()
+      .filter((id) => !this.prefs(id).archived)
+      .flatMap((id) => this.activity(id, limit, keep))
+      .sort((a, b) => b.atMs - a.atMs || a.key.localeCompare(b.key))
+      .slice(0, limit);
   }
 
   /** The other people with a live task in the list given to them, and how many each, by name. */

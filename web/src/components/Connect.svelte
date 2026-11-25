@@ -61,9 +61,8 @@
 </TopBar>
 
 <section class="connect">
-  <p class="dim">Click the ToDone button in Chrome on any page, pick a list (like “Watch later”), and the page's link and description are saved at the top of it. It installs from this server, not a web store. A connection code also lets the ToDone Voice app on an Android phone add tasks.</p>
-
-  <p class="dim small">Which list saved things go to is in <a href="#/settings/sharing">Settings</a>.</p>
+  <p class="dim">Save the page you are on to a list from your computer's browser, or add tasks from the ToDone Voice app on Android.</p>
+  <p class="dim small">Choose which list saved things go to in <a href="#/settings/sharing">Settings</a>.</p>
 
   <h2 class="connect-h">First, install the extension</h2>
   <ol class="connect-steps">

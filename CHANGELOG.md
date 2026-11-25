@@ -5,6 +5,28 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.11.0] — 2026-11-25 — Help, recent activity across lists, and a tidier app
+
+- **There is a Help page**, in the account menu: short directions for adding tasks (typed and by voice, with examples),
+  working with tasks, sharing a list and what each role can do, Today and Me, reminders, saving links, and the keyboard
+  shortcuts. Topics open one at a time.
+- **Recent activity now covers all your lists, and is easier to read.** It is in the account menu for every list, and
+  as before in a list's menu for that one; it is now a page rather than a pop-up. It is grouped by day and starts with
+  what everyone else did. A Filters button narrows it by who, which list, what kind of change and when, and a box
+  filters by task name. Three or more alike in a row ("Kim added 8 tasks") fold into one line that opens when tapped.
+  It now also says when a task was given to someone, and ticking a repeating task reads as completed rather than as a
+  date change. It is still not a full history: it shows the latest change to each part of a task.
+- **A list's name is no longer cut off on a phone.** It has its own line, full width, under the buttons, and wraps
+  onto more lines if it needs to. Inside a task it is small, and the task's name is the heading.
+- **A tidy-up of the screens.**
+  - The list menu shows "Sort" as one item that opens its choices.
+  - The account menu is shorter: "Save links & connect apps" is reached from Settings, and "Sync now" is under
+    Settings, This device.
+  - Settings says when this device will not receive the notifications switched on above.
+  - Tick boxes use the app's colour, the connection code name box looks like a box, the connect page is shorter, and
+    an empty page no longer says "0 tasks" as well.
+  - On a computer, "ToDone" is no longer shown a second time beside the sidebar.
+
 ## [1.10.0] — 2026-11-24 — A Settings screen, and Me means only yours
 
 - **"Me" now shows only what is yours.** On Today, Upcoming, Important and inside a shared list, it shows tasks

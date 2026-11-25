@@ -6,6 +6,9 @@
   import ListView from './components/ListView.svelte';
   import Lists from './components/Lists.svelte';
   import Settings from './components/Settings.svelte';
+  import Help from './components/Help.svelte';
+  import Activity from './components/Activity.svelte';
+  import ShortcutList from './components/ShortcutList.svelte';
   import Admin from './components/Admin.svelte';
   import Trash from './components/Trash.svelte';
   import Stats from './components/Stats.svelte';
@@ -20,8 +23,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import { onMount } from 'svelte';
   import { trackInput } from './lib/focusmode';
-  import { ROW_SHORTCUTS } from './lib/rowkeys';
-  import { isTyping, Shortcuts, SHORTCUTS } from './lib/shortcuts';
+  import { isTyping, Shortcuts } from './lib/shortcuts';
 
   // Desktop keyboard shortcuts (see lib/shortcuts.ts). They never fire while typing, or with a menu or dialog open.
   const keys = new Shortcuts();
@@ -92,6 +94,10 @@
       <Connect />
     {:else if app.route.name === 'settings'}
       <Settings section={app.route.section} />
+    {:else if app.route.name === 'activity'}
+      {#key app.route.list}<Activity listId={app.route.list} />{/key}
+    {:else if app.route.name === 'help'}
+      <Help />
     {:else if app.route.name === 'stats'}
       <Stats />
     {:else if app.route.name === 'trash'}
@@ -135,13 +141,7 @@
     <Sheet title="Keyboard shortcuts" onclose={() => (help = false)}>
       <div class="look">
         <h2>Keyboard shortcuts</h2>
-        <dl class="shortcuts">
-          {#each SHORTCUTS as s (s.keys)}<dt><kbd>{s.keys}</kbd></dt><dd>{s.what}</dd>{/each}
-        </dl>
-        <h3>On the task you are on</h3>
-        <dl class="shortcuts">
-          {#each ROW_SHORTCUTS as s (s.keys)}<dt><kbd>{s.keys}</kbd></dt><dd>{s.what}</dd>{/each}
-        </dl>
+        <ShortcutList />
       </div>
     </Sheet>
   {/if}

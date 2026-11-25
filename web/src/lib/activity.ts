@@ -45,7 +45,7 @@ export function taskWho(row: Row, name: (userId: string | undefined) => string):
   };
 }
 
-export type ActivityKind = 'added' | 'completed' | 'reopened' | 'renamed' | 'notes' | 'due' | 'deleted';
+export type ActivityKind = 'added' | 'completed' | 'reopened' | 'renamed' | 'notes' | 'due' | 'assigned' | 'unassigned' | 'deleted';
 
 export interface ActivityEvent {
   key: string;
@@ -54,36 +54,61 @@ export interface ActivityEvent {
   /** The task's title, with its parent for a subtask. */
   what: string;
   taskId: string;
+  /** The list the task is in (filled in by the engine). */
+  listId: string;
+  /** The user id that made the change; undefined is this device's own change not yet sent. */
+  by?: string;
+  /** Who a task was given to ('assigned'). */
+  to?: string;
   atMs: number;
 }
+
+/** Fields written within this long of a task being made are part of making it, not a later change. */
+const MAKING_MS = 5000;
 
 /**
  * Recent changes to the tasks of one list, newest first. `tasks` are the task
  * and subtask rows of the list (deleted ones included, so deletions show).
+ * `keep` narrows what is wanted (by person, by kind), before the limit is applied.
  */
-export function buildActivity(tasks: Row[], name: (userId: string | undefined) => string, limit = 50): ActivityEvent[] {
+export function buildActivity(tasks: Row[], name: (userId: string | undefined) => string, limit = 50, keep: (e: ActivityEvent) => boolean = () => true): ActivityEvent[] {
   const titleOf = new Map(tasks.map((t) => [t.id, String(t.fields['title']?.value ?? '')]));
   const out: ActivityEvent[] = [];
   for (const t of tasks) {
     const title = titleOf.get(t.id) ?? '';
+    if (!title) continue; // emptied for good from the Trash: there is nothing to say about it
     const parentId = t.fields['parent_id']?.value;
     const what = typeof parentId === 'string' && titleOf.has(parentId) ? `${title} (in ${titleOf.get(parentId)})` : title;
     const created = t.fields['list_id']; // immutable: its stamp is the moment of creation
     const createdMs = created ? wallMs(created.stamp) : 0;
-    const push = (kind: ActivityKind, f: { stamp: string; by?: string } | undefined) => {
+    const later = (f: { stamp: string }) => createdMs === 0 || wallMs(f.stamp) - createdMs > MAKING_MS;
+    const push = (kind: ActivityKind, f: { stamp: string; by?: string } | undefined, extra: Partial<ActivityEvent> = {}) => {
       if (!f) return;
-      out.push({ key: `${t.id}/${kind}`, kind, who: name(f.by), what, taskId: t.id, atMs: wallMs(f.stamp) });
+      const e: ActivityEvent = { key: `${t.id}/${kind}`, kind, who: name(f.by), what, taskId: t.id, listId: '', by: f.by, atMs: wallMs(f.stamp), ...extra };
+      if (keep(e)) out.push(e);
     };
     push('added', created);
     // The title is written at creation too; only a later write is a rename.
     const ti = t.fields['title'];
-    if (ti && createdMs > 0 && wallMs(ti.stamp) - createdMs > 5000) push('renamed', ti);
+    if (ti && createdMs > 0 && later(ti)) push('renamed', ti);
     const de = t.fields['description'];
-    if (de && de.value !== '') push('notes', de);
+    if (de && de.value !== '' && later(de)) push('notes', de);
+    // Ticking a repeating task moves it to its next date and leaves it open: that is "completed", not a date change.
+    const done = t.fields['last_done'];
+    const repeated = !!done && done.value !== null && t.fields['completed']?.value !== true;
+    const withTick = (f: { stamp: string }) => repeated && Math.abs(wallMs(f.stamp) - wallMs(done!.stamp)) <= MAKING_MS;
+    if (repeated) push('completed', done);
     const du = t.fields['due_date'];
-    if (du) push('due', du);
+    if (du && later(du) && !withTick(du)) push('due', du);
+    const as = t.fields['assignee'];
+    if (as && typeof as.value === 'string') {
+      // Made already theirs by whoever made it (a task added under Me): the "added" line says enough.
+      if (later(as) || name(as.value) !== name(as.by)) push('assigned', as, { to: name(as.value) });
+    }
+    else if (as && later(as)) push('unassigned', as);
     const co = t.fields['completed'];
-    if (co) push(co.value === true ? 'completed' : 'reopened', co);
+    if (co && co.value === true) push('completed', co);
+    else if (co && later(co) && !withTick(co)) push('reopened', co);
     const dl = t.fields['deleted'];
     if (dl && dl.value === true) push('deleted', dl);
   }
@@ -93,17 +118,109 @@ export function buildActivity(tasks: Row[], name: (userId: string | undefined) =
     .slice(0, limit);
 }
 
-export function describeEvent(e: ActivityEvent): string {
-  const verb: Record<ActivityKind, string> = {
-    added: 'added',
-    completed: 'completed',
-    reopened: 'reopened',
-    renamed: 'renamed',
-    notes: 'edited the notes of',
-    due: 'changed the due date of',
-    deleted: 'deleted',
+/** The rows (newest first) grouped under "Today", "Yesterday" or the day's date. */
+export function byDay(rows: ActivityRow[], nowMs: number): { label: string; rows: ActivityRow[] }[] {
+  const day = (ms: number) => new Date(ms).toDateString();
+  const y = new Date(nowMs);
+  y.setDate(y.getDate() - 1);
+  const out: { label: string; rows: ActivityRow[] }[] = [];
+  for (const row of rows) {
+    const e = row.events[0];
+    const label =
+      day(e.atMs) === day(nowMs) ? 'Today'
+      : day(e.atMs) === y.toDateString() ? 'Yesterday'
+      : new Date(e.atMs).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(new Date(e.atMs).getFullYear() === new Date(nowMs).getFullYear() ? {} : { year: 'numeric' }) });
+    if (out.at(-1)?.label !== label) out.push({ label, rows: [] });
+    out.at(-1)!.rows.push(row);
+  }
+  return out;
+}
+
+/** The kinds of change as a person would pick between them. */
+export const ACTIVITY_FILTERS: { id: string; label: string; kinds: ActivityKind[] }[] = [
+  { id: 'added', label: 'Added', kinds: ['added'] },
+  { id: 'completed', label: 'Completed', kinds: ['completed'] },
+  { id: 'assigned', label: 'Assigned', kinds: ['assigned', 'unassigned'] },
+  { id: 'edited', label: 'Edited', kinds: ['renamed', 'notes', 'due', 'reopened'] },
+  { id: 'deleted', label: 'Deleted', kinds: ['deleted'] },
+];
+
+export const ACTIVITY_TIMES: { id: string; label: string }[] = [
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
+  { id: 'week', label: 'Last 7 days' },
+  { id: 'month', label: 'Last 30 days' },
+];
+
+/** When a time choice starts and ends (end not included), in whole local days; anything else means any time. */
+export function timeRange(id: string, nowMs: number): [number, number] {
+  const midnight = (daysAgo: number): number => {
+    const d = new Date(nowMs);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - daysAgo); // by date, so a day the clocks change is still one day
+    return d.getTime();
   };
-  return `${e.who} ${verb[e.kind]} “${e.what}”`;
+  if (id === 'today') return [midnight(0), Infinity];
+  if (id === 'yesterday') return [midnight(1), midnight(0)];
+  if (id === 'week') return [midnight(6), Infinity];
+  if (id === 'month') return [midnight(29), Infinity];
+  return [0, Infinity];
+}
+
+/** True when every word typed is somewhere in the task's name (its parent's too, for a subtask). */
+export function matchesText(what: string, typed: string): boolean {
+  const name = what.toLocaleLowerCase();
+  return typed.toLocaleLowerCase().split(/\s+/).every((w) => name.includes(w));
+}
+
+/** This many alike in a row are shown as one line. */
+export const FOLD_AT = 3;
+/** Alike changes further apart than this are separate occasions. */
+const FOLD_GAP_MS = 30 * 60_000;
+
+export interface ActivityRow {
+  /** Stays the same while newer changes join the row, so a row opened by the person stays open. */
+  key: string;
+  /** Newest first; one, or FOLD_AT or more. */
+  events: ActivityEvent[];
+}
+
+/** Fold runs of the same person doing the same thing in the same list, close together on one day. */
+export function fold(events: ActivityEvent[]): ActivityRow[] {
+  const runs: ActivityEvent[][] = [];
+  for (const e of events) {
+    const run = runs.at(-1);
+    const last = run?.at(-1);
+    const alike = last && last.kind === e.kind && last.by === e.by && last.who === e.who && last.to === e.to && last.listId === e.listId;
+    if (alike && last.atMs - e.atMs <= FOLD_GAP_MS && new Date(last.atMs).toDateString() === new Date(e.atMs).toDateString()) run!.push(e);
+    else runs.push([e]);
+  }
+  return runs.flatMap((run) => (run.length >= FOLD_AT ? [{ key: `fold/${run.at(-1)!.key}`, events: run }] : run.map((e) => ({ key: e.key, events: [e] }))));
+}
+
+const VERB: Record<Exclude<ActivityKind, 'assigned'>, string> = {
+  added: 'added',
+  completed: 'completed',
+  reopened: 'reopened',
+  renamed: 'renamed',
+  notes: 'edited the notes of',
+  due: 'changed the due date of',
+  unassigned: 'unassigned',
+  deleted: 'deleted',
+};
+const toWhom = (e: ActivityEvent): string => (e.to === e.who ? (e.who === 'You' ? 'yourself' : 'themselves') : e.to === 'You' ? 'you' : (e.to ?? 'someone'));
+
+export function describeEvent(e: ActivityEvent): string {
+  if (e.kind === 'assigned') return `${e.who} gave “${e.what}” to ${toWhom(e)}`;
+  return `${e.who} ${VERB[e.kind]} “${e.what}”`;
+}
+
+/** "Kim added 8 tasks". */
+export function describeRow(row: ActivityRow): string {
+  const e = row.events[0];
+  const n = row.events.length;
+  if (n === 1) return describeEvent(e);
+  return e.kind === 'assigned' ? `${e.who} gave ${n} tasks to ${toWhom(e)}` : `${e.who} ${VERB[e.kind]} ${n} tasks`;
 }
 
 /** "just now", "5 min ago", "3 h ago", "yesterday", "Nov 10". */

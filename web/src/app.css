@@ -707,3 +707,53 @@ a.list-card:focus-visible, a.view-card:focus-visible { outline-offset: 2px; }
 .settings { display: grid; gap: 14px; padding-bottom: 32px; }
 .settings > section { margin-top: 0; scroll-margin-top: 72px; }
 .settings .share-pref { margin: 0; justify-self: stretch; }
+
+/* The Help screen (components/Help.svelte). */
+.help { display: grid; gap: 10px; padding-bottom: 32px; }
+.help details { padding: 0 16px; }
+.help summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-weight: 650; list-style: none; }
+.help summary::-webkit-details-marker { display: none; }
+.help summary::after { content: '›'; color: var(--dim); font-size: 1.3rem; }
+.help details[open] summary::after { transform: rotate(90deg); }
+.help details > :last-child { margin-bottom: 16px; }
+.help ul { margin: 0 0 12px; padding-left: 1.2rem; display: grid; gap: 8px; }
+.help p { margin: 0 0 10px; }
+
+/* Recent activity (components/Activity.svelte): the filters, and a folded run of changes. */
+.act-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.act-filters select { flex: 1 1 8rem; min-width: 0; }
+.act-filters .act-text-filter { flex-basis: 100%; }
+ul.activity summary { display: grid; gap: 2px; cursor: pointer; list-style: none; }
+ul.activity summary::-webkit-details-marker { display: none; }
+ul.activity summary .act-text::after { content: '›'; display: inline-block; margin-left: 0.35em; color: var(--dim); }
+ul.activity details[open] summary .act-text::after { content: '⌄'; }
+ul.activity .act-folded { list-style: none; margin: 8px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
+ul.activity .act-folded li { padding: 6px 0; border: 0; }
+
+/* A list's name on a phone: its own line, full width, under the buttons (it was squeezed between them). From 960px
+   there is room beside the sidebar and the bar stays one row. */
+@media (max-width: 959px) {
+  .topbar.stacked { flex-wrap: wrap; row-gap: 0; }
+  .topbar.stacked .bar-title { order: 1; flex-basis: 100%; font-size: 1.6rem; line-height: 1.2; padding: 0 4px 4px; -webkit-line-clamp: 3; }
+  /* Inside a task the task's own name is the heading; the list's is just where you are. */
+  .topbar.stacked.sub .bar-title { font-size: 1rem; font-weight: 600; color: var(--dim); }
+}
+
+/* Tick boxes and radio buttons in the app's colour, not the browser's. */
+input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
+/* The name box on the Connect page looks like a box. */
+.connect .inline-add input { padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--fg); }
+.connect .inline-add input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A menu item that opens its own choices (Sort). */
+.menu-sub summary { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer; list-style: none; }
+.menu-sub summary::-webkit-details-marker { display: none; }
+.menu-sub summary::after { content: '›'; margin-left: auto; padding-left: 12px; color: var(--dim); }
+.menu-sub[open] summary::after { content: '⌄'; }
+.menu-sub summary:hover { background: var(--bg); }
+/* Recent activity: the line that says whose changes are shown while the filters are folded away. */
+.act-note { margin: 0 4px 4px; }
+.device-off { margin: -6px 0 0 36px; color: var(--bad); }
+@media (min-width: 960px) {
+  /* The sidebar already has the name of the app. */
+  .shell.with-sidebar .topbar a.brand { display: none; }
+}
