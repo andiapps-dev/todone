@@ -40,7 +40,7 @@ describe('Move… within the list the tasks are already in', () => {
     await ui.click(ui.find('[role="menuitem"]', 'Home'));
     await ui.click(action('Project')); // the task above their parent: one level up
     await ui.settle();
-    expect(t.e.tasks(t.list, t.proj, 'manual').map((x) => x.title)).toEqual(['Phase 1', 'Draft', 'Review']);
+    expect(t.e.tasks(t.list, t.proj, 'manual').map((x) => x.title)).toEqual(['Draft', 'Review', 'Phase 1']); // on top there, in the order they had
     expect(ui.$('.toast')!.textContent).toContain('Moved 2 tasks under “Project”');
     await ui.click(ui.$('.toast button')); // Undo
     expect(t.e.tasks(t.list, t.phase, 'manual').map((x) => x.title)).toEqual(['Draft', 'Review']);

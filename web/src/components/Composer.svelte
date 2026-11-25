@@ -8,6 +8,8 @@
     onpastelist,
     smart = false,
     voice,
+    bottom = false,
+    onflip,
   }: {
     label: string;
     placeholder: string;
@@ -16,34 +18,23 @@
     smart?: boolean;
     /** Show the microphone here, beside the send button; the value is where things go when the sentence names no list. */
     voice?: string;
+    /** What is typed goes to the end of the list rather than the top. */
+    bottom?: boolean;
+    /** Offer the choice between the two: a button in the box, where the ＋ otherwise is. */
+    onflip?: () => void;
   } = $props();
 
   import { onMount } from 'svelte';
   import { looksLikeAList } from '../lib/bulk';
+  import { followKeyboard } from '../lib/keyboardgap';
   import { extract, type Spoken } from '../lib/spoken';
   import QuickPreview from './QuickPreview.svelte';
   import SayPanel from './SayPanel.svelte';
+  import Icon from './Icon.svelte';
 
-  // When the on-screen keyboard opens, iOS keeps the page the same size and
-  // slides the visible area, which used to drag the bar (and the list) out of
-  // view. Track the keyboard's height and lift the bar by exactly that much;
-  // where the browser already resizes the page (Android), the gap is zero.
-  onMount(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const update = () => {
-      const gap = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      document.documentElement.style.setProperty('--kb', `${gap}px`);
-    };
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    update();
-    return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
-      document.documentElement.style.removeProperty('--kb');
-    };
-  });
+  // When the on-screen keyboard opens, iOS keeps the page the same size and slides the visible area, which used to
+  // drag the bar (and the list) out of view: lift the bar by the keyboard's height (see lib/keyboardgap.ts).
+  onMount(() => followKeyboard());
 
   // The voice panel is a pop-up over the whole screen, so it is rendered after the bar, not inside it: the bar is
   // positioned with a transform, which would make a fixed pop-up inside it follow the bar instead of the screen.
@@ -58,6 +49,18 @@
     return p.said !== '' && p.text !== '' ? p : null;
   });
   let input: HTMLInputElement | undefined = $state();
+
+  // After a change, say in words what the arrow now means, for a moment.
+  let told = $state('');
+  let hush: ReturnType<typeof setTimeout> | undefined;
+  function flip(): void {
+    const next = !bottom;
+    onflip?.();
+    told = next ? 'New tasks go to the bottom' : 'New tasks go to the top';
+    clearTimeout(hush);
+    hush = setTimeout(() => (told = ''), 2500);
+  }
+  onMount(() => () => clearTimeout(hush));
 
   // A single-line box would squash a pasted list into one long title: offer to
   // add each line separately instead.
@@ -92,13 +95,20 @@
 
 <form class="composer" onsubmit={submit}>
   {#if said}<QuickPreview {said} onkeep={() => (literal = true)} />{/if}
-  <span class="composer-plus" aria-hidden="true">＋</span>
+  <!-- Always in the page, so that a screen reader hears the words put into it. -->
+  <span class="composer-told" class:on={told !== '' && !said} role="status">{told}</span>
+  {#if onflip}
+    <!-- Pressing it must not take the cursor, or the keyboard would drop in the middle of adding. -->
+    <button type="button" class="composer-where" class:bottom aria-label={`New tasks go to the ${bottom ? 'bottom' : 'top'}. Change`} title={bottom ? 'Adding to the bottom' : 'Adding to the top'} onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={flip}><Icon name={bottom ? 'bottom' : 'top'} /></button>
+  {:else}
+    <span class="composer-plus" aria-hidden="true">＋</span>
+  {/if}
   <input bind:this={input} bind:value={text} onkeydown={leave} oninput={() => text === '' && (literal = false)} onpaste={paste} {placeholder} aria-label={label} maxlength="500" enterkeyhint="done" autocomplete="off" />
   {#if voice !== undefined}
     <button type="button" class="icon-btn" aria-label="Add by voice" onclick={() => (listening = true)}>
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></svg>
     </button>
   {/if}
-  <button type="submit" class="composer-send" aria-label="Add" disabled={!text.trim()}>↑</button>
+  <button type="submit" class="composer-send" aria-label="Add" disabled={!text.trim()}>{bottom ? '↓' : '↑'}</button>
 </form>
 {#if listening && voice !== undefined}<SayPanel defaultList={voice} listenNow onclose={() => (listening = false)} />{/if}

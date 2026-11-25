@@ -119,7 +119,7 @@ describe('going into a task from another place: Today, Search, a reminder', () =
 
   it('on a wide screen, a task with no subtasks opens with its details beside it', async () => {
     const { list, t } = await fromToday(true);
-    expect(location.hash).toContain(`/z/${t}`);
+    expect(location.hash).toContain(`/t/${t}`);
     expect(detailsOpen()).toBe(true);
     expect(ui.$('.sheet.docked')).not.toBeNull();
     expect(ui.$('.sheet')!.getAttribute('aria-label')).toBe("Press Alex's clothes");
@@ -132,9 +132,14 @@ describe('going into a task from another place: Today, Search, a reminder', () =
     expect(detailsOpen()).toBe(false);
   });
 
-  it('on a phone the details wait to be asked for', async () => {
-    await fromToday(false);
-    expect(detailsOpen()).toBe(false);
+  it('on a phone too: tapping a task with no subtasks opens its details, and closing them comes back', async () => {
+    const { t } = await fromToday(false);
+    expect(location.hash).toContain(`/t/${t}`);
+    expect(detailsOpen()).toBe(true);
+    expect(ui.app.sheetDepth).toBe(1); // so closing goes back, to Today
+    ui.app.closeTask(ui.app.engine!.listIds()[0]);
+    for (let i = 0; i < 40 && location.hash !== '#/today'; i++) await ui.settle();
+    expect(location.hash).toBe('#/today');
   });
 
   it('Back out of the details lands on the task\'s page, and they stay closed', async () => {

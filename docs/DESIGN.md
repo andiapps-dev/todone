@@ -128,27 +128,27 @@ the same gap) are ordered by id, which is deterministic on every device.
 
 Principle: the main screens are quiet, and everything else is one tap away.
 
-- **A task is one line**: checkbox, title, and small chips only when something is
-  set (subtask progress, due date, reminder). Tapping it opens a **detail sheet**
+- **A task is one line**: checkbox, title, small chips only when something is
+  set (subtask progress, due date, reminder), and a "›" to its page. Tapping a task with nothing under it opens a **detail sheet**
   with notes, due date, reminder, a way to its subtasks and Delete. The sheet neither **lists nor adds** subtasks:
   those are done on the task's own page (ticking, renaming, dragging, deleting, nesting, adding, and Check all /
   Uncheck all in that page's menu, with Undo), which is behind the sheet or beside it on a wide screen. A second list
   showed them twice, and a second add field hid all but the one being added. What the sheet has instead: one row,
   "Subtasks · 2 of 8 done ›" (every level counted), that goes to that page; it is left out when that page is already the
-  one showing, and when there are no subtasks yet. The sheet is part of the address (`#/l/<list>/t/<task>`), so the
+  one showing, and when there are no subtasks yet (the first is added by way of the row's "›", which opens the page with
+  the cursor in its add box). The sheet is part of the address (`#/l/<list>/t/<task>`), so the
   Back button closes it.
 - **Adding is at the bottom of the screen**, where a thumb reaches, and stays focused for rapid entry The microphone sits in the add bar beside the send button (its panel is rendered after the bar, because the bar is positioned with a transform, which would capture a fixed pop-up inside it), which leaves the top bar to the title, search, the bell and the menu.
 - **Icons.** The app's few action icons are drawn (`Icon.svelte`: one outline style, one stroke weight, coloured by their text) rather than emoji or text glyphs, which look different on every phone. Emoji remain only in content people chose (list icons) and a few labels.
 - **Menus** never run behind a bar fixed at the bottom (`Menu` measures the add bar or selection bar and stops above it), and a menu on a button at the bottom opens upwards (`up`), lined up with its own button (`align`).
 - **Select several** is a two-row bar: the count and cancel on top, then labelled actions. Rows hide their stars while picking but keep the star's space so nothing shifts.
-- **Where a new task goes.** At the top level of a list it goes to the top (newest first, so a long list never hides what
-  was just added, and capture lists such as shared links read newest first; the share sheet, the extension and voice
-  already worked this way). Under a task it goes to the bottom, because subtasks are steps and keep the order they were
-  entered in. There is no per-list setting: the rule follows the level, not what the list is for. Add several and Import a
-  checklist put their block at the top in the order given (they insert last-first); a task moved to another list arrives
-  at the top there, and several moved together keep their order; a copy sits right after the original. Sorted lists
-  (A to Z, due date) are not affected. The order key for "before the first" (`fracindex.before`) steps down one digit at
-  a time, so a list that only ever gets new tasks at the top lengthens its keys by about a character per 30 additions.
+- **Where a new task goes: on top, at every level**, however it arrives (typed, voice, share sheet, extension, moved
+  there), so nobody has to remember a rule and what was just added is in view. Add several and Import a checklist put
+  their block on top in the order written, at each level (they insert last-first), as do several moved together; a copy
+  sits right after the original; Trash restores to where it was. Until 1.12 a subtask typed under a task went to the
+  bottom while a spoken one went to the top. Nothing already stored is reordered. Sorted lists (A to Z, due date) are
+  not affected. The order key for "before the first" (`fracindex.before`) steps down one digit at a time, so a level
+  that only ever gets new tasks on top lengthens its keys by about a character per 30 additions.
 - **List options** (people, sort, rename, delete) live in a ⋯ menu. Sort is a view
   (My order, A to Z, Due date). **Finished tasks stay where they were ticked**, struck through: there is no Done
   section and no setting for how they show (a Done group made a ticked task vanish and, with zooming, put one at every
@@ -208,6 +208,13 @@ Principle: the main screens are quiet, and everything else is one tap away.
   icon opens inside the installed app. When the microphone is refused, the real permission state says why (blocked,
   not asked yet, or refused although allowed).
 - Light and dark themes, 44-pixel touch targets, 16-pixel inputs (no iOS zoom).
+
+A person can change this for a list: a button in the add box (an arrow against a line, so it is not mistaken for the
+send arrow) flips between top and bottom, and the send arrow follows. It is stored as `add_bottom` in that person's own
+settings for the list (`listpref`), so it follows them to every device and nobody else's changes; the server reads it
+when placing what they say. "Bottom" is the very end, below ticked tasks too. It covers the add box, "Add several…" and
+voice. Shared links, imports, moves and "Needs review" notes stay on top, where they are noticed. The button is left
+out of a sorted view, where position is not what is seen (the setting still applies).
 
 ## When the page is not the build the server runs
 

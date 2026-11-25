@@ -113,8 +113,8 @@ func dueDayScenarios() {
 	check(waitRemindAt(func(at string, set bool) bool { return set && (at[:10] == "2031-05-04" || at[:10] == "2031-05-03") }, 10*time.Second), "Undo moves the reminder back too")
 }
 
-// openFromViewScenarios: tapping a task in Today goes into the task, like tapping it in its list, instead of opening
-// the details sheet; Back returns to Today.
+// openFromViewScenarios: a task with nothing under it, tapped in Today, opens its details at once, as it does in its
+// list; closing them returns to Today. Its page is for subtasks, reached from the details.
 func openFromViewScenarios() {
 	sam, closeSam := session(token)
 	defer closeSam()
@@ -132,11 +132,25 @@ func openFromViewScenarios() {
 	eval(sam, `location.hash = '#/today'`, nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`a.task-main`, chromedp.ByQuery)), "Today lists it")
 	click(sam, `[...document.querySelectorAll('a.task-main')].find(a => a.innerText.includes('Tap me'))`)
-	check(waitJS(sam, `/#\/l\/[0-9a-f-]+\/z\/[0-9a-f-]+$/.test(location.hash) && !document.querySelector('.sheet') && !!document.querySelector('.zoom-details')`, 4*time.Second), "tapping it goes into the task's own page, with no details sheet over it")
-	check(waitJS(sam, `document.body.innerText.includes('Tap me')`, 2*time.Second), "which shows the task")
-	eval(sam, `history.back()`, nil)
-	check(waitJS(sam, `location.hash === '#/today' && [...document.querySelectorAll('a.task-main')].some(a => a.innerText.includes('Tap me'))`, 4*time.Second), "Back returns to Today")
+	check(waitJS(sam, `/\/t\/[0-9a-f-]+$/.test(location.hash) && !!document.querySelector('.sheet .sheet-title') && !!document.querySelector('.rem-section')`, 4*time.Second), "tapping it opens its details at once")
+	check(waitJS(sam, `document.querySelector('.sheet .sheet-title').value === 'Tap me'`, 2*time.Second), "with its name there to change")
+	check(waitJS(sam, `(() => { const b = document.querySelector('.sheet .sheet-title'); return document.activeElement === b && b.selectionStart === b.value.length && b.selectionEnd === b.value.length })()`, 2*time.Second), "and the cursor already at the end of it")
+	// A long name is shown whole: the box grows instead of running off the end.
+	long := "Tap me and then book the hall, confirm the caterer, pay the deposit and send everyone the directions"
+	eval(sam, fmt.Sprintf(`(() => { const b = document.querySelector('.sheet .sheet-title'); b.value = %q; b.dispatchEvent(new Event('input', {bubbles: true})); b.dispatchEvent(new Event('change', {bubbles: true})) })()`, long), nil)
+	check(waitJS(sam, `(() => { const b = document.querySelector('.sheet .sheet-title'); return b.clientHeight > 60 && b.scrollHeight <= b.clientHeight + 1 && b.getBoundingClientRect().right <= innerWidth })()`, 3*time.Second), "a long name wraps onto more lines, all of it in view")
+	eval(sam, `(() => { const b = document.querySelector('.sheet .sheet-title'); b.value = 'Tap me'; b.dispatchEvent(new Event('input', {bubbles: true})); b.dispatchEvent(new Event('change', {bubbles: true})) })()`, nil)
+	check(waitJS(sam, `document.querySelector('.sheet .sheet-title').clientHeight < 60`, 3*time.Second), "and shrinks back for a short one")
+	click(sam, `document.querySelector('.sheet-close')`)
+	check(waitJS(sam, `location.hash === '#/today' && !document.querySelector('.sheet') && [...document.querySelectorAll('a.task-main')].some(a => a.innerText.includes('Tap me'))`, 4*time.Second), "closing them returns to Today")
 	click(sam, `[...document.querySelectorAll('a.task-main')].find(a => a.innerText.includes('Tap me'))`)
-	click(sam, `document.querySelector('.zoom-details')`)
-	check(waitJS(sam, `!!document.querySelector('.sheet') && !!document.querySelector('.rem-section')`, 4*time.Second), "and the details are one tap away")
+	check(waitJS(sam, `!!document.querySelector('.sheet') && !document.querySelector('.sheet .subs-link')`, 4*time.Second), "the details of a task with no subtasks have no Subtasks row")
+	eval(sam, `location.hash = location.hash.replace(/\/t\/.*$/, '')`, nil) // its list
+	check(waitJS(sam, `!document.querySelector('.sheet') && !!document.querySelector('[aria-label="Subtasks of “Tap me”"]')`, 4*time.Second), "its row in the list has a ›")
+	click(sam, `document.querySelector('[aria-label="Subtasks of “Tap me”"]')`)
+	check(waitJS(sam, `!document.querySelector('.sheet') && document.activeElement?.getAttribute('aria-label')?.startsWith('New task under')`, 4*time.Second), "which leads to the task's page, ready to type in its add box")
+	typeInto(sam, `input[aria-label^="New task under"]`, "A step")
+	eval(sam, `location.hash = '#/today'`, nil)
+	click(sam, `[...document.querySelectorAll('a.task-main')].find(a => a.innerText.includes('Tap me'))`)
+	check(waitJS(sam, `!document.querySelector('.sheet') && !!document.querySelector('.zoom-details') && document.body.innerText.includes('A step')`, 4*time.Second), "and with a subtask, tapping it goes to that page")
 }

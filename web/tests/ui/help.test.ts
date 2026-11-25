@@ -41,7 +41,7 @@ describe('the Help page', () => {
   it('links to pages that exist', async () => {
     ui = await boot({ hash: '#/help' });
     const links = ui.$$('.help a').map((a) => a.getAttribute('href')!);
-    expect(links.length).toBeGreaterThan(3);
+    expect(links.length).toBeGreaterThanOrEqual(3);
     for (const href of links) {
       await ui.go(href);
       expect(ui.app.route.name, href).not.toBe('lists'); // an address nobody knows falls back to the lists

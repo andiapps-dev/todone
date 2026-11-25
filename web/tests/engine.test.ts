@@ -53,7 +53,7 @@ describe('list settings (no server needed)', () => {
   it('default to nothing special, and can be changed one setting at a time', async () => {
     const { e } = await device();
     const list = e.createList('L');
-    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, color: '', icon: '' });
+    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, color: '', icon: '' });
     e.setPrefs(list, { pinned: true });
     e.setPrefs(list, { color: 'blue', icon: '🎁' });
     expect(e.prefs(list)).toMatchObject({ pinned: true, color: 'blue', icon: '🎁', archived: false });
@@ -232,8 +232,8 @@ describe('moving a task to another list (no server needed)', () => {
     const t = e.addTask(a, 'Party supplies')!;
     e.setDescription(t, 'for Sat');
     e.setDue(t, '2026-12-24');
-    const s1 = e.addTask(a, 'Balloons', { parent: t })!;
-    e.addTask(a, 'Cups', { parent: t });
+    const s1 = e.addTask(a, 'Balloons', { parent: t, index: -1 })!;
+    e.addTask(a, 'Cups', { parent: t, index: -1 });
     e.setCompleted(s1, true);
     e.addReminder(t, '2026-12-23T09:00:00Z', 'weekly', [1, 3]);
     e.addReminder(s1, '2026-12-22T09:00:00Z');
@@ -479,7 +479,7 @@ describe('works with no server at all', () => {
 
     expect(e.listIds()).toEqual([list]);
     expect(e.tasks(list, null).map((t) => t.title)).toEqual(['Costco', 'Shoprite']); // newest first at the top level
-    expect(e.tasks(list, shop).map((t) => t.title)).toEqual(['Milk', 'Eggs']);
+    expect(e.tasks(list, shop).map((t) => t.title)).toEqual(['Eggs', 'Milk']); // and under a task
     expect(e.stats(list, today)).toMatchObject({ tasks: 2, tasksDone: 0, tasksLeft: 2, subtasks: 3, subtasksDone: 0, percent: 0 });
 
     e.setCompleted(milk, true);
@@ -809,6 +809,58 @@ live_('against the real server', () => {
     expect(kim.e.prefs(list)).toMatchObject({ archived: true, pinned: false, ...look }); // Kim: her own pin/archive, Sam's look
     expect(sam.e.status.pending).toBe(0);
     expect(kim.e.status.pending).toBe(0); // the server accepted a viewer's own settings
+  });
+
+  it('where new tasks go is each person\'s own, and the same on their other devices', async () => {
+    const sam = await device('sam');
+    const samPhone = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Packing');
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'editor');
+    await kim.e.sync();
+
+    sam.e.setPrefs(list, { addBottom: true });
+    await sam.e.sync();
+    await kim.e.sync();
+    await samPhone.e.sync();
+    expect(samPhone.e.prefs(list).addBottom).toBe(true);
+    expect(kim.e.prefs(list).addBottom).toBe(false);
+    expect(sam.e.status.pending).toBe(0); // the server accepted it
+
+    samPhone.e.setPrefs(list, { addBottom: false });
+    await samPhone.e.sync();
+    await sam.e.sync();
+    expect(sam.e.prefs(list).addBottom).toBe(false);
+  });
+
+  it('has a setting changed a moment ago on the server before something is said, even mid-sync', async () => {
+    const sam = await device('sam');
+    const list = sam.e.createList(`Trip ${Date.now()}`);
+    sam.e.addTask(list, 'Passport');
+    await sam.e.sync();
+
+    const running = sam.e.sync(); // already under way when the button is tapped
+    sam.e.setPrefs(list, { addBottom: true });
+    await sam.e.sendPending();
+    await running;
+    expect(sam.e.status.pending).toBe(0);
+    const said = await sam.api.say({ text: 'add socks', defaultList: sam.e.listName(list) });
+    expect(said.message).toContain('to the bottom of');
+    expect(said.listId).toBe(list);
+    const fresh = await device('sam'); // read it back as a device that has just opened would
+    await fresh.e.sync();
+    expect(fresh.e.tasks(list, null).map((t) => t.title)).toEqual(['Passport', 'socks']);
+  });
+
+  it('does not hold a sentence up for ever when there is no connection to send changes over', async () => {
+    const sam = await device('sam');
+    const list = sam.e.createList('Offline');
+    await sam.e.sync();
+    sam.net.offline = true;
+    sam.e.setPrefs(list, { addBottom: true });
+    await sam.e.sendPending(); // returns, with the change still waiting
+    expect(sam.e.status.pending).toBeGreaterThan(0);
   });
 
   it('only the owner can change the look, and a change reaches everyone', async () => {

@@ -168,8 +168,8 @@ describe('tidying up', () => {
     const e = ui.app.engine!;
     const list = e.createList('Plans');
     const party = e.addTask(list, 'Party')!;
-    const a = e.addTask(list, 'Cake', { parent: party })!;
-    e.addTask(list, 'Balloons', { parent: party });
+    const a = e.addTask(list, 'Cake', { parent: party, index: -1 })!;
+    e.addTask(list, 'Balloons', { parent: party, index: -1 });
     e.setCompleted(a, true);
     await ui.go(`#/l/${list}/z/${party}`);
     await menu('Move done to bottom');

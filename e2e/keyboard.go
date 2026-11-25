@@ -83,7 +83,7 @@ func keyboardScenarios() {
 
 	// Details, and the focus coming back.
 	press("e")
-	check(waitJS(sam, `!!document.querySelector('.sheet input.sheet-title')`, 3*time.Second), "e opens the details")
+	check(waitJS(sam, `!!document.querySelector('.sheet .sheet-title')`, 3*time.Second), "e opens the details")
 	press(kb.Escape)
 	check(waitJS(sam, `!document.querySelector('.sheet')`, 3*time.Second) && onTask("C"), "Esc closes them and the focus is back on the task")
 

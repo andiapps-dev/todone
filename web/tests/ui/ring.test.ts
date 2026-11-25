@@ -160,7 +160,7 @@ describe('a task that is done, or being picked', () => {
 });
 
 describe('the right-hand side of a row lines up from row to row', () => {
-  /** What ends each row: a star (or the empty space where it would be), then a › (or the empty space for it). */
+  /** What ends each row: a star (or the empty space where it would be), then a › (or the empty space where none may be added). */
   const ends = (title: string) => {
     const kids = [...line(title).children];
     return kids.slice(-2).map((c) => (c.classList.contains('star-btn') ? 'star' : c.classList.contains('star-gap') ? 'star-gap' : c.classList.contains('zoom-go') ? 'go' : c.classList.contains('zoom-gap') ? 'go-gap' : c.className));
@@ -172,7 +172,7 @@ describe('the right-hand side of a row lines up from row to row', () => {
     t.e.setCompleted(t.before, true);
     await ui.settle();
     expect(ends('Party')).toEqual(['star', 'go']); // an open task with subtasks
-    expect(ends('Other')).toEqual(['star-gap', 'go-gap']); // a done plain task
+    expect(ends('Other')).toEqual(['star-gap', 'go']); // a done plain task
   });
 
   it('keeps a task that has subtasks and is done the same shape as one that is open', async () => {
@@ -186,7 +186,7 @@ describe('the right-hand side of a row lines up from row to row', () => {
 
   it('shows a plain open task with its star in the same slot', async () => {
     await plan();
-    expect(ends('Other')).toEqual(['star', 'go-gap']);
+    expect(ends('Other')).toEqual(['star', 'go']);
   });
 
   it('gives a task someone starred a star even when it is done', async () => {
@@ -194,6 +194,6 @@ describe('the right-hand side of a row lines up from row to row', () => {
     t.e.setImportant(t.other, true);
     t.e.setCompleted(t.other, true);
     await ui.settle();
-    expect(ends('Other')).toEqual(['star', 'go-gap']);
+    expect(ends('Other')).toEqual(['star', 'go']);
   });
 });

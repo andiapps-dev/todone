@@ -67,10 +67,11 @@ describe('seeing the tree in a list', () => {
     expect(ui.$('.zoom-head')).toBeNull(); // the list itself has no header of this kind
   });
 
-  it('has a › only on tasks that have something under them, and no nesting anywhere on the page', async () => {
+  it('has a › on every task, a ring only where there is something under it, and no nesting anywhere on the page', async () => {
     await plan();
     expect(arrow('Party')).not.toBeNull();
-    expect(arrow('Other')).toBeNull();
+    expect(arrow('Other')).not.toBeNull();
+    expect(ring('Other')).toBeNull();
     expect(row('Party')!.querySelector('.task-main')!.getAttribute('aria-label')).toBe('Go into “Party”, 2 subtasks, 0 of 6 done');
     expect(row('Other')!.querySelector('.task-main')!.getAttribute('aria-label')).toBe('Open “Other”');
     expect(ui.$('ul.subtree, .expander')).toBeNull(); // nothing expands in place
@@ -78,7 +79,7 @@ describe('seeing the tree in a list', () => {
     ui = await boot();
     await ui.add('New list name', 'Groceries');
     await ui.add('New task', 'Milk');
-    expect(ui.$('.zoom-go')).toBeNull(); // a plain list is exactly as it was
+    expect(ui.$('.ring')).toBeNull(); // a plain list has its checkboxes as before
   });
 
   it('goes into a task to show only what is directly under it, one level at a time', async () => {
@@ -133,26 +134,22 @@ describe('seeing the tree in a list', () => {
     expect(ui.$('.back-btn')!.getAttribute('href')).toBe('#/');
   });
 
-  it('a task with nothing under it is a page too: empty, with the add bar ready, and its details one tap away', async () => {
+  it('tapping a task with nothing under it opens its details over the level it is on', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
     await goInto('At place'); // level 3, nothing under it
-    expect(location.hash).toBe(`#/l/${t.list}/z/${t.atPlace}`);
-    expect(heading()).toBe('At place');
-    expect(top()).toEqual([]);
-    expect(ui.$('.empty-state')!.textContent).toContain('Nothing under this yet');
-    expect(ui.$<HTMLInputElement>('input[aria-label="New task under “At place”"]')).not.toBeNull(); // add the first subtask right away
-    expect(ui.$('.sheet')).toBeNull(); // the details are not in the way
-    await ui.click(ui.$('.zoom-details'));
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('At place');
-    expect(location.hash).toBe(`#/l/${t.list}/z/${t.atPlace}/t/${t.atPlace}`);
+    expect(location.hash).toBe(`#/l/${t.list}/z/${t.dayOf}/t/${t.atPlace}`);
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('At place');
+    expect(heading()).toBe('Day of'); // still where we were
   });
 
-  it('adding the first subtask from its page turns a plain task into a parent, with a ring and a ›', async () => {
+  it('adding the first subtask, from its page, turns a plain task into a parent, with a ring and a ›', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
     expect(ring('At place')).toBeNull(); // nothing under it yet
-    await goInto('At place');
+    await ui.click(arrow('At place'));
+    expect(heading()).toBe('At place');
+    expect(ui.$('.empty-state')!.textContent).toContain('Nothing under this yet');
     await ui.add('New task under “At place”', 'Tables');
     expect(top()).toEqual(['Tables']);
     await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
@@ -160,22 +157,23 @@ describe('seeing the tree in a list', () => {
     expect(arrow('At place')).not.toBeNull();
   });
 
-  it('a task at the deepest level is a page as well: its details are one tap away and nothing can be added', async () => {
+  it('a task at the deepest level opens its details, which offer no subtask; its page says why', async () => {
     await plan();
     const c = chainToLimit();
     await ui.go(`#/l/${c.list}/z/${c.ids[MAX_TASK_DEPTH - 2]}`);
     await goInto(`Level ${MAX_TASK_DEPTH}`);
-    expect(heading()).toBe(`Level ${MAX_TASK_DEPTH}`);
+    expect(ui.$('.sheet .sheet-title')).not.toBeNull();
+    expect(ui.$('.sheet .subs-link')).toBeNull();
+    await ui.go(`#/l/${c.list}/z/${c.ids[MAX_TASK_DEPTH - 1]}`);
     expect(ui.$('input[aria-label^="New task"]')).toBeNull();
     expect(ui.$('.empty-state')!.textContent).toContain('this is the deepest');
-    expect(ui.$('.zoom-details')).not.toBeNull();
   });
 
   it('the Details button opens the task you are in, without leaving its level', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
     await ui.click(ui.$('.zoom-details'));
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Day of');
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('Day of');
     expect(heading()).toBe('Day of');
     expect(top()).toEqual(['At home', 'At place']);
   });
@@ -184,7 +182,7 @@ describe('seeing the tree in a list', () => {
     const t = await plan();
     await ui.click(row('Party')!.querySelector('.row-more'));
     await ui.clickText('.action-list button', 'Open details');
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Party');
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('Party');
     expect(location.hash).toBe(`#/l/${t.list}/t/${t.party}`);
   });
 
@@ -193,13 +191,13 @@ describe('seeing the tree in a list', () => {
     await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
     expect(ui.$<HTMLInputElement>('input[aria-label="New task under “Day of”"]')!.placeholder).toBe('Add under “Day of”');
     await ui.add('New task under “Day of”', 'Balloons');
-    expect(top()).toEqual(['At home', 'At place', 'Balloons']);
-    expect(ui.app.engine!.task(ui.app.engine!.tasks(t.list, t.dayOf).at(-1)!.id)!.parentId).toBe(t.dayOf);
+    expect(top()).toEqual(['Balloons', 'At home', 'At place']);
+    expect(ui.app.engine!.task(ui.app.engine!.tasks(t.list, t.dayOf)[0].id)!.parentId).toBe(t.dayOf);
     expect(ui.$('.zoom-stats')!.textContent).toContain('0 of 5 done'); // the header counts it
     await ui.go(`#/l/${t.list}`);
     expect(ui.$<HTMLInputElement>('input[aria-label="New task"]')!.placeholder).toBe('Add a task');
     await ui.add('New task', 'Fourth');
-    expect(top()).toEqual(['Fourth', 'Party', 'Other']); // at the top of the list a new task goes first (under a task, last: see above)
+    expect(top()).toEqual(['Fourth', 'Party', 'Other']); // on top, as under a task
   });
 
   it('plain-words dates work when adding under a task too', async () => {
@@ -282,7 +280,7 @@ describe('seeing the tree in a list', () => {
     await ui.click(ui.$('.zoom-details'));
     ui.app.openTask(t.list, t.dayOf); // from the details of Party to the details of Day of
     await ui.settle();
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Day of');
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('Day of');
     expect(heading()).toBe('Party'); // not jumped to the level Day of lives in
     expect(location.hash).toBe(`#/l/${t.list}/z/${t.party}/t/${t.dayOf}`);
   });
@@ -293,7 +291,7 @@ describe('seeing the tree in a list', () => {
     await ui.clickText('.action-list button', 'Open details'); // Party's details over the top of the list
     ui.app.openTask(t.list, t.dayOf);
     await ui.settle();
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Day of');
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('Day of');
     expect(ui.$('.zoom-head')).toBeNull(); // the list behind is still the top
     expect(location.hash).toBe(`#/l/${t.list}/t/${t.dayOf}`);
     ui.app.closeTask(t.list, null);
@@ -367,11 +365,11 @@ describe('the details of a nested task', () => {
     expect(ui.$('.crumbs .crumb-more')!.getAttribute('title')).toBe('Party'); // what the "…" stands for
     expect(ui.$('.crumbs .crumbs-label')!.textContent).toBe('Part of');
     await ui.click(ui.$$('.crumbs .crumb')[0]); // Day of
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Day of');
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('Day of');
     expect(names()).toEqual(['Party']); // nothing is folded when there are only one or two
     expect(ui.$('.crumbs .crumb-more')).toBeNull();
     await ui.click(ui.$('.crumbs .parent-link'));
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Party');
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('Party');
     expect(ui.$('.crumbs')).toBeNull(); // a task in the list itself has nothing above it
   });
 
@@ -401,7 +399,7 @@ describe('the details of a nested task', () => {
     await ui.go(`#/l/${t.list}/t/${t.dayOf}`);
     await ui.go(`#/l/${t.list}/t/${t.atHome}`);
     await ui.go(`#/l/${t.list}/t/${t.pies}`);
-    expect(ui.$<HTMLInputElement>('.sheet .sheet-title')!.value).toBe('Pies');
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('Pies');
     expect(ui.$$('.crumbs .crumb')).toHaveLength(2); // the last two; the first is folded into a "…"
   });
 

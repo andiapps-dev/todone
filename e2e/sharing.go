@@ -163,8 +163,8 @@ func sharingScenarios() {
 	goOnline(kim, false)
 	rename := func(ctx context.Context, to string) {
 		openTask(ctx, `document.querySelector('li.task .task-main')`)
-		must(chromedp.Run(ctx, chromedp.WaitVisible(`input.sheet-title`, chromedp.ByQuery)), "task title box")
-		eval(ctx, fmt.Sprintf(`(() => { const i = document.querySelector('input.sheet-title'); i.value = %q; i.dispatchEvent(new Event('change', {bubbles: true})) })()`, to), nil)
+		must(chromedp.Run(ctx, chromedp.WaitVisible(`.sheet-title`, chromedp.ByQuery)), "task title box")
+		eval(ctx, fmt.Sprintf(`(() => { const i = document.querySelector('.sheet-title'); i.value = %q; i.dispatchEvent(new Event('change', {bubbles: true})) })()`, to), nil)
 		click(ctx, `document.querySelector('.sheet-close')`)
 		check(waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second), "the details sheet closes")
 	}

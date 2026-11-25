@@ -121,7 +121,8 @@ func (s *Scheduler) RunOnce(ctx context.Context) (int, error) {
 			body += " · due " + d.DueDate
 		}
 		payload := Marshal(Payload{
-			Title: d.Title, Body: body, URL: "/#/l/" + d.ListID,
+			// Tapping it opens the task itself, not just the list it is in.
+			Title: d.Title, Body: body, URL: "/#/l/" + d.ListID + "/t/" + d.TaskID,
 			Tag: "reminder-" + d.ID, ID: d.ID, SnoozeLabel: s.snoozeLabel(d.Prefs.SnoozeMinutes), NoDone: d.ReadOnly,
 		})
 

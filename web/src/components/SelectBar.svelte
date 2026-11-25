@@ -98,10 +98,9 @@
     dest = null;
     const here = tasks[0]!.listId === listId; // read now: once they have moved, nothing is picked in this list any more
     act(() => {
-      // At the top of a list each task lands first, so move them last-first and they arrive in the order they had here;
-      // under a task they are added at the end, so in order.
+      // Each task lands on top, so move them last-first and they arrive in the order they had here.
       const inPlace = (id: string) => e().task(id)!.listId === listId && e().task(id)!.parentId === parent;
-      const list = (parent === null ? roots().reverse() : roots()).filter((id) => !inPlace(id));
+      const list = roots().reverse().filter((id) => !inPlace(id));
       if (list.length === 0) return null;
       const undos = list.map((id) => e().moveTask(id, listId, parent).undo);
       const where = parent ? `under “${parentTitle}”` : 'to the top level';

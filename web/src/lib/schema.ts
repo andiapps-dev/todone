@@ -209,6 +209,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
   },
   [TYPE_LISTPREF]: {
     list_id: { immutable: true, required: true, validate: uuid },
+    add_bottom: { validate: boolean }, // what this person adds goes to the end, not the top
     pinned: { validate: boolean },
     archived: { validate: boolean },
     color: { validate: oneOf(LIST_COLORS) },

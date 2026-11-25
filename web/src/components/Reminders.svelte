@@ -78,7 +78,7 @@
 </nav>
 
 {#snippet what(it: Item)}
-  <a class="what" href={listHash(it.task.listId, { zoom: it.task.id })}>
+  <a class="what" href={listHash(it.task.listId, { zoom: it.task.id })} onclick={(ev) => app.openFromView(ev, it.task.listId, it.task.id)}>
     <b>{it.task.title}</b>
     <span class="dim small">{it.listName}{it.path ? ` › ${it.path}` : ''}{it.repeat ? ` · ${describeRepeat(it.repeat, it.days)}` : ''}</span>
   </a>
@@ -136,7 +136,7 @@
       {#each overdue as it (it.id)}
         <li class="task">
           <input class="check" type="checkbox" checked={false} disabled={!app.engine!.canWork(it.listId)} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-          <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
+          <a class="task-main" href={listHash(it.listId, { zoom: it.id })} onclick={(ev) => app.openFromView(ev, it.listId, it.id)}>
             <span class="title">{it.title}</span>
             <span class="chips">
               <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>

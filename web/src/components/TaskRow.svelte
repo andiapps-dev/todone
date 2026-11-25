@@ -3,6 +3,7 @@
   import WhoChip from './WhoChip.svelte';
   import { app } from '../app.svelte';
   import type { Task } from '../lib/engine';
+  import { MAX_TASK_DEPTH } from '../lib/schema';
   import { describeDay, describeWhen } from '../lib/when';
   import { isWebLink, linkLabel } from '../lib/share';
   import { longpress } from '../lib/longpress';
@@ -10,7 +11,8 @@
 
   /**
    * One task in a list, or in the level of a task that has been zoomed into (see ListView). A task with things under
-   * it shows how much of that is done and a › that takes you into it; a task without goes to its details.
+   * it shows how much of that is done, and tapping it goes into it; tapping one without opens its details. The › at
+   * the end goes to the task's page either way, which is where subtasks are added.
    */
   let {
     task,
@@ -42,6 +44,11 @@
     app.version;
     return app.engine!.progress(task.id);
   });
+  /** A task with nothing under it has a › too, for whoever may give it its first subtask. */
+  const canAddUnder = $derived.by(() => {
+    app.version;
+    return canEdit && app.engine!.depth(task.id) < MAX_TASK_DEPTH;
+  });
   const overdue = $derived(!task.completed && task.due !== null && task.due < today);
   const remindAt = $derived.by(() => {
     app.version;
@@ -69,10 +76,17 @@
     app.toggleDone(task.id, done);
   }
 
-  /** Tapping the row: pick it when selecting, otherwise go into it. Every task is a page: its subtasks (if it has any), an add bar, and its details behind the Details button. */
+  /**
+   * Tapping the row: pick it when selecting. A task with subtasks opens its page; one with none has nothing there to
+   * show, so its details open at once, ready to edit (its › is the way to give it a first subtask).
+   */
   function activate(): void {
     if (selecting) app.toggleSelect(task.id);
-    else app.zoomInto(task.listId, task.id);
+    else if (kidCount > 0) app.zoomInto(task.listId, task.id);
+    else {
+      if (canEdit) app.tapToEdit(task.id);
+      app.openTask(task.listId, task.id);
+    }
   }
 </script>
 
@@ -128,6 +142,8 @@
     {/if}
     {#if kidCount > 0 && !selecting}
       <button type="button" class="zoom-go" tabindex="-1" aria-hidden="true" onclick={activate}>›</button>
+    {:else if canAddUnder && !selecting}
+      <button type="button" class="zoom-go" aria-label={`Subtasks of “${task.title}”`} title="Add subtasks" onclick={() => app.addFirstSubtask(task.listId, task.id)}>›</button>
     {:else}
       <span class="zoom-gap" aria-hidden="true"></span>
     {/if}

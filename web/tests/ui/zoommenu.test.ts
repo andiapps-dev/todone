@@ -29,34 +29,58 @@ const menuTexts = () =>
 const openMenu = () => ui.click(ui.$('button[aria-label="List options"]'));
 
 describe('the list menu inside a task says what it acts on', () => {
-  it('has This task, Subtasks of it (adding, importing, done tasks) and Whole list, so nothing is a guess', async () => {
+  /** What is folded under "List options". */
+  const folded = () => ui.$$('.menu > details.menu-sub > *').map((el) => el.textContent!.replace(/\s+/g, ' ').trim());
+
+  it('has the task\'s own actions, then its subtasks, with the list\'s folded away under List options', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.todone}`);
     await openMenu();
     const m = menuTexts();
-    const inTask = m.indexOf('# Subtasks of “ToDone”');
-    const whole = m.indexOf('# Whole list “Tech Projects”');
-    expect(inTask).toBeGreaterThanOrEqual(0);
-    expect(whole).toBeGreaterThan(inTask);
-    const level = m.slice(inTask, whole);
-    expect(level).toContain('Add several…');
-    expect(level).toContain('Import here…');
-    expect(level).toContain('Clear done (2)'); // the two done subtasks of ToDone, not the list's three
-    const rest = m.slice(whole);
+    const task = m.indexOf('# This task: “ToDone”');
+    const subs = m.indexOf('# Subtasks of “ToDone”');
+    expect(task).toBe(0);
+    expect(m.slice(task + 1, subs)).toEqual(['Mark done', 'Mark as important', 'Move…', 'Duplicate', 'Delete task', ...(m[subs - 1] === '—' ? ['—'] : [])]);
+    const level = m.slice(subs);
+    for (const x of ['Add several…', 'Import here…', 'Clear done (2)']) expect(level).toContain(x); // the two done subtasks of ToDone, not the list's three
+    const options = ui.$<HTMLDetailsElement>('.menu > details.menu-sub')!;
+    expect(options.open).toBe(false);
+    expect(options.querySelector('summary')!.textContent).toBe('List options');
+    const rest = folded();
+    expect(rest).toContain('Whole list “Tech Projects”');
     for (const x of ['Share & people', 'Copy list', 'Pin to top', 'Archive list', 'Delete list']) expect(rest).toContain(x);
     expect(rest.some((x) => x.startsWith('Clear done'))).toBe(false);
   });
 
-  it('Task actions… opens the quick actions for the task you are in: move it, duplicate it, delete it', async () => {
+  const choose = async (name: string) => {
+    await openMenu();
+    await ui.click(ui.$$('.menu > button').find((b) => b.textContent!.trim() === name) ?? null);
+  };
+
+  it('does each of them to the task being looked at', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.todone}`);
-    await openMenu();
-    const m = menuTexts();
-    expect(m.indexOf('# This task: “ToDone”')).toBeLessThan(m.indexOf('# Subtasks of “ToDone”'));
-    await ui.click(ui.find('[role="menuitem"]', 'Task actions…'));
-    expect(ui.$('.actions-title')!.textContent).toBe('ToDone');
-    expect(ui.find('.action-list button', 'Move…')).not.toBeNull();
-    expect(ui.find('.action-list button', 'Delete')).not.toBeNull();
+    await choose('Mark as important');
+    expect(t.e.task(t.todone)!.important).toBe(true);
+    await choose('Mark done');
+    expect(t.e.task(t.todone)!.completed).toBe(true);
+    await choose('Mark not done');
+    expect(t.e.task(t.todone)!.completed).toBe(false);
+    const before = t.e.tasks(t.list, null).length;
+    await choose('Duplicate');
+    expect(t.e.tasks(t.list, null)).toHaveLength(before + 1);
+    await choose('Move…');
+    expect(ui.find('.action-list button', 'Tech Projects')).not.toBeNull(); // straight to where to
+  });
+
+  it('Delete task steps back to the list, and Undo brings it back', async () => {
+    const t = await plan();
+    await ui.go(`#/l/${t.list}/z/${t.todone}`);
+    await choose('Delete task');
+    expect(t.e.task(t.todone)!.deleted).toBe(true);
+    expect(location.hash).toBe(`#/l/${t.list}`);
+    await ui.clickText('.toast button', 'Undo');
+    expect(t.e.task(t.todone)!.deleted).toBe(false);
   });
 
   it('Clear done there removes the done subtasks of this task and nothing elsewhere in the list', async () => {

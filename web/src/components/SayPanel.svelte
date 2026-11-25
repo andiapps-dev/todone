@@ -77,6 +77,7 @@
     error = '';
     undone = '';
     try {
+      await app.engine?.sendPending(); // the server places it by what it knows: a just-changed setting, a new list
       outcome = await say(app.api, queue(), sentence, defaultList);
       if (outcome.kind === 'done') {
         text = '';

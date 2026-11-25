@@ -18,8 +18,15 @@ func nestingScenarios() {
 	typeInto(sam, `input[aria-label="New list name"]`, "Plans")
 	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter Plans")
 	typeInto(sam, `input[aria-label="New task"]`, "Party")
-	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1`, 3*time.Second), "a list with one task, with no › (nothing under it yet)")
-	check(waitJS(sam, `!document.querySelector('.zoom-go')`, 1*time.Second), "a plain list has no › and nothing extra")
+	click(sam, `document.querySelector('.composer-where')`)
+	check(waitJS(sam, `document.querySelector('.composer-send').innerText === '↓' && /bottom/.test(document.querySelector('.composer-where').getAttribute('aria-label'))`, 2*time.Second), "the button in the add box switches to the bottom, and the send arrow follows")
+	click(sam, `document.querySelector('.composer-where')`)
+	check(waitJS(sam, `document.querySelector('.composer-send').innerText === '↑'`, 2*time.Second), "and back to the top")
+	check(waitJS(sam, `document.querySelectorAll('li.task').length === 1 && !document.querySelector('li.task .ring') && !!document.querySelector('li.task .zoom-go')`, 3*time.Second), "a list with one task: a checkbox, and a › to its page")
+	click(sam, `document.querySelector('li.task .zoom-go')`)
+	check(waitJS(sam, `document.querySelector('.zoom-title')?.innerText === 'Party' && document.activeElement?.getAttribute('aria-label')?.startsWith('New task under')`, 3*time.Second), "the › on a task with nothing under it opens its page with the cursor in the add box")
+	eval(sam, `history.back()`, nil)
+	check(waitJS(sam, `!document.querySelector('.zoom-head') && document.querySelectorAll('li.task').length === 1`, 3*time.Second), "and Back returns to the list")
 
 	// Build Party > Day of > At home > Pies: each is added on the page of the one above, then that page is entered.
 	zoomTask(sam, `document.querySelector('li.task .task-main')`)

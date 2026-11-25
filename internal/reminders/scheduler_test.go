@@ -189,7 +189,7 @@ func TestDueReminderIsSentOnceToEveryDevice(t *testing.T) {
 		t.Fatalf("sent %d, want 2 (one per device)", n)
 	}
 	c := w.snd.calls[0].payload
-	if c.Title != "Buy milk" || c.ID != sc.rem || c.URL != "/#/l/"+sc.list || c.SnoozeLabel != "Snooze 10m" || !strings.Contains(c.Body, "Groceries") {
+	if c.Title != "Buy milk" || c.ID != sc.rem || c.URL != "/#/l/"+sc.list+"/t/"+sc.task || c.SnoozeLabel != "Snooze 10m" || !strings.Contains(c.Body, "Groceries") {
 		t.Fatalf("payload = %+v", c)
 	}
 	if n := w.pass(); n != 0 || w.snd.n() != 2 {

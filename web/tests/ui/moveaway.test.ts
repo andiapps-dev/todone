@@ -29,7 +29,7 @@ describe('moving a task from its details page', () => {
     ui.app.openTask(t.list, t.cake);
     await ui.settle();
     expect(ui.$('.sheet')).not.toBeNull();
-    await ui.click(ui.find('button', 'More…'));
+    await ui.click(ui.find('button', 'Task actions…'));
     await ui.click(action('Move…'));
     await ui.click(action('Home'));
     await ui.click(action('Party'));
@@ -46,7 +46,7 @@ describe('moving a task from its details page', () => {
     const t = await plan();
     ui.app.openTask(t.list, t.cake);
     await ui.settle();
-    await ui.click(ui.find('button', 'More…'));
+    await ui.click(ui.find('button', 'Task actions…'));
     await ui.click(action('Delete'));
     expect(document.body.style.overflow).toBe('');
     expect(ui.$$('.sheet, .sheet-backdrop')).toHaveLength(0);
@@ -169,7 +169,7 @@ describe('several popups at once, in every order', () => {
     wide(true);
     ui.app.openTask(t.list, t.cake);
     await ui.settle();
-    await ui.click(ui.find('button', 'More…'));
+    await ui.click(ui.find('button', 'Task actions…'));
     await ui.click(action('Move…'));
     await ui.click(action('Home'));
     await ui.click(action('Party'));

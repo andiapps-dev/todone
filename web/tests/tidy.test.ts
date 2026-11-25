@@ -73,8 +73,8 @@ describe('moving done tasks to the bottom', () => {
     const e = await offline();
     const id = e.createList('L');
     const party = e.addTask(id, 'Party', { index: -1 })!;
-    const a = e.addTask(id, 'A', { parent: party })!;
-    e.addTask(id, 'B', { parent: party });
+    const a = e.addTask(id, 'A', { parent: party, index: -1 })!;
+    e.addTask(id, 'B', { parent: party, index: -1 });
     const top = e.addTask(id, 'Top', { index: -1 })!;
     e.setCompleted(a, true);
     e.setCompleted(party, true); // the parent itself is done too: it is a different level
@@ -107,9 +107,9 @@ describe('clearing and unchecking at one level', () => {
     const e = await offline();
     const id = e.createList('L');
     const party = e.addTask(id, 'Party')!;
-    const cake = e.addTask(id, 'Cake', { parent: party })!;
-    const icing = e.addTask(id, 'Icing', { parent: cake })!;
-    e.addTask(id, 'Balloons', { parent: party });
+    const cake = e.addTask(id, 'Cake', { parent: party, index: -1 })!;
+    const icing = e.addTask(id, 'Icing', { parent: cake, index: -1 })!;
+    e.addTask(id, 'Balloons', { parent: party, index: -1 });
     const top = e.addTask(id, 'Top')!;
     e.setCompleted(cake, true);
     e.setCompleted(top, true);
@@ -129,7 +129,7 @@ describe('clearing and unchecking at one level', () => {
     const e = await offline();
     const id = e.createList('L');
     const party = e.addTask(id, 'Party')!;
-    const cake = e.addTask(id, 'Cake', { parent: party })!;
+    const cake = e.addTask(id, 'Cake', { parent: party, index: -1 })!;
     const other = e.addTask(id, 'Other')!;
     for (const t of [party, cake, other]) e.setCompleted(t, true);
     const r = e.uncheckAll(id, party);

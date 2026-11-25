@@ -21,11 +21,13 @@ const sections = () => ui.$$('.settings > section').map((s) => s.getAttribute('a
 const theme = (name: string) => ui.$<HTMLInputElement>(`input[name="theme"][aria-label="${name}"]`)!;
 
 describe('the Settings screen', () => {
-  it('has what is about you first, then this device, how it looks, and saving into ToDone', async () => {
+  it('has what is about you first, then this device, connected apps, and how it looks', async () => {
     ui = await boot({ hash: '#/settings' });
-    expect(sections()).toEqual(['Your day', 'This device', 'Appearance', 'Saving into ToDone']);
+    expect(sections()).toEqual(['Your day', 'This device', 'Connected apps', 'Appearance']);
     expect(ui.$<HTMLInputElement>('section[aria-label="Your day"] input[aria-label="Morning summary time"]')!.value).toBe('07:00');
-    expect(ui.$('section[aria-label="Saving into ToDone"] a[href="#/connect"]')).not.toBeNull();
+    const connect = ui.$('section[aria-label="Connected apps"] a[href="#/connect"]')!;
+    expect(connect.classList.contains('btn')).toBe(true); // a button to be seen, not a line of small print
+    expect(connect.textContent).toBe('Connect a browser or app');
   });
 
   it('switches between Automatic, Light and Dark and remembers it', async () => {
@@ -62,11 +64,11 @@ describe('the Settings screen', () => {
     expect(jumps.at(-1)).toBe('This device');
   });
 
-  it('opens at Saving into ToDone when asked for that', async () => {
+  it('opens at Connected apps when asked for that', async () => {
     ui = await boot();
     watchJumps();
     await ui.go('#/settings/sharing');
-    expect(jumps.at(-1)).toBe('Saving into ToDone');
+    expect(jumps.at(-1)).toBe('Connected apps');
   });
 
   it('does not move the page for someone who just opened Settings', async () => {

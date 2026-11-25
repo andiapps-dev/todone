@@ -91,8 +91,8 @@ following reminders), `acked_for`,
 `last_due`, `deleted`) owned by the person who set it: other members of the list
 never receive it. A task can have any number (ids are random; older reminders
 keep their derived id). The server moves a repeating reminder on after it fires
-(writing `remind_at` and `last_due`). A person's own list settings (pinned, archived) are a similar
-personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`; it still accepts the old `color`, `icon`,
+(writing `remind_at` and `last_due`). A person's own list settings (pinned, archived, where new tasks go) are a similar
+personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `add_bottom`; it still accepts the old `color`, `icon`,
 `done_mode`, `hide_done_subtasks`, which are ignored), with the derived id UUIDv5 of
 `pref|userId|listId`. A list's look is set on the list entity itself (`color`, `icon`, `done_mode`,
 `hide_done_subtasks`) and, like any change to a list, only its owner may write it. A scheduler on the server announces each reminder time
@@ -157,7 +157,7 @@ One setting per person, used by the phone's share sheet and the browser extensio
 With a `listId` and `ask: false`, a shared page is saved straight to that list (the phone then closes the window to return
 to the app it came from; the extension's popup saves and closes itself). With `ask: true`, or no list, the person is asked
 which list, with `listId` (if any) offered first. `listId` is kept when `ask` is true, so switching back loses nothing.
-Set it in the app under **Settings → Saving into ToDone**. The phone keeps a copy of the last answer so a share still works with
+Set it in the app under **Settings → Connected apps**. The phone keeps a copy of the last answer so a share still works with
 no connection.
 
 ### Saying a sentence: `POST /api/capture/say`
@@ -194,6 +194,11 @@ multi-item sentence gets the due date and its own reminder. The response (and it
 understood: `due`, `remindAt`, `repeat`, "Due Fri Nov 20, reminder at 9:00 AM." Names that look like dates ("Monday plans")
 are not read as dates. Whatever had to be interpreted (no AM/PM: the next time it comes round; `next friday`;
 a time that has already passed: due date but no reminder) is filed for review like any other doubt.
+
+**Top or bottom.** Items go to the top of the list or task, unless the person has set that list to add at the bottom
+(`add_bottom` in their own `listpref`, changed with the button in the app's add box); then they go to the end, in the
+order said, and the message says "to the bottom of …". It is read for the list the items land in, including the default
+list. Items that cannot be placed, and the review task, always go on top.
 
 **It does not guess.** An exact match is placed with no fuss. Anything else is flagged for review in the
 list `reviewList` (default `Needs review`, made if missing): a **"Review: <what you said>"** task whose notes say

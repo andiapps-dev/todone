@@ -105,7 +105,7 @@ const addSubs = (...titles: string[]) => {
   const e = ui.app.engine!;
   const list = e.listIds()[0];
   const parent = e.tasks(list, null)[0].id;
-  for (const t of titles) e.addTask(list, t, { parent });
+  for (const t of titles) e.addTask(list, t, { parent, index: -1 }); // appended, so they read in this order
   return { e, list, parent };
 };
 
@@ -113,14 +113,15 @@ describe('subtasks', () => {
   it('are neither added nor listed in the details: that is the task\'s own page, and the details only point there', async () => {
     await openFirst();
     expect(ui.$('input[aria-label="New subtask"]')).toBeNull(); // no field to add one
-    expect(subsRow()).toBeNull(); // and nothing to go to yet
+    expect(subsRow()).toBeNull(); // and nothing to point to until there are some
     addSubs('Free range', 'Brown', 'Dozen');
     await ui.settle();
     expect(subs()).toEqual(['Free range', 'Brown', 'Dozen']);
     expect(ui.$('.sheet li.sub')).toBeNull(); // not listed here
-    expect(subsRow()).toBeNull(); // and no way to a page that is already showing behind this one
-    await fromTheList();
     expect(subsRow()!.textContent).toContain('0 of 3 done'); // over the list, the row says how far along they are
+    const { list, parent } = await fromTheList();
+    await ui.go(`#/l/${list}/z/${parent}/t/${parent}`);
+    expect(subsRow()).toBeNull(); // no way to a page that is already showing behind this one
     expect(ui.$('.sheet li.sub')).toBeNull();
     expect(ui.$('input[aria-label="New subtask"]')).toBeNull();
   });
@@ -180,7 +181,7 @@ describe('the way to a task\'s subtasks', () => {
     expect(subsRow()).toBeNull();
   });
 
-  it('is not shown for a task with no subtasks', async () => {
+  it('is not there on a task with none: its row\'s › is the way (see subtaskarrow.test.ts)', async () => {
     await openFirst();
     expect(subsRow()).toBeNull();
   });
@@ -289,5 +290,27 @@ describe('moving and deleting', () => {
     await ui.click(ui.$('.toast .link')); // Undo puts it back, and you are inside its page again
     await ui.go(listTop());
     expect(ui.titles().sort()).toEqual(['Eggs', 'Milk']);
+  });
+});
+
+describe('a long name', () => {
+  it('is in a box that wraps, and stays one line however it is typed or pasted', async () => {
+    await openFirst();
+    const box = ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!;
+    expect(box.tagName).toBe('TEXTAREA');
+    const e = ui.app.engine!;
+    const task = e.tasks(e.listIds()[0], null)[0].id;
+    box.value = '  Book the hall\nfor the party \r\n and pay the deposit  ';
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    await ui.settle();
+    expect(e.task(task)!.title).toBe('Book the hall for the party and pay the deposit');
+    expect(box.value).toBe('Book the hall for the party and pay the deposit');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    box.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true); // Enter finishes; it does not start a new line
+    box.value = '   ';
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    await ui.settle();
+    expect(box.value).toBe(e.task(task)!.title); // a name cannot be emptied
   });
 });
