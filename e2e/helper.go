@@ -101,10 +101,10 @@ func listMenu(ctx context.Context) string {
 	return s
 }
 
-func operatorScenarios() {
+func helperScenarios() {
 	tokenKim, tokenLee := os.Getenv("E2E_TOKEN_KIM"), os.Getenv("E2E_TOKEN_LEE")
 	if tokenKim == "" || tokenLee == "" {
-		fmt.Println("(no E2E_TOKEN_KIM or E2E_TOKEN_LEE: skipping the operator scenarios)")
+		fmt.Println("(no E2E_TOKEN_KIM or E2E_TOKEN_LEE: skipping the helper scenarios)")
 		return
 	}
 	sam, closeSam := session(token)
@@ -115,7 +115,7 @@ func operatorScenarios() {
 	defer closeLee()
 
 	// ---------------------------------------------------------------- set up: Sam owns it, Kim operates, Lee views
-	fmt.Println("the operator role: three people on one list")
+	fmt.Println("the helper role: three people on one list")
 	typeInto(sam, `input[aria-label="New list name"]`, "Chores")
 	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "Sam enters Chores")
 	for _, t := range []string{"Spring clean", "Bins", "Dishes"} { // new tasks go on top
@@ -133,11 +133,11 @@ func operatorScenarios() {
 	must(chromedp.Run(sam, chromedp.WaitVisible(`input[aria-label="Username to share with"]`, chromedp.ByQuery)), "Sam opens People")
 	var roles string
 	eval(sam, `[...document.querySelector('select[aria-label="Access level"]').options].map(o => o.textContent).join(', ')`, &roles)
-	check(roles == "Can edit, Operator, View only", "the owner can choose between Can edit, Operator and View only (%s)", roles)
-	setSelect(sam, `select[aria-label="Access level"]`, "operator")
-	check(waitJS(sam, `document.querySelector('.role-help')?.innerText.includes('tick tasks off')`, 3*time.Second), "choosing Operator says what it means")
+	check(roles == "Editor, Helper, Viewer", "the owner can choose between Editor, Helper and Viewer (%s)", roles)
+	setSelect(sam, `select[aria-label="Access level"]`, "helper")
+	check(waitJS(sam, `document.querySelector('.role-help')?.innerText.includes('tick tasks off')`, 3*time.Second), "choosing Helper says what it means")
 	typeInto(sam, `input[aria-label="Username to share with"]`, "kim")
-	check(waitJS(sam, `document.querySelector('select[aria-label="Access for Kim"]')?.value === 'operator'`, 8*time.Second), "Kim is on the list as an operator")
+	check(waitJS(sam, `document.querySelector('select[aria-label="Access for Kim"]')?.value === 'helper'`, 8*time.Second), "Kim is on the list as a helper")
 	setSelect(sam, `select[aria-label="Access level"]`, "viewer")
 	typeInto(sam, `input[aria-label="Username to share with"]`, "lee")
 	check(waitJS(sam, `document.querySelector('select[aria-label="Access for Lee"]')?.value === 'viewer'`, 8*time.Second), "Lee is on it as a viewer")
@@ -150,19 +150,19 @@ func operatorScenarios() {
 		check(waitJS(ctx, `document.querySelectorAll('ul.tasks > li.task').length === 3`, 10*time.Second), "%s sees the three tasks", name)
 	}
 
-	// ---------------------------------------------------------------- what the operator's screen offers
-	fmt.Println("the operator's screen")
-	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('operator · shared by')`, 5*time.Second), "Kim is told she is an operator")
+	// ---------------------------------------------------------------- what the helper's screen offers
+	fmt.Println("the helper's screen")
+	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('helper · shared by')`, 5*time.Second), "Kim is told she is a helper")
 	check(waitJS(kim, `!document.querySelector('input[aria-label="New task"]')`, 3*time.Second), "she has no add bar")
 	check(waitJS(kim, `!document.querySelector('[data-handle]') && !document.querySelector('li.task .row-more') && !document.querySelector('li.task .star-btn')`, 3*time.Second), "no drag handles, row actions or stars")
 	check(strings.Contains(rowBoxes(kim), "Dishes:open:todo") && !strings.Contains(rowBoxes(kim), "locked"), "but every check box is open (%s)", rowBoxes(kim))
 	menu := listMenu(kim)
 	check(!strings.Contains(menu, "Add several") && !strings.Contains(menu, "Import") && !strings.Contains(menu, "Rename list") && !strings.Contains(menu, "Delete list") && strings.Contains(menu, "Copy list"), "her list menu has no adding, importing, renaming or deleting (%s)", menu)
 	check(strings.Contains(rowBoxes(lee), "locked") && !strings.Contains(rowBoxes(lee), "open"), "Lee's check boxes are all locked (%s)", rowBoxes(lee))
-	check(waitJS(lee, `document.querySelector('.badge')?.innerText.includes('view only')`, 3*time.Second), "and he is told it is view only")
+	check(waitJS(lee, `document.querySelector('.badge')?.innerText.includes('viewer')`, 3*time.Second), "and he is told he is a viewer")
 
-	// ---------------------------------------------------------------- what the operator can do, and everyone sees it
-	fmt.Println("the operator working on tasks")
+	// ---------------------------------------------------------------- what the helper can do, and everyone sees it
+	fmt.Println("the helper working on tasks")
 	click(kim, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Dishes')).querySelector('.check')`)
 	check(waitJS(sam, `[...document.querySelectorAll('li.task.done')].some(li => li.innerText.includes('Dishes'))`, 20*time.Second), "Kim ticks Dishes and it is ticked on Sam's screen by itself")
 	check(waitJS(lee, `[...document.querySelectorAll('li.task.done')].some(li => li.innerText.includes('Dishes'))`, 20*time.Second), "and on Lee's")
@@ -198,8 +198,8 @@ func operatorScenarios() {
 	click(kim, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Bins')).querySelector('.check')`)
 	check(waitJS(sam, `(() => { const li = [...document.querySelectorAll('li.task')].find(x => x.innerText.includes('Bins')); return !!li && !li.classList.contains('done') && li.querySelector('.chips').innerText !== `+fmt.Sprintf("%q", before)+`; })()`, 20*time.Second), "Kim ticks the repeating Bins: it is not finished, it moved to its next date, for Sam too")
 
-	// ---------------------------------------------------------------- the owner works and the operator follows
-	fmt.Println("the owner changes the list, the operator follows")
+	// ---------------------------------------------------------------- the owner works and the helper follows
+	fmt.Println("the owner changes the list, the helper follows")
 	typeInto(sam, `input[aria-label="New task"]`, "Sweep")
 	check(waitJS(kim, `[...document.querySelectorAll('li.task')].some(li => li.innerText.includes('Sweep'))`, 20*time.Second), "a task Sam adds appears for Kim by itself")
 	check(waitJS(kim, `!document.querySelector('input[aria-label="New task"]') && !document.querySelector('[data-handle]')`, 3*time.Second), "and Kim still cannot add or reorder")
@@ -207,7 +207,7 @@ func operatorScenarios() {
 	check(waitJS(sam, `[...document.querySelectorAll('li.task.done')].some(li => li.innerText.includes('Sweep'))`, 20*time.Second), "she ticks it, and Sam sees it")
 
 	// ---------------------------------------------------------------- what the server refuses, even from her own browser
-	fmt.Println("what the server refuses an operator")
+	fmt.Println("what the server refuses a helper")
 	dishes := serverTask("Dishes")["id"].(string)
 	count := serverTitleCount()
 	refuse := func(what, typ, id string, fields map[string]any, mention string) {
@@ -224,41 +224,41 @@ func operatorScenarios() {
 	refuse("adding a task", "task", "99999999-9999-4999-8999-999999999999", map[string]any{"list_id": serverTask("Dishes")["list_id"], "parent_id": nil, "title": "Sneaky", "position": "Z"}, "cannot add tasks")
 	check(serverTask("Dishes")["title"] == "Dishes" && serverTask("Sneaky") == nil && serverTitleCount() == count, "and none of it changed anything on the server")
 	ok, _ := forgedPush(kim, "task", dishes, map[string]any{"description": "from a request"})
-	check(ok, "while a change an operator may make is accepted over the same route")
+	check(ok, "while a change a helper may make is accepted over the same route")
 	ok, reason := forgedPush(lee, "task", dishes, map[string]any{"completed": true})
 	check(!ok && strings.Contains(reason, "read-only"), "a viewer's tick is refused as read-only (%s)", reason)
 
-	// ---------------------------------------------------------------- roles change under the operator's feet
-	fmt.Println("changing the operator's role while she is looking")
+	// ---------------------------------------------------------------- roles change under the helper's feet
+	fmt.Println("changing the helper's role while she is looking")
 	menuItem(sam, "Share & people")
 	must(chromedp.Run(sam, chromedp.WaitVisible(`select[aria-label="Access for Kim"]`, chromedp.ByQuery)), "Sam opens People again")
 	setSelect(sam, `select[aria-label="Access for Kim"]`, "viewer")
-	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('view only') && ![...document.querySelectorAll('ul.tasks > li.task input.check')].some(c => !c.disabled)`, 20*time.Second), "made a viewer, her check boxes lock by themselves")
-	setSelect(sam, `select[aria-label="Access for Kim"]`, "operator")
-	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('operator') && [...document.querySelectorAll('ul.tasks > li.task input.check')].every(c => !c.disabled)`, 20*time.Second), "made an operator again, they open")
+	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('viewer') && ![...document.querySelectorAll('ul.tasks > li.task input.check')].some(c => !c.disabled)`, 20*time.Second), "made a viewer, her check boxes lock by themselves")
+	setSelect(sam, `select[aria-label="Access for Kim"]`, "helper")
+	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('helper') && [...document.querySelectorAll('ul.tasks > li.task input.check')].every(c => !c.disabled)`, 20*time.Second), "made a helper again, they open")
 	setSelect(sam, `select[aria-label="Access for Kim"]`, "editor")
 	check(waitJS(kim, `!!document.querySelector('input[aria-label="New task"]') && !!document.querySelector('[data-handle]')`, 20*time.Second), "made an editor, she gets the add bar and drag handles")
 	typeInto(kim, `input[aria-label="New task"]`, "Added by an editor")
 	check(waitJS(sam, `[...document.querySelectorAll('li.task')].some(li => li.innerText.includes('Added by an editor'))`, 20*time.Second), "and what she adds reaches Sam")
-	setSelect(sam, `select[aria-label="Access for Kim"]`, "operator")
-	check(waitJS(kim, `!document.querySelector('input[aria-label="New task"]') && !document.querySelector('[data-handle]')`, 20*time.Second), "made an operator once more, they go again")
+	setSelect(sam, `select[aria-label="Access for Kim"]`, "helper")
+	check(waitJS(kim, `!document.querySelector('input[aria-label="New task"]') && !document.querySelector('[data-handle]')`, 20*time.Second), "made a helper once more, they go again")
 
-	fmt.Println("an operator offline when her role is taken away")
+	fmt.Println("a helper offline when her role is taken away")
 	goOnline(kim, false)
 	click(kim, `[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Added by an editor')).querySelector('.check')`)
 	check(waitJS(kim, `[...document.querySelectorAll('li.task.done')].some(li => li.innerText.includes('Added by an editor'))`, 3*time.Second), "Kim ticks a task offline")
 	setSelect(sam, `select[aria-label="Access for Kim"]`, "viewer")
 	time.Sleep(1500 * time.Millisecond)
 	goOnline(kim, true)
-	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('view only') && ![...document.querySelectorAll('li.task.done')].some(li => li.innerText.includes('Added by an editor'))`, 25*time.Second), "back online she finds she is a viewer, and the tick was not kept")
+	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('viewer') && ![...document.querySelectorAll('li.task.done')].some(li => li.innerText.includes('Added by an editor'))`, 25*time.Second), "back online she finds she is a viewer, and the tick was not kept")
 	check(serverTask("Added by an editor")["completed"] != true, "the server never took the tick")
-	setSelect(sam, `select[aria-label="Access for Kim"]`, "operator")
-	check(waitJS(kim, `[...document.querySelectorAll('ul.tasks > li.task input.check')].every(c => !c.disabled)`, 20*time.Second), "made an operator again, she can tick it")
+	setSelect(sam, `select[aria-label="Access for Kim"]`, "helper")
+	check(waitJS(kim, `[...document.querySelectorAll('ul.tasks > li.task input.check')].every(c => !c.disabled)`, 20*time.Second), "made a helper again, she can tick it")
 
 	// ---------------------------------------------------------------- leaving
 	click(sam, `document.querySelector('button[aria-label="Remove Kim"]')`)
 	click(sam, `document.querySelector('.sheet-close')`)
-	check(waitJS(kim, `document.body.innerText.includes("isn't available")`, 20*time.Second), "removing the operator takes the list away from her")
+	check(waitJS(kim, `document.body.innerText.includes("isn't available")`, 20*time.Second), "removing the helper takes the list away from her")
 	ok, reason = forgedPush(kim, "task", dishes, map[string]any{"completed": true})
 	check(!ok && strings.Contains(reason, "not found"), "and the server no longer lets her touch it (%s)", reason)
 	fmt.Println()

@@ -95,7 +95,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	hs := &http.Server{Handler: withSchedulerHook(st, srv.Handler()), ReadHeaderTimeout: 10 * time.Second}
+	hs := &http.Server{Handler: withSchedulerHook(st, srv, srv.Handler()), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		c := make(chan os.Signal, 1)
 		signal.Notify(c, syscall.SIGINT, syscall.SIGTERM)

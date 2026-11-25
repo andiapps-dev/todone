@@ -8,7 +8,8 @@
   const counts = $derived.by(() => {
     app.version;
     app.nowMs;
-    const items = app.engine!.searchIndex();
+    const every = app.engine!.searchIndex();
+    const items = app.justMe ? every.filter((i) => i.mine) : every; // as the pages they lead to show
     const day = app.today();
     const overdue = overdueItems(items, day).length;
     return {

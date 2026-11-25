@@ -291,7 +291,7 @@ func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
 
 // ---- sharing ----
 
-// listRole returns "owner", "editor", "operator" or "viewer"; ErrNotFound if the user has
+// listRole returns "owner", "editor", "helper" or "viewer"; ErrNotFound if the user has
 // no access (deliberately the same answer as "list does not exist").
 func listRole(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -317,8 +317,8 @@ func listRole(ctx context.Context, q interface {
 
 // SetMember shares a list with a user, or changes their role. Owner only.
 func (s *Store) SetMember(ctx context.Context, ownerID, listID, userID, role string) error {
-	if role != "editor" && role != "operator" && role != "viewer" {
-		return fmt.Errorf("role must be editor, operator or viewer")
+	if role != "editor" && role != "helper" && role != "viewer" {
+		return fmt.Errorf("role must be editor, helper or viewer")
 	}
 	r, err := listRole(ctx, s.db, listID, ownerID)
 	if err != nil {

@@ -12,7 +12,7 @@ David 2026-11-19.
 | Parent completion | A parent has its **own** completed flag. Subtask progress (2/3) is shown separately. Neither forces the other. When the last subtask is checked the UI may *offer* to complete the parent. |
 | Sorting | Alphabetical / due-date / completion are per-list **view modes**. The manual order is always kept underneath, so sorting never destroys it. |
 | Reminders | Belong to the **user who set them**, not to the whole list. A task can have several (each its own record); older single reminders are just one of them. |
-| Sharing roles | `owner` (stored on the list, separate from membership), `editor`, `operator` (acts on existing tasks, below), `viewer` (read-only). |
+| Sharing roles | `owner` (stored on the list, separate from membership), `editor`, `helper` (acts on existing tasks, below), `viewer` (read-only). |
 | Moving tasks | Not in v1. A task's list and a subtask's parent are fixed at creation. |
 | Auth | Authelia **OIDC**, then the app issues its own long-lived session (forward-auth breaks PWA fetches when a session expires). Account management (password etc.) stays in Authelia. |
 | Statistics | Computed client-side from the local database so they update instantly offline. |
@@ -209,13 +209,40 @@ Principle: the main screens are quiet, and everything else is one tap away.
   not asked yet, or refused although allowed).
 - Light and dark themes, 44-pixel touch targets, 16-pixel inputs (no iOS zoom).
 
-## The Operator role
+## When the page is not the build the server runs
 
-A third way to be on someone else's list, between editor and viewer: an **operator acts on the tasks that are already
+A page that stays open keeps running the code it loaded with (an installed app on a phone can stay old for days). When
+the server is updated underneath it, the old page can write things the way the old version did to data the new version
+reads differently, which damages lists quietly. So the page checks itself against the server on every reply.
+
+- **Identity.** Each web build gets one id (`vite.config.ts`: the release plus the time), compiled into the page
+  (`__BUILD_ID__`) and written beside the app as `build.json`. The server embeds that app, reads `build.json` at start
+  (`Server.SetApp`) and stamps every `/api/` reply, errors included, with `X-ToDone-Build` and `X-ToDone-Version`. Two
+  builds of the same release differ, so a rebuild for dev is caught. No build file (a fresh clone, a test server with no
+  app) means nothing is compared.
+- **The page decides** (`lib/buildcheck.ts`, `Api.onServer`): different build means a mismatch, called older, newer or
+  rebuilt by comparing the release numbers.
+- **Stops, loudly.** `VersionMismatch.svelte` is a centred, blocking dialog that cannot be dismissed: "ToDone has been
+  updated", what could go wrong, that nothing is lost, and one large **Reload now**. The page behind is switched off
+  (`inert`), and the dialog itself has the focus, not its button, so someone typing when it appears cannot press
+  Reload with a stray space or Enter and lose a half-written task. `Engine.pauseSync` stops all syncing; edits made
+  meanwhile stay on the device and are sent by the reloaded page.
+- **The server refuses too.** The page sends `X-ToDone-Client-Build` with every request; the server answers any
+  non-GET request from a page whose build is not its own with 426 ("this page is out of date: reload it"), still naming
+  its build so the page can explain. GET requests are allowed. Requests that send no build (older apps, the extension,
+  scripts) are not affected.
+- **Getting out.** Reload asks the service workers to fetch the new files, waits for them to take over, then reloads. If
+  the page after that is still not the server's build (the browser held on to old files; remembered in sessionStorage),
+  the dialog says so and offers to remove the app's saved files and service workers and reload. Neither touches the
+  device's database, where the lists and unsent edits live.
+
+## The Helper role
+
+A third way to be on someone else's list, between editor and viewer: an **helper acts on the tasks that are already
 there but cannot add, delete or restructure them.** It is for the partner or child who ticks off the chores, and for
 anyone who is given tasks but should not be able to change the list itself.
 
-| | Owner | Editor | Operator | Viewer |
+| | Owner | Editor | Helper | Viewer |
 |---|---|---|---|---|
 | See everything on the list | yes | yes | yes | yes |
 | Tick and untick tasks (including repeating ones, parents and subtasks, Check all / Uncheck all) | yes | yes | **yes** | no |
@@ -228,25 +255,25 @@ anyone who is given tasks but should not be able to change the list itself.
 | Star, add a link, change what repeats | yes | yes | no | no |
 | Rename, recolour or delete the list; change who is on it | owner only | | | |
 
-**Where it is decided.** The server is the authority: `Store.Push` refuses an operator's change to a task unless every
-field in it is in `merge.OperatorTaskFields` (`completed`, `assignee`, `due_date`, `last_done`, `description`), and
-refuses any change to a task that does not exist yet ("an operator cannot add tasks"). A change is judged whole: a tick
+**Where it is decided.** The server is the authority: `Store.Push` refuses a helper's change to a task unless every
+field in it is in `merge.HelperTaskFields` (`completed`, `assignee`, `due_date`, `last_done`, `description`), and
+refuses any change to a task that does not exist yet ("a helper cannot add tasks"). A change is judged whole: a tick
 with a rename tucked in is refused entirely. A test fails for any task field that is in neither that set nor
-`OperatorDeniedTaskFields`, so adding a field forces a decision. The same list is in the web app
-(`OPERATOR_TASK_FIELDS`) and a conformance vector fails if the two differ. The app hides what the server would refuse
-(`Engine.canWork` for what an operator may do, `canEdit` for everything else), so a refusal is never the first sign.
+`HelperDeniedTaskFields`, so adding a field forces a decision. The same list is in the web app
+(`HELPER_TASK_FIELDS`) and a conformance vector fails if the two differ. The app hides what the server would refuse
+(`Engine.canWork` for what a helper may do, `canEdit` for everything else), so a refusal is never the first sign.
 
 **What it looks like.** The list has no add bar, drag handles, row stars or row actions, and its menu has no Add several,
 Import, Move done or Clear done (Uncheck all and, on a task's own page, Check all stay). The details keep the tick,
 Assigned to, the date chips and the notes; the title, star, link, Repeat and the foot (Move, More, Delete) are off. The
-list is marked "operator · shared by …" and the lists page says "operator". The owner chooses the role in People, which
+list is marked "helper · shared by …" and the lists page says "helper". The owner chooses the role in People, which
 says what each role means as it is chosen.
 
 **Roles change while people are working.** A role is read from the server on every sync, so a change reaches the
 person's screen by itself (their check boxes lock or open). Work done offline under a role that has since been taken
 away is refused when it arrives, and the app rebuilds that list from the server, so the screen then shows only what the
-server kept: a tick made as an operator who was made a viewer meanwhile is dropped; the same tick made as an editor who
-became an operator is kept while an add made in that time is not.
+server kept: a tick made as a helper who was made a viewer meanwhile is dropped; the same tick made as an editor who
+became a helper is kept while an add made in that time is not.
 
 ## Repeating tasks, assignment and plain words
 
@@ -265,7 +292,7 @@ sentences and `web/src/lib/spoken.ts` is a line-for-line TypeScript port used by
 interpreted rather than stated (no AM/PM, "next friday", a time already passed) is shown as a note under the preview.
 A sentence that is only a date is never turned into an empty title; the X keeps the words as typed.
 
-**Assignment** (`assignee`, a user id). Chosen from the owner, editors and operators of the list (viewers cannot act on tasks).
+**Assignment** (`assignee`, a user id). Chosen from the owner, editors and helpers of the list (viewers cannot act on tasks).
 The server checks membership on every push that sets it; clearing it is always allowed. Someone who later leaves the
 list stays named on the task ("Someone"), and the picker says they are no longer on the list. Moving a task to another
 list keeps the assignee only if that person can work on the destination.
@@ -362,8 +389,24 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   "Not now") and an Install entry in the account menu. On iPhone it says why:
   reminders only arrive once installed.
 - **Appearance**: Automatic (follows the device), Light or Dark, kept on the device.
+- **Settings** (`#/settings`, `Settings.svelte`) is the one place for what a person sets for themselves, in this order:
+  **Your day** (kept on the server, so it follows the person: notifications, morning summary and its time, quiet hours,
+  snooze, time zone), **This device** (push on or off here, a test, the shared-list activity messages), **Appearance**,
+  and **Saving into ToDone** (where shared things go; connection codes stay on their own page). A section that needs the
+  server and cannot reach it says so without hiding the ones that live on the device. `#/settings/sharing` opens at the
+  last section; `#/notifications`, the old address, opens at This device.
 
 ## Organising, finding and following
+
+- **Me** (`lib/whose.ts`) means mine: `assignee` is me, or the list is not shared (nobody can be assigned there). It
+  is the same on Today, Upcoming, Important, inside a shared list (where a task also stays if something under it is
+  mine) and in the morning summary (`DigestTasks`). Because an unassigned task would vanish as it was typed, what is
+  added in a shared list while Me or a person shows is assigned to them (add bar, add several, import; not voice, which the
+  server adds). Reordering is off while a list is filtered, and so is anything
+  that would reach a task not showing: Clear done and Select all stop at the filtered person's own rows (not a parent
+  shown only to reach them), Check all / Uncheck all / Move done are offered with Everyone only, and changing the
+  filter ends a selection. The Today, Upcoming and Important counts (home page, sidebar) follow the saved Me
+  choice through `app.justMe`; per-list numbers count the whole list. Done on Today is different on purpose: what *I* ticked off.
 
 - **A list's look is the owner's; pinning and archiving are personal.** Color and icon (everything on the List
   appearance screen) are fields of the list itself (`color`, `icon`). Lists used to carry `done_mode` and
@@ -418,7 +461,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   (no id, so no Done/Snooze, tag `daily-summary`, opens Today) once that time has come, if they have it on. The local
   day last handled is kept in `digest_state`, so it goes out at most once a day even across restarts, and a day with
   nothing due is recorded as handled rather than re-checked all morning. Rules: only tasks the person can see (owner
-  or member, live list, no deleted task above), not completed, due today or earlier, and not assigned to someone else
+  or member, live list, no deleted task above), not completed, due today or earlier, and theirs by the same rule as "Me" in the app (assigned to them, or on a list with no members)
   (`DigestTasks`); quiet hours hold it until they end; it is dropped once `digestWindow` (3 hours) after its time, so a
   server that was down at 07:00 does not announce "today" at lunchtime; a busy push service is retried on the next pass.
   Limit: like quiet hours it depends on the app having reported the zone, and a task that becomes due later in the day
@@ -429,7 +472,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   and have a device. A role change is not announced. (2) In the app, `Engine.ingest` notices when a task we already had
   becomes done by a field whose author (`by`, stamped by the server) is someone else, and calls `onOthersDone` once per
   arrival; the app (`announceOthersDone`) turns that into one plain toast, unless the device turned it off (a
-  localStorage switch on the Notifications screen) or the toast area is showing something with an Undo. It stays silent
+  localStorage switch in Settings, under This device) or the toast area is showing something with an Undo. It stays silent
   for the person's own edits coming back, a list's first fetch, and tasks that arrive already done.
   There is deliberately
   no push for completions: a busy shared grocery list would mean a notification per tick.
@@ -470,7 +513,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
 4. Auth (Authelia OIDC) and the HTTP/SSE API ([API.md](API.md)). **Done**;
    the simulation also runs over HTTP. Not deployed: needs the database,
    a secrets manager items and the Authelia client ([DEPLOY.md](DEPLOY.md)).
-5. Local-first PWA (Svelte + Vite + TypeScript). **Slices 1-2 done**: engine, offline shell, lists, tasks, subtasks, sorting, drag order, bulk check with undo, statistics. **Sharing UI and the conflict review are done too** (People panel, plain-words Review screen). **Reminders are done** (slice 5): per-person reminders, web push with Done/Snooze buttons, the in-app Reminders list as the offline fallback, and a Notifications screen with per-platform instructions. Remaining: recurring reminders and a people picker for sharing (both beyond the must-have list). The
+5. Local-first PWA (Svelte + Vite + TypeScript). **Slices 1-2 done**: engine, offline shell, lists, tasks, subtasks, sorting, drag order, bulk check with undo, statistics. **Sharing UI and the conflict review are done too** (People panel, plain-words Review screen). **Reminders are done** (slice 5): per-person reminders, web push with Done/Snooze buttons, the in-app Reminders list as the offline fallback, and per-platform instructions (now in Settings). Remaining: recurring reminders and a people picker for sharing (both beyond the must-have list). The
    simulated `Client` (`internal/sim/client.go`) is the reference for what it
    must do (base stamps, cursor rules, rebuilding after a rejection).
 6. Reminders, in-app view, sharing UI, statistics, polish.

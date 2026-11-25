@@ -15,15 +15,15 @@
   const isOwner = $derived(info?.role === 'owner');
 
   let username = $state('');
-  type Role = 'editor' | 'operator' | 'viewer';
+  type Role = 'editor' | 'helper' | 'viewer';
   let role = $state<Role>('editor');
   /** What each role means, said where it is chosen. */
   const ROLE_HELP: Record<Role, string> = {
     editor: 'Can add, change and delete tasks.',
-    operator: 'Can tick tasks off, assign them and change dates and notes. Cannot add, delete or rename them.',
+    helper: 'Can tick tasks off, assign them and change dates and notes. Cannot add, delete or rename them.',
     viewer: 'Can look, but not change anything.',
   };
-  const ROLE_BADGE: Record<string, string> = { editor: 'can edit', operator: 'operator', viewer: 'view only' };
+  const ROLE_BADGE: Record<string, string> = { editor: 'editor', helper: 'helper', viewer: 'viewer' };
   let busy = $state(false);
   let focused = $state(false);
   let found = $state<Person[]>([]);
@@ -137,9 +137,9 @@
               title={ROLE_HELP[m.role as Role]}
               onchange={(e) => changeRole(m, e.currentTarget.value as Role)}
             >
-              <option value="editor">Can edit</option>
-              <option value="operator">Operator</option>
-              <option value="viewer">View only</option>
+              <option value="editor">Editor</option>
+              <option value="helper">Helper</option>
+              <option value="viewer">Viewer</option>
             </select>
             <button class="icon" disabled={busy || offline} aria-label={`Remove ${m.displayName || m.username}`} onclick={() => remove(m)}>✕</button>
           {:else}
@@ -177,9 +177,9 @@
           {/if}
         </div>
         <select bind:value={role} aria-label="Access level">
-          <option value="editor">Can edit</option>
-          <option value="operator">Operator</option>
-          <option value="viewer">View only</option>
+          <option value="editor">Editor</option>
+          <option value="helper">Helper</option>
+          <option value="viewer">Viewer</option>
         </select>
         <button class="btn primary" type="submit" disabled={busy || offline || !username.trim()}>Share</button>
       </form>

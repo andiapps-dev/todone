@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OPERATOR_TASK_FIELDS } from '../../src/lib/schema';
+import { HELPER_TASK_FIELDS } from '../../src/lib/schema';
 import { boot } from './harness';
 
 vi.setConfig({ testTimeout: 20_000 });
 
-// The Operator role: someone on another person's list who acts on the tasks that are there (ticks them, gives them to
+// The Helper role: someone on another person's list who acts on the tasks that are there (ticks them, gives them to
 // someone, sets dates and notes) but cannot add, delete, rename, move, reorder, star, link or repeat them. These
 // screens are driven as each role against a stand-in server, and every change sent to it is recorded, so the tests
-// check not only what is shown but exactly which fields an operator's actions put on the wire.
+// check not only what is shown but exactly which fields a helper's actions put on the wire.
 
 let ui: Awaited<ReturnType<typeof boot>>;
 afterEach(() => {
@@ -26,7 +26,7 @@ const ED = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const VIC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const stamp = '0000000000001-0000-srv';
 
-type Role = 'owner' | 'editor' | 'operator' | 'viewer';
+type Role = 'owner' | 'editor' | 'helper' | 'viewer';
 
 /** Boot as someone with this role on Olga's list "Chores" (as the owner, the list is the person's own). */
 async function asRole(role: Role, o: { done?: string[] } = {}) {
@@ -89,10 +89,10 @@ const open = async (id: string) => {
   expect(ui.$('.sheet')).not.toBeNull();
 };
 
-describe('what an operator is', () => {
+describe('what a helper is', () => {
   it('can work on the tasks but cannot edit them, and says so', async () => {
-    const e = await asRole('operator');
-    expect(e.role(LIST)).toBe('operator');
+    const e = await asRole('helper');
+    expect(e.role(LIST)).toBe('helper');
     expect(e.canEdit(LIST)).toBe(false);
     expect(e.canWork(LIST)).toBe(true);
   });
@@ -107,18 +107,18 @@ describe('what an operator is', () => {
   });
 
   it('can be given tasks, as owners and editors can, and a viewer cannot', async () => {
-    const e = await asRole('operator');
+    const e = await asRole('helper');
     const names = e.assignable(LIST).map((p) => p.name);
     expect(names).toContain('Olga');
     expect(names).toContain('Ed');
     expect(names).not.toContain('Vic'); // a viewer cannot work on the list
-    expect(e.assignable(LIST).some((p) => p.userId === e.userId)).toBe(true); // and an operator can be given one themselves
+    expect(e.assignable(LIST).some((p) => p.userId === e.userId)).toBe(true); // and a helper can be given one themselves
   });
 });
 
-describe('the engine, as an operator', () => {
+describe('the engine, as a helper', () => {
   it('lets them do what the role allows', async () => {
-    const e = await asRole('operator', { done: [] });
+    const e = await asRole('helper', { done: [] });
     expect(() => e.setCompleted(DISHES, true)).not.toThrow();
     expect(() => e.setDue(DISHES, '2026-12-24')).not.toThrow();
     expect(() => e.setDescription(DISHES, 'Blue sponge')).not.toThrow();
@@ -133,8 +133,8 @@ describe('the engine, as an operator', () => {
   });
 
   it('refuses everything else, with a message that says why', async () => {
-    const e = await asRole('operator');
-    const why = /operator can tick tasks off/;
+    const e = await asRole('helper');
+    const why = /helper can tick tasks off/;
     expect(() => e.addTask(LIST, 'New')).toThrow(why);
     expect(() => e.addTask(LIST, 'Sub', { parent: SPRING })).toThrow(why);
     expect(() => e.setTitle(DISHES, 'Renamed')).toThrow(why);
@@ -161,9 +161,9 @@ describe('the engine, as an operator', () => {
   });
 });
 
-describe('the list page, as an operator', () => {
+describe('the list page, as a helper', () => {
   it('has check boxes that work, and a tick sends the one field and nothing else', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await ui.go(`#/l/${LIST}`);
     expect(check('Dishes').disabled).toBe(false);
     await ui.click(check('Dishes'));
@@ -172,7 +172,7 @@ describe('the list page, as an operator', () => {
   });
 
   it('has no add bar, no drag handles, no star and no actions menu on a row', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await ui.go(`#/l/${LIST}`);
     expect(ui.$('input[aria-label="New task"]')).toBeNull();
     expect(ui.$('[data-handle]')).toBeNull();
@@ -182,10 +182,10 @@ describe('the list page, as an operator', () => {
   });
 
   it('has a menu without what adds, removes or rearranges, and with what ticks', async () => {
-    await asRole('operator', { done: [DISHES] });
+    await asRole('helper', { done: [DISHES] });
     await ui.go(`#/l/${LIST}`);
     const items = await menuItems();
-    for (const gone of ['Add several…', 'Import a checklist…', 'Rename list', 'Delete list', 'Move done to bottom']) {
+    for (const gone of ['Add several…', 'Import a checklist…', 'Rename list', 'Delete list', 'Move done to bottom', 'List appearance…']) {
       expect(items, gone).not.toContain(gone);
     }
     expect(items.some((i) => i.startsWith('Clear done'))).toBe(false);
@@ -194,22 +194,22 @@ describe('the list page, as an operator', () => {
   });
 
   it('Check all is in the menu of a task with open subtasks, ticks only what is under it, and is undone', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await ui.go(`#/l/${LIST}/z/${SPRING}`);
     const items = await menuItems();
     expect(items.some((i) => i.startsWith('Check all'))).toBe(true);
     await ui.clickText('[role="menuitem"]', 'Check all');
     expect(ui.app.engine!.task(WINDOWS)!.completed).toBe(true);
     expect(ui.app.engine!.task(SPRING)!.completed).toBe(false);
-    expect((await sentTaskChanges()).every((c) => c.fields.every((f) => OPERATOR_TASK_FIELDS.has(f)))).toBe(true);
+    expect((await sentTaskChanges()).every((c) => c.fields.every((f) => HELPER_TASK_FIELDS.has(f)))).toBe(true);
     await ui.click(ui.$('.toast .link'));
     expect(ui.app.engine!.task(WINDOWS)!.completed).toBe(false);
   });
 
-  it('says it is shared with them as an operator', async () => {
-    await asRole('operator');
+  it('says it is shared with them as a helper', async () => {
+    await asRole('helper');
     await ui.go(`#/l/${LIST}`);
-    expect(ui.$('.badge')!.textContent).toBe('operator · shared by Olga');
+    expect(ui.$('.badge')!.textContent).toBe('helper · shared by Olga');
   });
 
   it('an empty list says tasks will show up, not "add your first task"', async () => {
@@ -217,7 +217,7 @@ describe('the list page, as an operator', () => {
     const me = ui.app.user!;
     ui.server.on('/api/sync/pull', () => ({
       json: {
-        lists: [{ id: LIST, owner: { userId: OLGA, username: 'olga', displayName: 'Olga', role: 'owner' }, role: 'operator', version: 1, members: [{ userId: me.id, username: me.username, displayName: me.displayName, role: 'operator' }] }],
+        lists: [{ id: LIST, owner: { userId: OLGA, username: 'olga', displayName: 'Olga', role: 'owner' }, role: 'helper', version: 1, members: [{ userId: me.id, username: me.username, displayName: me.displayName, role: 'helper' }] }],
         entities: [{ type: 'list', id: LIST, listId: LIST, fields: { name: { value: 'Empty', stamp } }, rev: 1 }],
         removed: [],
       },
@@ -229,9 +229,9 @@ describe('the list page, as an operator', () => {
   });
 });
 
-describe('the details of a task, as an operator', () => {
+describe('the details of a task, as a helper', () => {
   it('can tick it, give it to someone, set its date and edit its notes, and nothing else', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await open(DISHES);
     expect(ui.$<HTMLInputElement>('.sheet-title-row input.check')!.disabled).toBe(false);
     expect(ui.$<HTMLSelectElement>('select[aria-label="Assigned to"]')!.disabled).toBe(false);
@@ -247,8 +247,8 @@ describe('the details of a task, as an operator', () => {
     expect(ui.$('input[aria-label="New subtask"]')).toBeNull();
   });
 
-  it('everything it does sends only the fields an operator may write', async () => {
-    await asRole('operator');
+  it('everything it does sends only the fields a helper may write', async () => {
+    await asRole('helper');
     await open(DISHES);
     await ui.click(ui.$('.sheet-title-row input.check'));
     await ui.clickText('.due-quick .chip-btn', 'Tomorrow');
@@ -266,29 +266,29 @@ describe('the details of a task, as an operator', () => {
     const sent = await sentTaskChanges();
     expect(sent.length).toBeGreaterThanOrEqual(4);
     for (const c of sent) {
-      for (const f of c.fields) expect(OPERATOR_TASK_FIELDS.has(f), `the operator sent ${f}`).toBe(true);
+      for (const f of c.fields) expect(HELPER_TASK_FIELDS.has(f), `the helper sent ${f}`).toBe(true);
     }
   });
 
   it('ticking a repeating task moves it on, and sends only the date and the day it was done', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await open(BINS);
     await ui.click(ui.$('.sheet-title-row input.check'));
     const e = ui.app.engine!;
     expect(e.task(BINS)!.completed).toBe(false); // it repeats, so it moves on instead of finishing
     expect(e.task(BINS)!.due).not.toBe('2026-11-23');
-    for (const c of await sentTaskChanges()) for (const f of c.fields) expect(OPERATOR_TASK_FIELDS.has(f), `sent ${f}`).toBe(true);
+    for (const c of await sentTaskChanges()) for (const f of c.fields) expect(HELPER_TASK_FIELDS.has(f), `sent ${f}`).toBe(true);
   });
 
   it('can set their own reminders, like anyone on the list', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await open(DISHES);
     await ui.clickText('.presets[aria-label="Remind me"] .chip-btn', 'In 1 hour');
     expect(ui.app.engine!.reminderEntries(DISHES)).toHaveLength(1);
   });
 
   it('shows the way to a task\'s subtasks, and no field to add one', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await open(SPRING);
     expect(ui.$('.subs-link')!.textContent).toContain('0 of 1 done');
     expect(ui.$('input[aria-label="New subtask"]')).toBeNull();
@@ -315,9 +315,9 @@ describe('the details of a task, as an operator', () => {
   });
 });
 
-describe('Today, Search and Reminders, as an operator', () => {
+describe('Today, Search and Reminders, as a helper', () => {
   it('a task due today can be ticked from Today, and not starred in Important', async () => {
-    const e = await asRole('operator');
+    const e = await asRole('helper');
     e.setDue(DISHES, ui.app.today());
     await ui.go('#/today');
     const box = ui.$$<HTMLInputElement>('li.task input.check').find((c) => c.getAttribute('aria-label')?.includes('Dishes'))!;
@@ -327,7 +327,7 @@ describe('Today, Search and Reminders, as an operator', () => {
   });
 
   it('Search lets them tick what it finds', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await ui.go('#/search');
     const input = ui.$<HTMLInputElement>('input[type="search"], input[aria-label="Search"]');
     if (input) await ui.type(input, 'Dishes');
@@ -346,19 +346,19 @@ describe('Today, Search and Reminders, as an operator', () => {
 });
 
 describe('the lists page', () => {
-  it('marks a list shared as operator', async () => {
-    await asRole('operator');
+  it('marks a list shared as helper', async () => {
+    await asRole('helper');
     await ui.go('#/');
-    expect(ui.find('a.list-card', 'Chores')!.textContent).toContain('operator');
+    expect(ui.find('a.list-card', 'Chores')!.textContent).toContain('helper');
   });
-  it('marks a view-only list as before', async () => {
+  it('marks a list shared as viewer', async () => {
     await asRole('viewer');
     await ui.go('#/');
-    expect(ui.find('a.list-card', 'Chores')!.textContent).toContain('view only');
+    expect(ui.find('a.list-card', 'Chores')!.textContent).toContain('viewer');
   });
 });
 
-describe('sharing with an operator, as the owner', () => {
+describe('sharing with a helper, as the owner', () => {
   async function owner() {
     await asRole('owner');
     await ui.go(`#/l/${LIST}`);
@@ -369,9 +369,9 @@ describe('sharing with an operator, as the owner', () => {
   it('offers the three roles, in order, with what each means', async () => {
     await owner();
     const sel = ui.$<HTMLSelectElement>('select[aria-label="Access level"]')!;
-    expect([...sel.options].map((o) => [o.value, o.textContent])).toEqual([['editor', 'Can edit'], ['operator', 'Operator'], ['viewer', 'View only']]);
+    expect([...sel.options].map((o) => [o.value, o.textContent])).toEqual([['editor', 'Editor'], ['helper', 'Helper'], ['viewer', 'Viewer']]);
     expect(ui.$('.role-help')!.textContent).toContain('Can add, change and delete');
-    sel.value = 'operator';
+    sel.value = 'helper';
     sel.dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
     expect(ui.$('.role-help')!.textContent).toBe('Can tick tasks off, assign them and change dates and notes. Cannot add, delete or rename them.');
@@ -381,43 +381,43 @@ describe('sharing with an operator, as the owner', () => {
     expect(ui.$('.role-help')!.textContent).toContain('Can look');
   });
 
-  it('shares as operator when chosen', async () => {
+  it('shares as helper when chosen', async () => {
     await owner();
     ui.server.on(`/api/lists/${LIST}/members/orla`, () => ({ status: 204 }));
     await ui.type(ui.$('input[aria-label="Username to share with"]'), 'orla');
     const sel = ui.$<HTMLSelectElement>('select[aria-label="Access level"]')!;
-    sel.value = 'operator';
+    sel.value = 'helper';
     sel.dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
     ui.$<HTMLInputElement>('input[aria-label="Username to share with"]')!.form!.requestSubmit();
     await ui.settle();
     const put = ui.server.calls.find((c) => c.method === 'PUT' && c.path === `/api/lists/${LIST}/members/orla`);
-    expect(put?.body).toEqual({ role: 'operator' });
+    expect(put?.body).toEqual({ role: 'helper' });
   });
 
-  it('can change an existing person to operator, and back', async () => {
+  it('can change an existing person to helper, and back', async () => {
     await owner();
     ui.server.on(`/api/lists/${LIST}/members/ed`, () => ({ status: 204 }));
     const sel = ui.$<HTMLSelectElement>('select[aria-label="Access for Ed"]')!;
-    expect([...sel.options].map((o) => o.value)).toEqual(['editor', 'operator', 'viewer']);
-    sel.value = 'operator';
+    expect([...sel.options].map((o) => o.value)).toEqual(['editor', 'helper', 'viewer']);
+    sel.value = 'helper';
     sel.dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
     const puts = ui.server.calls.filter((c) => c.method === 'PUT' && c.path === `/api/lists/${LIST}/members/ed`);
-    expect(puts.at(-1)?.body).toEqual({ role: 'operator' });
+    expect(puts.at(-1)?.body).toEqual({ role: 'helper' });
   });
 });
 
-describe('what an operator sees of the people on the list', () => {
+describe('what a helper sees of the people on the list', () => {
   it('their own role as a badge, with what it means', async () => {
-    await asRole('operator');
+    await asRole('helper');
     await ui.go(`#/l/${LIST}`);
     await ui.click(ui.$('button[aria-label="List options"]'));
     await ui.clickText('[role="menuitem"]', 'People');
     const badges = ui.$$('.badge').map((b) => b.textContent);
-    expect(badges).toContain('operator');
-    expect(badges).toContain('can edit');
-    expect(badges).toContain('view only');
+    expect(badges).toContain('helper');
+    expect(badges).toContain('editor');
+    expect(badges).toContain('viewer');
     expect(ui.$('select[aria-label="Access level"]')).toBeNull(); // only the owner changes roles
   });
 });

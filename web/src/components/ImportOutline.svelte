@@ -3,7 +3,7 @@
   import { MAX_IMPORT, parseOutline } from '../lib/outline';
   import { MAX_TASK_DEPTH } from '../lib/schema';
 
-  let { listId, listName, under = null, onclose }: { listId: string; listName: string; under?: { id: string; title: string } | null; onclose: () => void } = $props();
+  let { listId, listName, under = null, assignee, onclose }: { listId: string; listName: string; under?: { id: string; title: string } | null; assignee?: string; onclose: () => void } = $props();
 
   /** Levels an import can use: all of them at the top of a list, fewer when it goes under a task. */
   const levels = $derived(under ? MAX_TASK_DEPTH - app.engine!.depth(under.id) : MAX_TASK_DEPTH);
@@ -63,7 +63,7 @@
   function run(): void {
     if (total === 0) return;
     app.run(() => {
-      const ids = app.engine!.addOutline(listId, outline.tasks, under?.id ?? null);
+      const ids = app.engine!.addOutline(listId, outline.tasks, under?.id ?? null, assignee);
       onclose();
       const tasks = outline.taskCount;
       const subs = outline.subCount;

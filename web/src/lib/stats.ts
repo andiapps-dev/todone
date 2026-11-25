@@ -27,7 +27,7 @@ export interface StatTask {
 export interface StatList {
   id: string;
   name: string;
-  role: 'owner' | 'editor' | 'operator' | 'viewer';
+  role: 'owner' | 'editor' | 'helper' | 'viewer';
   /** People on it besides the owner. */
   others: number;
   archived: boolean;

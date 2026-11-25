@@ -21,8 +21,8 @@ func shareDefaultScenarios() {
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "the list reached the server")
 
 	// Choose it in the app.
-	eval(sam, `location.hash = '#/connect'`, nil)
-	must(chromedp.Run(sam, chromedp.WaitVisible(`.share-pref`, chromedp.ByQuery)), "the setting is on the Save links page")
+	eval(sam, `location.hash = '#/settings'`, nil)
+	must(chromedp.Run(sam, chromedp.WaitVisible(`.share-pref`, chromedp.ByQuery)), "the setting is on the Settings page")
 	check(waitJS(sam, `document.querySelector('input[aria-label="Ask me which list each time"]')?.checked === true`, 3*time.Second), "it starts as 'ask me each time'")
 	click(sam, `document.querySelector('input[aria-label="Save straight to a list"]')`)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`select[aria-label="List for shared things"]`, chromedp.ByQuery)), "a list to choose")
@@ -62,8 +62,9 @@ func shareDefaultScenarios() {
 	check(waitJS(sam, `['Shared straight in', 'Saved by the extension'].every(n => [...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === n))`, 6*time.Second), "both are in the list")
 
 	// Asking each time: the picker comes back, with the default marked first.
-	eval(sam, `location.hash = '#/connect'`, nil)
+	eval(sam, `location.hash = '#/settings'`, nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.share-pref`, chromedp.ByQuery)), "the setting again")
+	check(waitJS(sam, `document.querySelector('input[aria-label="Ask me which list each time"]')?.disabled === false`, 5*time.Second), "the current choice has loaded")
 	click(sam, `document.querySelector('input[aria-label="Ask me which list each time"]')`)
 	check(waitJS(sam, `document.querySelector('.share-pref')?.innerText.includes('Saved')`, 4*time.Second), "switching back to asking is saved")
 	must(chromedp.Run(sam, chromedp.Navigate(shareURL(map[string]string{"title": "Asked first", "url": "https://example.com/asked"})), chromedp.WaitVisible(`.share-card`, chromedp.ByQuery)), "share when asked to ask")

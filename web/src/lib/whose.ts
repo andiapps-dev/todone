@@ -1,6 +1,7 @@
 // "Everyone / Me / a person": one choice for the whole app on this device, used by Today, Upcoming, Important and
-// shared lists so it means the same thing everywhere. "Me" hides what is assigned to someone else; a person narrows
-// to what is assigned to them. Only Everyone / Me is remembered: a person is picked for the moment.
+// shared lists so it means the same thing everywhere. "Me" shows only what is mine: assigned to me, or on a list only
+// I use (nobody can be assigned there, and nobody else could be doing it). A person narrows to what is assigned to
+// them. Only Everyone / Me is remembered: a person is picked for the moment.
 const KEY = 'todone.view.justme';
 
 /** 'all', 'me', or a person's user id. */
@@ -47,10 +48,10 @@ export function effectiveWhose(w: Whose, people: Person[]): Whose {
   return w === 'all' || w === 'me' || people.some((p) => p.id === w) ? w : 'all';
 }
 
-/** Does an item (assigned to `assignee`, or null) belong with this choice? */
-export function belongs(w: Whose, assignee: string | null | undefined, assignedToOther: boolean | undefined): boolean {
+/** Does an item (assigned to `assignee`, or null; `mine` as Me means it) belong with this choice? */
+export function belongs(w: Whose, assignee: string | null | undefined, mine: boolean | undefined): boolean {
   if (w === 'all') return true;
-  if (w === 'me') return !assignedToOther;
+  if (w === 'me') return mine === true;
   return assignee === w;
 }
 

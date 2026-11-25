@@ -4,6 +4,12 @@ import { join, relative, resolve, sep } from 'node:path';
 import { defineConfig, type Plugin, type ResolvedConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
+// One identity per build, compiled into the page (__BUILD_ID__) and written next to the app (build.json) for the
+// server to read, so a page can tell whether it is the build the server is serving now (see lib/buildcheck.ts).
+// It must differ between two builds of the same release, which is what rebuilding for dev does.
+const appVersionForId = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string;
+const buildId = `${appVersionForId}-${Date.now().toString(36)}`;
+
 // After the build, list every emitted file and generate sw.js from the template
 // with a version that is a hash of their contents.
 function serviceWorker(): Plugin {
@@ -35,6 +41,7 @@ function serviceWorker(): Plugin {
         hash.update(f);
         hash.update(readFileSync(join(out, f)));
       }
+      writeFileSync(join(out, 'build.json'), JSON.stringify({ build: buildId }) + '\n');
       const version = hash.digest('hex').slice(0, 12);
       const tpl = readFileSync(resolve(config.root, 'sw.template.js'), 'utf8');
       writeFileSync(
@@ -52,7 +59,7 @@ const appVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta
 
 export default defineConfig({
   base: '/',
-  define: { __APP_VERSION__: JSON.stringify(appVersion) },
+  define: { __APP_VERSION__: JSON.stringify(appVersion), __BUILD_ID__: JSON.stringify(buildId) },
   plugins: [svelte(), serviceWorker()],
   // Under vitest the Svelte components must load their browser build to be mounted in jsdom.
   resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,

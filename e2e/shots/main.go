@@ -323,11 +323,14 @@ func main() {
 	wait(`!!document.querySelector('input[aria-label="Search"]')`)
 	shot("14-search")
 	eval(`location.hash = '#/connect'`)
+	wait(`!!document.querySelector('.connect')`)
+	shot("15-connect")
+	eval(`location.hash = '#/settings'`)
+	wait(`document.body.innerText.includes('Your day')`)
+	shot("16-settings")
+	eval(`location.hash = '#/settings/sharing'`)
 	wait(`!!document.querySelector('.share-pref')`)
-	shot("15-settings-connect")
-	eval(`location.hash = '#/notifications'`)
-	wait(`document.body.innerText.includes('Your preferences')`)
-	shot("16-notifications")
+	shot("16b-settings-lower")
 
 	// Nested tasks: a plan four levels deep.
 	eval(`location.hash = '#/'`)

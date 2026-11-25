@@ -151,10 +151,10 @@ describe('the quick actions list', () => {
   });
 });
 
-describe('the Notifications screen', () => {
+describe('the Settings screen', () => {
   it('lays each preference out the same way: what it does, then a quieter line about it', async () => {
-    ui = await boot({ hash: '#/notifications' });
-    const rows = ui.$$('section[aria-label="Notification preferences"] .switch-row');
+    ui = await boot({ hash: '#/settings' });
+    const rows = ui.$$('.settings .switch-row');
     expect(rows.length).toBeGreaterThanOrEqual(4);
     for (const r of rows) {
       const t = r.querySelector('.sw-text')!;
@@ -165,8 +165,8 @@ describe('the Notifications screen', () => {
   });
 
   it('styles its time and choice boxes like the rest of the app, not as the browser draws them', async () => {
-    ui = await boot({ hash: '#/notifications' });
-    const box = ui.$<HTMLInputElement>('section[aria-label="Notification preferences"] input[aria-label="Morning summary time"]')!;
+    ui = await boot({ hash: '#/settings' });
+    const box = ui.$<HTMLInputElement>('section[aria-label="Your day"] input[aria-label="Morning summary time"]')!;
     expect(box.classList.contains('pref-input')).toBe(true);
     expect(ui.$('select[aria-label="Snooze length"]')!.classList.contains('pref-input')).toBe(true);
     expect(rule('.pref-input')).toMatch(/border-radius:\s*12px/);

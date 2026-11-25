@@ -19,27 +19,13 @@ describe('the account menu', () => {
     expect(ui.$('.menu-head')!.textContent).toContain('Sam');
   });
 
-  it('switches between Automatic, Light and Dark and remembers it', async () => {
+  it('goes to Settings and to Save links & connect apps, and no longer holds the settings itself', async () => {
     ui = await boot();
     await openMenu();
-    const radios = ui.$$('[role="menu"] [role="menuitemradio"]');
-    expect(radios.map((r) => r.textContent!.replace('✓', ''))).toEqual(['Automatic', 'Light', 'Dark']);
-    expect(radios[0].getAttribute('aria-checked')).toBe('true');
-    await ui.click(radios[2]);
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-    expect(localStorage.getItem('todone.theme')).toBe('dark');
-    await ui.click(ui.$$('[role="menu"] [role="menuitemradio"]')[1]);
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    await ui.click(ui.$$('[role="menu"] [role="menuitemradio"]')[0]);
-    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
-    expect(localStorage.getItem('todone.theme')).toBeNull();
-  });
-
-  it('goes to Notifications and to Save links & connect apps', async () => {
-    ui = await boot();
-    await openMenu();
-    await ui.click(item('Notifications'));
-    expect(location.hash).toBe('#/notifications');
+    expect(ui.$$('[role="menu"] [role="menuitemradio"]')).toHaveLength(0); // Appearance is in Settings
+    expect(item('Notifications')).toBeNull();
+    await ui.click(item('Settings'));
+    expect(location.hash).toBe('#/settings');
     await ui.go('#/');
     await openMenu();
     await ui.click(item('Save links'));

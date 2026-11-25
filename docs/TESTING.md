@@ -97,7 +97,7 @@ nothing, because the Undo closure read a prop that no longer named the list).
 | `internal/hlc` | Clock stamps are monotonic, survive a clock going backwards, order correctly as strings, reject malformed or far-future stamps | no |
 | `internal/fracindex` | Ordering keys always fit between two neighbours, stay sorted and unique under thousands of random inserts | no |
 | `internal/merge` | Per-field last-writer-wins, conflict detection (both directions), idempotent retries, and **convergence**: 200 random seeds of three devices delivering changes in shuffled order with duplicates always end identical | no |
-| `internal/store` | Authorization (private by default, viewer/operator/editor/owner; `operator_test.go` runs every capability as each role and refuses the rest field by field), the four-level nesting limit and the structure audit, cross-list write attempts, per-list version numbers with 25 truly concurrent writers, incremental pulls that never skip a change, migrations | yes |
+| `internal/store` | Authorization (private by default, viewer/helper/editor/owner; `helper_test.go` runs every capability as each role and refuses the rest field by field), the four-level nesting limit and the structure audit, cross-list write attempts, per-list version numbers with 25 truly concurrent writers, incremental pulls that never skip a change, migrations | yes |
 | `internal/api` | The HTTP layer: every route requires a session (clean 401 JSON, never a redirect), session expiry/sliding/logout, tokens stored hashed, cross-origin writes refused, body and batch limits, sharing rules, the conflict inbox, and the live-update stream (who is nudged, who is not, keepalives, cleanup, the per-user cap) | yes |
 | `internal/api` (OIDC) | The Authelia login against a **fake provider that really signs RS256 tokens and enforces PKCE**: login CSRF, replayed/forged callbacks, wrong audience/issuer/nonce/expiry/signing key, missing username, open redirects, Secure cookies over HTTPS. Each protection was removed in turn to confirm a test fails. | yes |
 | `internal/reminders` | The scheduler and sender: each due reminder is announced once to every device of its owner; late and edited reminders; closed tasks, deleted reminders/lists, removed members and ten-day-old reminders are skipped; dead devices are dropped; failures retry and then give up; Snooze and Done as the server performs them; the real sender produces a VAPID-signed, encrypted request and never follows a redirect; only genuine push services are accepted as endpoints (SSRF). Five planted bugs in the due-reminder query each fail a test. | yes |
@@ -131,18 +131,34 @@ whether the old occurrence's reminder still goes off: the join between the clien
 firing it, which is where the "reminded about a task I had already done" bug lived. Planting that bug again fails
 five of its tests. What this still cannot show is the real push service and the phone's own notification handling.
 
-**The Operator role** (a person who can act on tasks but not add or restructure them) is tested at every layer:
-`internal/store/operator_test.go` and `internal/api/operator_test.go` (every capability as owner, editor, operator and
+**The Helper role** (a person who can act on tasks but not add or restructure them) is tested at every layer:
+`internal/store/helper_test.go` and `internal/api/helper_test.go` (every capability as owner, editor, helper and
 viewer, a change judged whole, other lists out of reach, role changes, the notices, the Done button, saving a link);
-`internal/sim` (operators work and misbehave inside the multi-user simulation); `tests/operatorsync.test.ts` (real
+`internal/sim` (helpers work and misbehave inside the multi-user simulation); `tests/helpersync.test.ts` (real
 server, several people and devices: offline work across a role change, conflicts, forged requests);
-`tests/ui/operator.test.ts` (every screen as each role, recording exactly which fields an operator's actions send); the
-conformance vectors (the web app's field list equals the server's); and `E2E_ONLY=operator ./e2e.sh` (three real browsers:
-owner, operator, viewer). Re-planting the bugs (a server that lets an operator add, a client that does not gate) fails them.
+`tests/ui/helper.test.ts` (every screen as each role, recording exactly which fields a helper's actions send); the
+conformance vectors (the web app's field list equals the server's); and `E2E_ONLY=helper ./e2e.sh` (three real browsers:
+owner, helper, viewer). Re-planting the bugs (a server that lets a helper add, a client that does not gate) fails them.
+
+**A page that is not the server's build** is tested at each layer: the server stamps and refuses
+(`internal/api/buildid_test.go`), the page decides (`tests/buildcheck.test.ts`, `tests/apibuild.test.ts`), the dialog and
+the stopped sync are driven as a person would see them (`tests/ui/versionmismatch.test.ts`, with the harness able to
+send a server build), and `E2E_ONLY=version ./e2e.sh` does it for real: a page that is open when the test server is
+made to report a different build (`POST /__test/build`, test binary only) says so in the middle of the screen, is
+switched off, writes nothing the server keeps, then recovers with a reload and sends what it held.
+`E2E_ONLY=live ./e2e.sh` watches one person's page while another edits (adds a reminder, a note, a due date) and fails
+if any task title is on screen twice, even for an instant (written to chase the report of an extra row, which turned
+out to be an old page).
+
+**Everyone / Me / a person** is worked out twice (the app, and the server for the morning summary), so it is tested
+on both sides and together: the pages and the bulk actions that must not reach what is not showing
+(`tests/ui/mefilter.test.ts`, `whose.test.ts`), the summary against every kind of list and assignee
+(`internal/reminders/digest_mine_test.go`), the real client against the real scheduler as sharing changes
+(`tests/mejoin.test.ts`, users mia and max), and three people in real browsers (`E2E_ONLY=me ./e2e.sh`).
 
 **Test people are per file.** The real-server web tests share one server and run in parallel, so a test file that shares
 lists with someone must use its own people (`test-web.sh` starts `sam`, `kim` and `lee` for `engine.test.ts`, and one set
-per other file: `rex, rita, ruth` for `reminderdevices`, `omar, opal, otto` for `operatorsync`). Two files sharing with the
+per other file: `rex, rita, ruth` for `reminderdevices`, `omar, opal, otto` for `helpersync`). Two files sharing with the
 same person made `engine.test.ts` fail intermittently (it expects Kim and Lee to have no other lists): the
 "five failures in one file" that came and went for a while before the cause was found. Never reuse another file's people.
 

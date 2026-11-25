@@ -457,14 +457,14 @@ func TestAReadOnlyMemberIsNotOfferedADoneButton(t *testing.T) {
 	}
 }
 
-func TestAnOperatorKeepsTheDoneButtonAndItWorks(t *testing.T) {
-	// An operator may tick tasks off, so the Done button on their reminder is offered (unlike a viewer's) and the
+func TestAnHelperKeepsTheDoneButtonAndItWorks(t *testing.T) {
+	// A helper may tick tasks off, so the Done button on their reminder is offered (unlike a viewer's) and the
 	// server completes the task for them. The same push path enforces what else they may not do.
 	w := newWorld(t)
 	oscar := w.user("oscar")
 	w.subscribe(oscar, "https://push.example/oscar")
 	sc := w.listWithTask(w.sam, "Shared", w.now.Add(time.Hour))
-	if err := st.SetMember(ctx, w.sam.ID, sc.list, oscar.ID, "operator"); err != nil {
+	if err := st.SetMember(ctx, w.sam.ID, sc.list, oscar.ID, "helper"); err != nil {
 		t.Fatal(err)
 	}
 	oc, _ := hlc.New("oscarphone")
@@ -483,15 +483,15 @@ func TestAnOperatorKeepsTheDoneButtonAndItWorks(t *testing.T) {
 		if c.sub.UserID == oscar.ID {
 			offered = true
 			if c.payload.NoDone {
-				t.Error("an operator lost the Done button")
+				t.Error("a helper lost the Done button")
 			}
 		}
 	}
 	if !offered {
-		t.Fatal("the operator was not notified")
+		t.Fatal("the helper was not notified")
 	}
 	if err := st.CompleteReminderTask(ctx, oscar.ID, rid); err != nil {
-		t.Fatalf("Done for an operator: %v", err)
+		t.Fatalf("Done for a helper: %v", err)
 	}
 	r, _ := st.Pull(ctx, oscar.ID, nil)
 	var done bool

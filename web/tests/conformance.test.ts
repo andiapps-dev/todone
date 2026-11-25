@@ -8,7 +8,7 @@ import * as hlc from '../src/lib/hlc';
 import * as frac from '../src/lib/fracindex';
 import { apply, ChangeError, validate } from '../src/lib/merge';
 import { nextDue } from '../src/lib/recurtask';
-import { OPERATOR_TASK_FIELDS, SCHEMAS } from '../src/lib/schema';
+import { HELPER_TASK_FIELDS, SCHEMAS } from '../src/lib/schema';
 import { extract } from '../src/lib/spoken';
 import { listPrefId, reminderId, uuid5 } from '../src/lib/uuid5';
 import type { Change, Row } from '../src/lib/types';
@@ -201,11 +201,11 @@ describe('reminder ids', () => {
   });
 });
 
-describe('what an operator may change', () => {
+describe('what a helper may change', () => {
   it('is the same set of task fields as on the server, and every task field is decided one way or the other', () => {
-    expect([...OPERATOR_TASK_FIELDS].sort()).toEqual(vectors.operator.allowed);
+    expect([...HELPER_TASK_FIELDS].sort()).toEqual(vectors.helper.allowed);
     const all = Object.keys(SCHEMAS['task']).sort();
-    expect([...vectors.operator.allowed, ...vectors.operator.denied].sort()).toEqual(all);
-    expect(vectors.operator.allowed.filter((f: string) => vectors.operator.denied.includes(f))).toEqual([]);
+    expect([...vectors.helper.allowed, ...vectors.helper.denied].sort()).toEqual(all);
+    expect(vectors.helper.allowed.filter((f: string) => vectors.helper.denied.includes(f))).toEqual([]);
   });
 });

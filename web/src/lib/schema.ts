@@ -71,11 +71,11 @@ export const linkUrl = (v: unknown): string | null => {
 };
 
 /**
- * The task fields a list's operator may write: they act on the tasks that are there (tick them, give them to someone,
- * set the date and notes) but cannot add, delete, rename, move or reorder them. Mirrors Go's merge.OperatorTaskFields;
+ * The task fields a list's helper (role `helper`) may write: they act on the tasks that are there (tick them, give them to someone,
+ * set the date and notes) but cannot add, delete, rename, move or reorder them. Mirrors Go's merge.HelperTaskFields;
  * the conformance vectors fail if the two disagree. The server refuses anything else, so the app hides it.
  */
-export const OPERATOR_TASK_FIELDS: ReadonlySet<string> = new Set(['completed', 'assignee', 'due_date', 'last_done', 'description']);
+export const HELPER_TASK_FIELDS: ReadonlySet<string> = new Set(['completed', 'assignee', 'due_date', 'last_done', 'description']);
 
 /** Colours a list can be given (empty = none), and ways finished tasks can be shown. */
 export const LIST_COLORS = ['', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'] as const;

@@ -14,7 +14,7 @@ import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
 import * as frac from './fracindex';
 import { Clock, parse as parseStamp } from './hlc';
 import type { Person } from './whose';
-import { MAX_TASK_DEPTH, OPERATOR_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
+import { MAX_TASK_DEPTH, HELPER_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
@@ -359,10 +359,10 @@ export class Engine {
 
   /**
    * Whether the person can act on the tasks that are there: tick them, give them to someone, set their date and notes.
-   * The owner and editors can, and so can an operator, who can do nothing else to a task (see OPERATOR_TASK_FIELDS).
+   * The owner and editors can, and so can a helper, who can do nothing else to a task (see HELPER_TASK_FIELDS).
    */
   canWork(listId: string): boolean {
-    return this.canEdit(listId) || this.role(listId) === 'operator';
+    return this.canEdit(listId) || this.role(listId) === 'helper';
   }
 
   listInfo(listId: string): ListInfo | undefined {
@@ -543,7 +543,22 @@ export class Engine {
     }
   }
 
-  /** A person's display name from any list this device knows about; "You" for me, "Someone" if unknown. */
+  /**
+   * A person's own name, wherever they are shown as a label (the chip on a task given to them, the list of people a task
+   * can be given to): the same for everyone looking, so "Isha gave it to David" reads the same on both screens. Only
+   * when this device does not know the name does it fall back, "You" for me and "Someone" for anyone else. Sentences
+   * that speak to the person ("You added…") use personName instead.
+   */
+  personLabel(userId: string | undefined): string {
+    for (const l of this.lists.values()) {
+      for (const m of [l.owner, ...l.members]) {
+        if (m.userId === userId) return m.displayName || m.username || (userId === this.userId ? 'You' : 'Someone');
+      }
+    }
+    return userId === this.userId ? 'You' : 'Someone';
+  }
+
+  /** A person's display name from any list this device knows about; "You" for me, "Someone" if unknown (for sentences). */
   personName(userId: string | undefined): string {
     if (userId === undefined || userId === this.userId) return 'You';
     for (const l of this.lists.values()) {
@@ -573,7 +588,7 @@ export class Engine {
     const by = new Map<string, Person>();
     for (const t of tree.byId.values()) {
       if (!tree.visible.get(t.id) || !t.assignee || t.assignee === this.userId) continue;
-      const p = by.get(t.assignee) ?? { id: t.assignee, name: this.personName(t.assignee), count: 0 };
+      const p = by.get(t.assignee) ?? { id: t.assignee, name: this.personLabel(t.assignee), count: 0 };
       p.count++;
       by.set(t.assignee, p);
     }
@@ -605,8 +620,9 @@ export class Engine {
           archived: prefs.archived,
           important: t.important,
           assignee: t.assignee,
-          assigneeName: t.assignee ? this.personName(t.assignee) : undefined,
+          assigneeName: t.assignee ? this.personLabel(t.assignee) : undefined,
           assignedToOther: !!t.assignee && t.assignee !== this.userId,
+          mine: !shared || t.assignee === this.userId,
           ...this.doneInfo(t),
           ...this.reminderDays(t.id),
         });
@@ -790,17 +806,17 @@ export class Engine {
   }
 
   private requireEditable(listId: string): void {
-    if (!this.canEdit(listId)) throw new Error(this.role(listId) === 'operator' ? 'an operator can tick tasks off, assign them and change dates and notes, not this' : 'this list is read-only for you');
+    if (!this.canEdit(listId)) throw new Error(this.role(listId) === 'helper' ? 'a helper can tick tasks off, assign them and change dates and notes, not this' : 'this list is read-only for you');
   }
 
-  /** For what an operator may do as well as an editor: ticking, dates, notes, giving a task to someone. */
+  /** For what a helper may do as well as an editor: ticking, dates, notes, giving a task to someone. */
   private requireWork(listId: string): void {
     if (!this.canWork(listId)) throw new Error('this list is read-only for you');
   }
 
-  /** For changing particular fields of a task: an editor may change any, an operator only OPERATOR_TASK_FIELDS. */
+  /** For changing particular fields of a task: an editor may change any, a helper only HELPER_TASK_FIELDS. */
   private requireFields(listId: string, fields: string[]): void {
-    if (this.role(listId) === 'operator' && fields.every((f) => OPERATOR_TASK_FIELDS.has(f))) return;
+    if (this.role(listId) === 'helper' && fields.every((f) => HELPER_TASK_FIELDS.has(f))) return;
     this.requireEditable(listId);
   }
 
@@ -921,7 +937,7 @@ export class Engine {
     }
   }
 
-  addTask(listId: string, title: string, opts: { parent?: string | null; index?: number; url?: string | null; description?: string; due?: string | null; repeat?: TaskRepeat; repeatEvery?: number; repeatDays?: number[] } = {}): string | null {
+  addTask(listId: string, title: string, opts: { parent?: string | null; index?: number; url?: string | null; description?: string; due?: string | null; repeat?: TaskRepeat; repeatEvery?: number; repeatDays?: number[]; assignee?: string } = {}): string | null {
     this.requireEditable(listId);
     const parent = opts.parent ?? null;
     if (parent !== null) {
@@ -938,6 +954,7 @@ export class Engine {
     if (opts.url) extra.push(['url', opts.url]);
     if (opts.description) extra.push(['description', opts.description]);
     if (opts.due) extra.push(['due_date', opts.due]);
+    if (opts.assignee && this.assignable(listId).some((p) => p.userId === opts.assignee)) extra.push(['assignee', opts.assignee]);
     if (opts.repeat) {
       extra.push(['repeat', opts.repeat], ['repeat_every', opts.repeatEvery ?? 1]);
       if (opts.repeatDays?.length) extra.push(['repeat_days', opts.repeatDays]);
@@ -953,13 +970,13 @@ export class Engine {
    * Add several tasks (or subtasks, with `parent`) in the order given: as a block at the top of the list, or at the
    * end of the subtasks of `parent`. Returns the ids created, in that order; any that could not be placed are skipped.
    */
-  addMany(listId: string, titles: string[], opts: { parent?: string | null } = {}): string[] {
+  addMany(listId: string, titles: string[], opts: { parent?: string | null; assignee?: string } = {}): string[] {
     const parent = opts.parent ?? null;
     // Each new top-level task goes above the last, so adding them last-first leaves the block in the order given.
     const order = parent === null ? [...titles].reverse() : titles;
     const ids: string[] = [];
     for (const t of order) {
-      const id = this.addTask(listId, t, { parent });
+      const id = this.addTask(listId, t, { parent, assignee: opts.assignee });
       if (id) ids.push(id);
     }
     return parent === null ? ids.reverse() : ids;
@@ -970,7 +987,7 @@ export class Engine {
    * (the task the person is looking inside), in its own order: each task with everything
    * nested under it, and which are already done. Returns every id created, at every level, so the whole import can be undone at once.
    */
-  addOutline(listId: string, nodes: OutlineNode[], under: string | null = null): string[] {
+  addOutline(listId: string, nodes: OutlineNode[], under: string | null = null, assignee?: string): string[] {
     this.requireEditable(listId);
     if (under !== null) {
       const p = this.task(under);
@@ -978,7 +995,7 @@ export class Engine {
     }
     const ids: string[] = [];
     const add = (node: OutlineNode, parent: string | null): void => {
-      const id = this.addTask(listId, node.title, { parent });
+      const id = this.addTask(listId, node.title, { parent, assignee });
       if (!id) return; // could not be placed: what hangs below it cannot be either
       ids.push(id);
       for (const child of node.children) add(child, id);
@@ -1204,9 +1221,9 @@ export class Engine {
    * Remove every finished task at one level of a list (the top, or the subtasks of `parent`); what is under them goes
    * with them. Returns how many, and an undo that brings them back.
    */
-  clearFinished(listId: string, parent: string | null = null): { count: number; undo: () => void } {
+  clearFinished(listId: string, parent: string | null = null, only?: string[]): { count: number; undo: () => void } {
     this.requireEditable(listId);
-    const ids = this.tasks(listId, parent, 'manual').filter((t) => t.completed).map((t) => t.id);
+    const ids = this.tasks(listId, parent, 'manual').filter((t) => t.completed && (!only || only.includes(t.id))).map((t) => t.id);
     return { count: ids.length, undo: this.deleteMany(ids) };
   }
 
@@ -1402,12 +1419,12 @@ export class Engine {
     return { next: first.next, also, reopened, subsTicked, subsUnticked, remindersMoved, undo: () => [...undos].reverse().forEach((u) => u()) };
   }
 
-  /** The people a task in this list can be given to (the owner, editors and operators), me first; empty on a list that is not shared. */
+  /** The people a task in this list can be given to (the owner, editors and helpers), me first; empty on a list that is not shared. */
   assignable(listId: string): { userId: string; name: string }[] {
     const info = this.lists.get(listId);
     if (!info || (info.members.length === 0 && info.role === 'owner')) return [];
-    const people = [info.owner, ...info.members.filter((m) => m.role === 'editor' || m.role === 'operator')];
-    const out = people.map((m) => ({ userId: m.userId, name: this.personName(m.userId) }));
+    const people = [info.owner, ...info.members.filter((m) => m.role === 'editor' || m.role === 'helper')];
+    const out = people.map((m) => ({ userId: m.userId, name: this.personLabel(m.userId) }));
     return out.sort((a, b) => Number(b.userId === this.userId) - Number(a.userId === this.userId) || a.name.localeCompare(b.name));
   }
 
@@ -1539,7 +1556,7 @@ export class Engine {
   overwrite(type: string, id: string, field: string, value: unknown): void {
     const listId = this.listOf.get(key(type, id));
     if (!listId) throw new Error('that item is no longer available');
-    const allowed = type === TYPE_LIST ? this.role(listId) === 'owner' : this.canEdit(listId) || (type === TYPE_TASK && this.role(listId) === 'operator' && OPERATOR_TASK_FIELDS.has(field)) || (type !== TYPE_TASK && this.canWork(listId));
+    const allowed = type === TYPE_LIST ? this.role(listId) === 'owner' : this.canEdit(listId) || (type === TYPE_TASK && this.role(listId) === 'helper' && HELPER_TASK_FIELDS.has(field)) || (type !== TYPE_TASK && this.canWork(listId));
     if (!allowed) {
       throw new Error('you can no longer change that');
     }
@@ -1809,7 +1826,22 @@ export class Engine {
   // -------------------------------------------------------------------- sync
 
   /** Push the outbox, then pull. Concurrent calls are merged into one follow-up run. */
+  /**
+   * Stop talking to the server (nothing is sent or fetched) until the page is reloaded: it is not the build the server
+   * runs, and an old page sending changes to a newer server can damage lists. Edits made meanwhile are kept on the
+   * device, so the reloaded page sends them.
+   */
+  pauseSync(): void {
+    this.syncPaused = true;
+    clearTimeout(this.syncTimer);
+  }
+  get syncIsPaused(): boolean {
+    return this.syncPaused;
+  }
+  private syncPaused = false;
+
   sync(): Promise<void> {
+    if (this.syncPaused) return this.inflight ?? Promise.resolve();
     if (this.inflight) {
       this.again = true;
       return this.inflight;

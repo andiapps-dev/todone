@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"todone-web-api/internal/api"
 	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
 )
@@ -18,6 +19,8 @@ import (
 //
 //	POST /__test/pass?now=2026-11-23T19:00:00Z   run one scheduler pass as if it were that moment;
 //	                                             replies {"sent":[{"user":"sam","title":"...","id":"..."}]}
+//	POST /__test/build?id=1.9.0-other            make the server report that build, as if it had just been redeployed
+//	                                             (an empty id restores nothing: ask for the real id from /build.json)
 
 // recorder stands in for the push services: it records what would have been delivered, and to whom.
 type recorder struct {
@@ -51,7 +54,7 @@ func (r *recorder) take() []sentNote {
 const endpointPrefix = "https://push.test/"
 
 // withSchedulerHook returns a handler that serves /__test/pass and passes everything else to next.
-func withSchedulerHook(st *store.Store, next http.Handler) http.Handler {
+func withSchedulerHook(st *store.Store, srv *api.Server, next http.Handler) http.Handler {
 	rec := &recorder{}
 	var mu sync.Mutex // one pass at a time, and the clock it reads is the one that pass set
 	var now time.Time
@@ -72,6 +75,10 @@ func withSchedulerHook(st *store.Store, next http.Handler) http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"sent": rec.take()})
+	})
+	mux.HandleFunc("POST /__test/build", func(w http.ResponseWriter, r *http.Request) {
+		srv.SetBuild(r.URL.Query().Get("id"))
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.Handle("/", next)
 	return mux

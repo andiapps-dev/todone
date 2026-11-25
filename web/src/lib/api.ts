@@ -56,7 +56,7 @@ export interface Member {
 export interface ListInfo {
   id: string;
   owner: Member;
-  role: 'owner' | 'editor' | 'operator' | 'viewer';
+  role: 'owner' | 'editor' | 'helper' | 'viewer';
   version: number;
   members: Member[];
 }
@@ -125,26 +125,42 @@ export interface ApiOptions {
   base?: string;
   headers?: Record<string, string>;
   fetch?: typeof fetch;
+  /** This page's build, sent with every request so the server can refuse writes from a page that is not its build. */
+  clientBuild?: string;
+  /** Told, after every reply, which release and build of the server answered (see lib/buildcheck.ts). */
+  onServer?: (info: { build: string | null; version: string | null }) => void;
 }
 
 export class Api {
   readonly base: string;
   private readonly headers: Record<string, string>;
   private readonly fetchFn: typeof fetch;
+  private readonly onServer?: ApiOptions['onServer'];
+  private readonly clientBuild?: string;
 
   constructor(opts: ApiOptions = {}) {
     this.base = opts.base ?? '';
     this.headers = opts.headers ?? {};
     this.fetchFn = opts.fetch ?? ((...a) => fetch(...a));
+    this.onServer = opts.onServer;
+    this.clientBuild = opts.clientBuild;
   }
 
   /** Raw fetch with the same base URL and credentials (used by the live-update stream). */
-  raw(path: string, init: RequestInit = {}): Promise<Response> {
-    return this.fetchFn(this.base + path, {
+  async raw(path: string, init: RequestInit = {}): Promise<Response> {
+    const res = await this.fetchFn(this.base + path, {
       credentials: 'same-origin',
       ...init,
-      headers: { ...this.headers, ...(init.headers as Record<string, string> | undefined) },
+      headers: { ...(this.clientBuild ? { 'X-ToDone-Client-Build': this.clientBuild } : {}), ...this.headers, ...(init.headers as Record<string, string> | undefined) },
     });
+    if (this.onServer) {
+      try {
+        this.onServer({ build: res.headers.get('X-ToDone-Build'), version: res.headers.get('X-ToDone-Version') });
+      } catch {
+        /* a reply must never fail because of what is done with its headers */
+      }
+    }
+    return res;
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -195,7 +211,7 @@ export class Api {
   async members(listId: string): Promise<Member[]> {
     return (await this.call<{ members: Member[] }>('GET', `/api/lists/${listId}/members`)).members;
   }
-  share = (listId: string, username: string, role: 'editor' | 'operator' | 'viewer') =>
+  share = (listId: string, username: string, role: 'editor' | 'helper' | 'viewer') =>
     this.call<void>('PUT', `/api/lists/${listId}/members/${encodeURIComponent(username)}`, { role });
   /** Tell the server which time zone this device is in (it re-times reminders that follow me). */
   reportZone = (tz: string) => this.call<{ changed: boolean }>('PUT', '/api/settings/zone', { tz });

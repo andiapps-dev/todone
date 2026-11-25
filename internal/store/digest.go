@@ -57,7 +57,7 @@ type DigestTask struct {
 
 // DigestTasks returns what a person should hear about on `today` (their local day): their open tasks due that day
 // or earlier, oldest first. Only tasks they can see count (owner or member of a live list, and no deleted task above
-// it), and a task given to someone else on a shared list is not theirs to be reminded of.
+// it), and of those only what is theirs, as "Me" shows it in the app: assigned to them, or on a list only they use.
 func (s *Store) DigestTasks(ctx context.Context, userID, today string) ([]DigestTask, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT t.id::text, t.list_id::text, COALESCE(t.fields->'title'->>'value',''), COALESCE(l.fields->'name'->>'value',''), t.fields->'due_date'->>'value'
@@ -70,7 +70,7 @@ LEFT JOIN entities pt ON pt.type='task' AND pt.id = (t.fields->'parent_id'->>'va
   AND COALESCE((t.fields->'deleted'->>'value')::boolean, false) = false
   AND COALESCE((t.fields->'completed'->>'value')::boolean, false) = false
   AND COALESCE((l.fields->'deleted'->>'value')::boolean, false) = false
-`+ancestorsLive()+`  AND (t.fields->'assignee'->>'value' IS NULL OR t.fields->'assignee'->>'value' = $1)
+`+ancestorsLive()+`  AND (t.fields->'assignee'->>'value' = $1 OR NOT EXISTS (SELECT 1 FROM list_members sm WHERE sm.list_id = t.list_id))
   AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = $1::uuid)
        OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = $1::uuid))
 ORDER BY t.fields->'due_date'->>'value', t.id

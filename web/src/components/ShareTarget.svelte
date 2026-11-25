@@ -193,7 +193,7 @@
       <button class="btn" onclick={() => app.finishShare(`#/l/${done!.listId}/t/${done!.taskId}`)}>Open it</button>
       <button class="btn" onclick={() => app.finishShare()}>Done</button>
     </div>
-    <button class="link-btn small" onclick={() => app.finishShare('#/connect')}>Change where shared things go</button>
+    <button class="link-btn small" onclick={() => app.finishShare('#/settings/sharing')}>Change where shared things go</button>
   </section>
 {:else}
   <TopBar title="Save to a list">

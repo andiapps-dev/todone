@@ -16,6 +16,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"todone-web-api/internal/auth"
@@ -46,6 +47,9 @@ type Server struct {
 	httpsSite bool
 	// dev: this is the dev instance, so the app is served with its own name and red icons (see devskin).
 	dev bool
+	// build identifies the web app this server serves (see SetApp). Every API reply carries it, so an open page can
+	// tell it is not the one the server now serves.
+	build atomic.Value // string
 }
 
 func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
@@ -66,7 +70,30 @@ func (s *Server) SetDev(dev bool) { s.dev = dev }
 
 // SetApp supplies the built PWA (index.html, assets/, sw.js, manifest...). When
 // it contains an index.html it is served at the site root.
-func (s *Server) SetApp(fsys fs.FS) { s.app = fsys }
+func (s *Server) SetApp(fsys fs.FS) {
+	s.app = fsys
+	s.build.Store(readBuildID(fsys))
+}
+
+// readBuildID is the build identity written next to the built app (build.json, by the web build): one value per build,
+// compiled into the page as well, so the page and the server can tell whether they came from the same build. It is
+// empty when there is no built app or the file is missing or unreadable, and then nothing is compared.
+func readBuildID(fsys fs.FS) string {
+	b, err := fs.ReadFile(fsys, "build.json")
+	if err != nil {
+		return ""
+	}
+	var v struct {
+		Build string `json:"build"`
+	}
+	if json.Unmarshal(b, &v) != nil || len(v.Build) > 64 {
+		return ""
+	}
+	return v.Build
+}
+
+// SetBuild overrides the build identity the server reports (tests: it lets a running server look like a newer build).
+func (s *Server) SetBuild(id string) { s.build.Store(id) }
 
 func (s *Server) hasApp() bool {
 	if s.app == nil {
@@ -176,6 +203,26 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
+			// Which release and build answered, on every reply (errors included), so a page that is not the same build
+			// can say so at once instead of carrying on and saving things the way an older version did.
+			h.Set("X-ToDone-Version", version.Version)
+			if b, _ := s.build.Load().(string); b != "" {
+				h.Set("X-ToDone-Build", b)
+			}
+		}
+		// A page that says which build it is, and is not the build this server runs, may look (GET) but not sync or write (any other method): an old page
+		// saving to a newer server (or the other way round) is how lists get damaged. Reading is allowed so the page
+		// can learn why and tell the person. Pages that do not say (older apps, the extension, the API itself) are not
+		// affected.
+		if cb := r.Header.Get("X-ToDone-Client-Build"); cb != "" && strings.HasPrefix(r.URL.Path, "/api/") {
+			if b, _ := s.build.Load().(string); b != "" && cb != b {
+				switch r.Method {
+				case http.MethodGet, http.MethodHead, http.MethodOptions:
+				default:
+					writeErr(w, http.StatusUpgradeRequired, "this page is out of date: reload it")
+					return
+				}
+			}
 		}
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -406,8 +453,8 @@ func (s *Server) shareWith(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Role != "editor" && req.Role != "operator" && req.Role != "viewer" {
-		writeErr(w, http.StatusBadRequest, "role must be editor, operator or viewer")
+	if req.Role != "editor" && req.Role != "helper" && req.Role != "viewer" {
+		writeErr(w, http.StatusBadRequest, "role must be editor, helper or viewer")
 		return
 	}
 	me := auth.User(r.Context())

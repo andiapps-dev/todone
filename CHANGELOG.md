@@ -5,15 +5,59 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
-## [1.9.0] — 2026-11-24 — Links into other apps, simpler task details, and the Operator role
+## [1.10.0] — 2026-11-24 — A Settings screen, and Me means only yours
 
-- **A new role for shared lists: Operator.** Between "Can edit" and "View only". An operator works on the tasks that are
+- **"Me" now shows only what is yours.** On Today, Upcoming, Important and inside a shared list, it shows tasks
+  assigned to you, plus everything on lists only you use (those cannot be assigned, and nobody else could be doing
+  them). Before, it also showed every unassigned task on shared lists, including other people's. If a chore is really
+  someone's, assign it to them; unassigned ones show under Everyone.
+  - The Everyone / Me choice now appears on every shared list, and on those pages whenever something is not yours.
+  - A task added inside a shared list while Me or a person's name is showing is assigned to you or to them, so it does
+    not disappear as you add it (this does not apply to tasks added by voice).
+  - The Today, Upcoming and Important counts on the home page and sidebar follow Me, so they match their pages. The
+    numbers on each list still count the whole list.
+  - The morning summary follows the same rule, so an unassigned task on a shared list is no longer in anyone's
+    summary, its owner's included.
+  - Dragging to reorder is off while only some of a list is showing, where it could put a task in the wrong place.
+  - Nothing that acts on many tasks reaches ones that are not showing. While filtered, Clear done removes only the
+    finished tasks that are yours (or the picked person's) and its count says how many; Select all picks only those;
+    Check all, Uncheck all and Move done to bottom are offered with Everyone only; changing what is showing ends a
+    selection. Before, Clear done under Me could delete other people's finished tasks.
+- **There is a Settings screen**, opened from the account menu. It gathers what was in three places:
+  - **Your day**: notifications on or off, the morning summary and the time it is sent (7:00 unless you change it, and
+    each person has their own), quiet hours, snooze length and your time zone.
+  - **This device**: turning notifications on here, sending a test, and the messages about activity on shared lists.
+  - **Appearance**: Automatic, Light or Dark.
+  - **Saving into ToDone**: which list shared things go to.
+
+  The account menu is shorter for it: Appearance and Notifications gave way to Settings. The morning summary time is not
+  new, but it was easy to miss at the bottom of the Notifications screen. "Save links & connect apps" still makes the
+  connection codes. Old links to Notifications open Settings.
+
+## [1.9.0] — 2026-11-24 — Links into other apps, simpler task details, and the Helper role
+
+- **An open page now says so, loudly, when it is not the same build as the server.** A page that stays open keeps running
+  the code it loaded with, so after ToDone is updated an old page could keep saving things the old way to a server that
+  expects the new way (this is probably what made an item appear twice on one screen while another person edited it,
+  until the page was refreshed). Now every reply from the server says which build answered, and a page that is not that build
+  shows a message in the middle of the screen that cannot be dismissed ("ToDone has been updated … Reload now"), with
+  everything behind it switched off. It stops sending changes at once, the server also refuses writes from a page that
+  says it is a different build, and what was done on the page is kept and sent after the reload. If reloading does not
+  help (the browser keeps serving old files), it offers to clear them, which touches no lists. It works between two
+  builds of the same number too, which is what a rebuild for dev is.
+- **A person is named the same way everywhere.** A task given to you showed "You" on your screen and your name on
+  everyone else's, and the Assigned-to list said "Me". It now shows your name (and "David (you)" in the Assigned-to
+  list, as the People list already did). Sentences that speak to you ("You added…") are unchanged.
+- **A list's menu no longer offers "List appearance…" to anyone but its owner.** Only the owner can change a list's
+  colour and icon, so for everyone else it opened a page that said they could not. Pin, Archive, Sort and Copy stay,
+  since those are each person's own.
+- **A new role for shared lists: Helper.** Between Editor and Viewer. A helper works on the tasks that are
   already there, and nothing else: they can **tick and untick** them (repeating ones too), **be given tasks and give
   them to anyone on the list**, **set due dates** and **edit notes**. They cannot add, delete, rename, move, reorder,
   star, link or repeat anything, and cannot save a link into the list. Choose it in People, next to the person; it says
-  what each role means as you choose. The operator's screen simply has no add bar, drag handles or stars, a shorter menu
-  and details with only what they can change, and the list says "operator · shared by …". It also answers "I can't
-  assign a task to someone who only has view access": make them an operator, who can be given tasks and finish them.
+  what each role means as you choose. The helper's screen simply has no add bar, drag handles or stars, a shorter menu
+  and details with only what they can change, and the list says "helper · shared by …". It also answers "I can't
+  assign a task to someone who only has view access": make them a helper, who can be given tasks and finish them.
   The server enforces it however a request is made, and a role change reaches the person's screen by itself. **Deploy the
   server and the web app together** (the database gets a new migration).
 - **A task's link can be a link into another app**, not only a web page: `nn://note/69d90b5a50197fd9aac516dd` opens

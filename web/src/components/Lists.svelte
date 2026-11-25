@@ -36,8 +36,10 @@
   const counts = $derived.by(() => {
     app.version;
     app.nowMs;
-    const items = app.engine!.searchIndex();
-    const review = reviewItems(items);
+    const every = app.engine!.searchIndex();
+    const review = reviewItems(every);
+    // The counts match what the page they lead to will show: with Me chosen, only mine.
+    const items = app.justMe ? every.filter((i) => i.mine) : every;
     const day = app.today();
     const upcoming = upcomingGroups(items, day).reduce((n, g) => n + g.items.length, 0);
     return { today: todayItems(items, day).length + overdueItems(items, day).length, overdue: overdueItems(items, day).length, upcoming, important: importantItems(items).length, review: review.length, reviewList: review[0]?.listId ?? '' };
@@ -109,7 +111,7 @@
         {:else}
           {l.stats.tasksLeft} left{#if l.stats.overdue > 0}<span class="overdue">&nbsp;·&nbsp;{l.stats.overdue} overdue</span>{/if}
         {/if}
-        {#if l.role === 'viewer'}<span class="dim">&nbsp;·&nbsp;view only</span>{:else if l.role === 'operator'}<span class="dim">&nbsp;·&nbsp;operator</span>{/if}
+        {#if l.role === 'viewer'}<span class="dim">&nbsp;·&nbsp;viewer</span>{:else if l.role === 'helper'}<span class="dim">&nbsp;·&nbsp;helper</span>{/if}
       </span>
       {#if l.stats.tasks > 0}<span class="bar" aria-hidden="true"><i style:width="{l.stats.percent}%"></i></span>{/if}
     </a>

@@ -57,7 +57,7 @@ const rowOf = (title: string) => ui.$$('li.task').find((li) => li.textContent!.i
 describe('giving a task to someone', () => {
   it('lists the owner and editors (not viewers), me first', async () => {
     const e = await shared();
-    expect(e.assignable(list).map((p) => p.name)).toEqual(['You', 'Kim', 'Olga']);
+    expect(e.assignable(list).map((p) => p.name)).toEqual(['Sam', 'Kim', 'Olga']); // my own name, like everyone's, and first
   });
 
   it('is not offered on a list that is not shared', async () => {
@@ -74,7 +74,7 @@ describe('giving a task to someone', () => {
     const e = await shared();
     await ui.openDetails(rowOf('Dishes'));
     const sel = ui.$<HTMLSelectElement>('select[aria-label="Assigned to"]')!;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['Nobody', 'Me', 'Kim', 'Olga']);
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['Nobody', 'Sam (you)', 'Kim', 'Olga']); // my name, marked as me, as the People list marks it
     sel.value = KIM;
     sel.dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
@@ -82,6 +82,17 @@ describe('giving a task to someone', () => {
     await ui.go(`#/l/${list}`);
     expect(rowOf('Dishes').textContent).toContain('👤 Kim');
     expect(rowOf('Laundry').querySelector('.chip-s.mine')).not.toBeNull();
+    // A task given to me says my name, as it does on the screen of whoever gave it, not "You" here and a name there.
+    expect(rowOf('Laundry').querySelector('.chip-s.mine')!.textContent).toContain('Sam');
+    expect(rowOf('Laundry').querySelector('.chip-s.mine')!.textContent).not.toContain('You');
+  });
+
+  it('names people the same way for everyone: personLabel is a name, personName is for sentences', async () => {
+    const e = await shared();
+    expect(e.personLabel(ME)).toBe('Sam');
+    expect(e.personLabel(KIM)).toBe('Kim');
+    expect(e.personName(ME)).toBe('You'); // "You added…", "Last changed by You"
+    expect(e.personLabel('99999999-9999-4999-8999-999999999999')).toBe('Someone');
   });
 
   it('can be taken back', async () => {
@@ -108,11 +119,11 @@ describe('Everyone / Me on a shared list', () => {
     }
   });
 
-  it("hides what is given to someone else, keeps mine and nobody's, and shows everything again", async () => {
+  it("shows only what is assigned to me, and everything again", async () => {
     await shared();
     expect(ui.$$('li.task')).toHaveLength(3);
     await ui.click(tab('Me'));
-    expect(ui.$$('li.task').map((li) => li.querySelector('.title')!.textContent).sort()).toEqual(['Dishes', 'Laundry']);
+    expect(ui.$$('li.task').map((li) => li.querySelector('.title')!.textContent).sort()).toEqual(['Laundry']);
     await ui.click(tab('Everyone'));
     expect(ui.$$('li.task')).toHaveLength(3);
   });
@@ -120,15 +131,15 @@ describe('Everyone / Me on a shared list', () => {
   it('is not offered on a list that is not shared', async () => {
     ui = await boot();
     await ui.add('New list name', 'Mine');
-    expect(ui.$('.tabs')).toBeNull();
+    expect(ui.$('.seg')).toBeNull();
     await ui.click(ui.$('button[aria-label="List options"]'));
     expect(ui.find('[role="menuitemcheckbox"]', 'Only my tasks')).toBeNull();
   });
 
-  it('is not offered when nothing in the list is given to someone else', async () => {
+  it('is offered on any shared list, also when nothing is given to someone else', async () => {
     const e = await shared();
     e.setAssignee(t2, null);
     await ui.settle();
-    expect(ui.$('.tabs')).toBeNull();
+    expect(tab('Me')).not.toBeNull();
   });
 });

@@ -19,6 +19,8 @@ export interface SearchItem {
   assignee?: string | null;
   assigneeName?: string;
   assignedToOther?: boolean;
+  /** What "Me" shows: assigned to me, or on a list only I use. */
+  mine?: boolean;
   /** Starred; shared by everyone on the list. */
   important?: boolean;
   /** Local dates (YYYY-MM-DD) of this person's reminders on the task that they have not acknowledged. */

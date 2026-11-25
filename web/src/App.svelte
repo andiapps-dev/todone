@@ -5,7 +5,7 @@
   import InstallHelp from './components/InstallHelp.svelte';
   import ListView from './components/ListView.svelte';
   import Lists from './components/Lists.svelte';
-  import Notifications from './components/Notifications.svelte';
+  import Settings from './components/Settings.svelte';
   import Admin from './components/Admin.svelte';
   import Trash from './components/Trash.svelte';
   import Stats from './components/Stats.svelte';
@@ -15,6 +15,7 @@
   import ShareTarget from './components/ShareTarget.svelte';
   import TaskView from './components/TaskView.svelte';
   import Toast from './components/Toast.svelte';
+  import VersionMismatch from './components/VersionMismatch.svelte';
   import Sheet from './components/Sheet.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { onMount } from 'svelte';
@@ -89,8 +90,8 @@
       <ShareTarget payload={app.share} />
     {:else if app.route.name === 'connect'}
       <Connect />
-    {:else if app.route.name === 'notifications'}
-      <Notifications />
+    {:else if app.route.name === 'settings'}
+      <Settings section={app.route.section} />
     {:else if app.route.name === 'stats'}
       <Stats />
     {:else if app.route.name === 'trash'}
@@ -148,3 +149,5 @@
   <!-- Spoken by screen readers, never shown: what a key did that does not show anywhere else. -->
   <div class="sr-only" role="status" aria-live="polite">{app.live}</div>
 </div>
+<!-- Outside the shell, which is switched off while this is up: this is the one thing on the page that can be used. -->
+{#if app.buildMismatch}<VersionMismatch />{/if}

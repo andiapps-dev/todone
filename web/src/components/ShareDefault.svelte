@@ -68,7 +68,7 @@
 </script>
 
 <section class="share-pref" aria-label="Where shared things go">
-  <h2 class="connect-h">Where shared things go</h2>
+  <h3 class="connect-h">Where shared things go</h3>
   <p class="dim small">When you share a link to ToDone from your phone, or use the browser extension.</p>
   {#if state_ === 'offline'}<p class="dim small" role="status">These settings need a connection; showing what this device last knew.</p>{/if}
 
