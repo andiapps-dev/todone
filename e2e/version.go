@@ -49,9 +49,11 @@ func versionScenarios() {
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "everything is sent while the page matches the server")
 	check(waitJS(sam, `!document.querySelector('.mismatch-card')`, time.Second), "and nothing is said")
 
-	// The server is redeployed as a different build; the page open in this browser does not know.
-	setServerBuild("changed-" + real)
+	// The server is redeployed as a different build; the page open in this browser does not know. The task is typed
+	// first and the build changed before it is sent (an edit waits a moment): the other way round, any background sync
+	// could put the dialog up in the middle of the typing, and then there would be no task to keep.
 	typeInto(sam, `input[aria-label="New task"]`, "Written by an old page")
+	setServerBuild("changed-" + real)
 
 	check(waitJS(sam, `!!document.querySelector('.mismatch-card[role="alertdialog"]')`, 15*time.Second), "the page says so as soon as it is told")
 	var text string

@@ -231,15 +231,15 @@ describe('importing inside a task', () => {
     await ui.clickText('[role="menuitem"]', 'Import here');
   };
 
-  it('puts the outline under the task you are in, after what is there, and Undo removes it', async () => {
+  it('puts the outline under the task you are in, above what is there, and Undo removes it', async () => {
     const t = await inside();
     await openHere();
     expect(ui.$('.sheet h2')!.textContent).toBe('Import under “Party”');
     await paste('- Cake\n  - Candles\n- Drinks');
     await ui.click(ui.find('button', 'Import 3 items'));
     expect(t.e.tasks(t.list, null).map((x) => x.title)).toEqual(['Party']); // nothing added at the top of the list
-    expect(t.e.tasks(t.list, t.party, 'manual').map((x) => x.title)).toEqual(['Existing', 'Cake', 'Drinks']);
-    const cake = t.e.tasks(t.list, t.party, 'manual')[1];
+    expect(t.e.tasks(t.list, t.party, 'manual').map((x) => x.title)).toEqual(['Cake', 'Drinks', 'Existing']);
+    const cake = t.e.tasks(t.list, t.party, 'manual')[0];
     expect(t.e.tasks(t.list, cake.id, 'manual').map((x) => x.title)).toEqual(['Candles']);
     await ui.click(ui.$('.toast button'));
     expect(t.e.tasks(t.list, t.party, 'manual').map((x) => x.title)).toEqual(['Existing']);

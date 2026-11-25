@@ -115,8 +115,9 @@ LIMIT 5000`, pq.Array(listIDs))
 	return out, rows.Err()
 }
 
-// firstPosition is the smallest position among the live tasks under a parent (or at the top of a list).
-func (s *Store) firstPosition(ctx context.Context, listID, parentID string) (string, error) {
+// edgePosition is the smallest position among the live tasks under a parent (or at the top of a list), or the largest
+// with last.
+func (s *Store) edgePosition(ctx context.Context, listID, parentID string, last bool) (string, error) {
 	q := `SELECT COALESCE(fields->'position'->>'value','') FROM entities
 WHERE type='task' AND list_id=$1 AND COALESCE((fields->'deleted'->>'value')::boolean, false) = false AND `
 	args := []any{listID}
@@ -131,17 +132,34 @@ WHERE type='task' AND list_id=$1 AND COALESCE((fields->'deleted'->>'value')::boo
 		return "", err
 	}
 	defer rows.Close()
-	first := ""
+	edge := ""
 	for rows.Next() {
 		var p string
 		if err := rows.Scan(&p); err != nil {
 			return "", err
 		}
-		if p != "" && (first == "" || p < first) { // plain string order, as the clients use
-			first = p
+		if p != "" && (edge == "" || (p > edge) == last) { // plain string order, as the clients use
+			edge = p
 		}
 	}
-	return first, rows.Err()
+	return edge, rows.Err()
+}
+
+// firstPosition is where the top of the tasks under a parent is.
+func (s *Store) firstPosition(ctx context.Context, listID, parentID string) (string, error) {
+	return s.edgePosition(ctx, listID, parentID, false)
+}
+
+// addsAtBottom reports whether this person has set what they add to this list to go at the end (their own setting,
+// changed with the button in the app's add box).
+func (s *Store) addsAtBottom(ctx context.Context, userID, listID string) (bool, error) {
+	var bottom bool
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((fields->'add_bottom'->>'value')::boolean, false) FROM entities
+WHERE type='listpref' AND id=$1`, merge.ListPrefID(userID, listID)).Scan(&bottom)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return bottom, err
 }
 
 // CaptureSay adds what a sentence asks for: items to a list, or as subtasks of a task, at the top, in
@@ -321,6 +339,22 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 		res.ListID = uuid.NewString()
 	}
 
+	// Which end of the list the items go to. What cannot be placed, and the note asking for a look, stay on top
+	// where they are noticed.
+	bottom := false
+	if !toReview && newList == "" {
+		var err error
+		if bottom, err = s.addsAtBottom(ctx, userID, res.ListID); err != nil {
+			return SayRes{}, err
+		}
+	}
+	placed := func() string { // where(), saying so when it is not the top, as it is then out of sight in a long list
+		if bottom {
+			return "the bottom of " + where()
+		}
+		return where()
+	}
+
 	var changes []merge.Change
 	text200 := truncate(text, 300)
 
@@ -346,7 +380,7 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 		if toReview {
 			what = "I put the items under this task, because I could not tell where they belong. Move them where they should go, then complete this task."
 		} else {
-			what = fmt.Sprintf("I added the items to %s. If that is wrong, move them, then complete this task.", where())
+			what = fmt.Sprintf("I added the items to %s. If that is wrong, move them, then complete this task.", placed())
 		}
 		note := fmt.Sprintf("Heard: “%s”\nUnderstood as: %s\n", text200, strings.Join(plan.Items, "; "))
 		for _, d := range doubts {
@@ -369,22 +403,25 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 		)
 	}
 
-	// 2. The items, at the top, in the order said, above whatever is already there.
-	first := ""
+	// 2. The items, in the order said, above whatever is already there (or below it, if this person adds at the end).
+	edge := ""
 	if newList == "" && !(toReview) {
 		var err error
-		if first, err = s.firstPosition(ctx, res.ListID, res.ParentID); err != nil {
+		if edge, err = s.edgePosition(ctx, res.ListID, res.ParentID, bottom); err != nil {
 			return SayRes{}, err
 		}
 	}
 	keys := make([]string, n)
-	next := first
-	for i := n - 1; i >= 0; i-- {
-		k, err := fracindex.Between("", next)
+	for i := range keys {
+		at, a, b := n-1-i, "", edge // from the last item up, each above the one before
+		if bottom {
+			at, a, b = i, edge, "" // from the first item down, each below the one before
+		}
+		k, err := fracindex.Between(a, b)
 		if err != nil {
 			return SayRes{}, err
 		}
-		keys[i], next = k, k
+		keys[at], edge = k, k
 	}
 	if newList != "" {
 		changes = append(changes, merge.Change{Type: merge.TypeList, ID: res.ListID, Fields: map[string]merge.FieldState{
@@ -454,9 +491,9 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 			res.Message = fmt.Sprintf("I couldn't match “%s” to one of your lists or tasks, so I put %s in “%s” and will remind you in 5 minutes to review it.", plan.Unfound, what, reviewName)
 		}
 	case review:
-		res.Message = fmt.Sprintf("Added %s to %s. I wasn't completely sure, so I added a note in “%s” and will remind you in 5 minutes to check it.", what, where(), reviewName)
+		res.Message = fmt.Sprintf("Added %s to %s. I wasn't completely sure, so I added a note in “%s” and will remind you in 5 minutes to check it.", what, placed(), reviewName)
 	default:
-		res.Message = fmt.Sprintf("Added %s to %s.", what, where())
+		res.Message = fmt.Sprintf("Added %s to %s.", what, placed())
 	}
 	res.Message += whenSummary(spoken, loc)
 	return res, nil

@@ -128,11 +128,13 @@ self.addEventListener('notificationclick', (event) => {
       for (const c of all) {
         if ('focus' in c) {
           await c.focus();
-          if (url && 'navigate' in c) {
+          if (url) {
             try {
+              if (!('navigate' in c)) throw new Error('cannot redirect');
               await c.navigate(url);
             } catch {
-              /* some browsers refuse; focusing is enough */
+              // Some browsers will not redirect a window that is already open (iPhones among them): ask the page to go.
+              c.postMessage({ type: 'open', url });
             }
           }
           return;

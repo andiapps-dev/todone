@@ -67,7 +67,7 @@ body {
   max-width: 640px;
   margin: 0 auto;
   min-height: 100dvh;
-  padding: env(safe-area-inset-top) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 120px) calc(env(safe-area-inset-left) + 16px);
+  padding: env(safe-area-inset-top) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 120px + var(--kb, 0px)) calc(env(safe-area-inset-left) + 16px);
 }
 a { color: inherit; }
 h1, h2 { margin: 0; }
@@ -151,6 +151,11 @@ select option { background-color: var(--surface); color: var(--fg); }
 /* ---------- the add bar, pinned where a thumb reaches ---------- */
 .composer { position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--kb, 0px); z-index: 12; width: min(640px, 100%); display: flex; align-items: center; gap: 8px; padding: 10px calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 14px); background: linear-gradient(to top, var(--bg) 78%, transparent); }
 .composer input { flex: 1; min-width: 0; min-height: 48px; padding: 0 16px 0 40px; border-radius: 99px; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--shadow); }
+.composer-where { position: absolute; left: calc(env(safe-area-inset-left) + 19px); width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--bg); color: var(--dim); cursor: pointer; }
+.composer-where.bottom { background: var(--accent-soft); color: var(--accent); }
+.composer .composer-where + input { padding-left: 48px; }
+.composer-told { position: absolute; left: calc(env(safe-area-inset-left) + 18px); bottom: 100%; padding: 4px 12px; border-radius: 99px; background: var(--fg); color: var(--bg); font-size: 0.82rem; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.composer-told.on { opacity: 1; }
 .composer-plus { position: absolute; left: calc(env(safe-area-inset-left) + 30px); color: var(--dim); font-size: 1.2rem; pointer-events: none; }
 .composer-send { width: 48px; height: 48px; flex: none; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-fg); font-size: 1.3rem; font-weight: 700; cursor: pointer; }
 .composer-send:disabled { background: var(--line-strong); color: var(--surface); cursor: default; }
@@ -200,8 +205,8 @@ li.task.done .title { color: var(--dim); text-decoration: line-through; }
 @keyframes rise { from { transform: translate(-50%, 24px); opacity: 0; } }
 @keyframes fade { from { opacity: 0; } }
 .sheet-title-row { display: flex; align-items: center; gap: 12px; padding-right: 36px; }
-.sheet-title { flex: 1; min-width: 0; font-size: 1.25rem; font-weight: 700; border: 0; background: none; padding: 8px 0; }
-.sheet-title:focus { outline: none; border-bottom: 2px solid var(--accent); }
+.sheet-title { flex: 1; min-width: 0; font: inherit; font-size: 1.25rem; font-weight: 700; line-height: 1.25; color: inherit; border: 0; border-bottom: 2px solid transparent; background: none; padding: 8px 0 6px; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+.sheet-title:focus { outline: none; border-bottom-color: var(--accent); }
 textarea.notes { display: block; width: 100%; max-width: 100%; resize: vertical; min-height: 64px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .field-rows { display: grid; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .field-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 8px 4px 14px; background: var(--surface); }
@@ -490,8 +495,9 @@ li.task.parent > .task-line .title { font-weight: 600; }
 .ring-arc { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 0.25s; }
 .ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.6rem; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 @media (prefers-reduced-motion: reduce) { .ring-arc { transition: none; } }
-/* The › at the end of a row that can be gone into. The whole row does it; this only says so. */
-.zoom-go, .zoom-gap { flex: none; width: 22px; }
+/* The › at the end of a row: to the task's page. On a task with subtasks the whole row does that; on one without,
+   only this does (the row opens its details), so it is wide and tall enough to hit. */
+.zoom-go, .zoom-gap { flex: none; width: 28px; }
 .zoom-go { align-self: stretch; display: inline-flex; align-items: center; justify-content: flex-end; padding: 0; border: 0; background: none; color: var(--dim); font-size: 1.5rem; line-height: 1; cursor: pointer; }
 .star-gap { flex: none; width: 40px; }
 
@@ -757,3 +763,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   /* The sidebar already has the name of the app. */
   .shell.with-sidebar .topbar a.brand { display: none; }
 }
+
+/* Holds an iPhone's keyboard up for the moment between a tap and the box it is for (lib/primekeyboard.ts). */
+.keyboard-holder { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; font-size: 16px; }

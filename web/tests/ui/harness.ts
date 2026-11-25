@@ -126,10 +126,11 @@ export async function boot(opts: { user?: { id: string; username: string; displa
       input.form!.requestSubmit();
       await settle();
     },
-    /** Open a task's details: tapping a task goes into it, and its details are behind the Details button. */
+    /** Open a task's details: tapping one with nothing under it opens them; one with subtasks opens its page first. */
     async openDetails(row: Element | null | undefined) {
       await ui.click(row?.querySelector('.task-main') ?? null);
-      await ui.click(root.querySelector('.zoom-details'));
+      const behind = root.querySelector('.zoom-details');
+      if (behind && !root.querySelector('.sheet')) await ui.click(behind);
     },
     /** Titles of the open tasks on screen, in order. */
     titles: () => [...root.querySelectorAll('li.task .title')].map((t) => t.textContent!.trim()),

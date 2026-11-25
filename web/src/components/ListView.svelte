@@ -14,6 +14,7 @@
   import BulkAdd from './BulkAdd.svelte';
   import ImportOutline from './ImportOutline.svelte';
   import Composer from './Composer.svelte';
+  import { releaseKeyboard } from '../lib/primekeyboard';
   import SelectBar from './SelectBar.svelte';
   import TaskActions from './TaskActions.svelte';
   import type { Spoken } from '../lib/spoken';
@@ -99,7 +100,17 @@
     // The first level this page shows counts as going in when the person got here by moving around the app.
     const wentIn = first ? untrack(() => app.navigations) > 0 && now !== null : now !== seenLevel;
     seenLevel = now;
-    if (!wentIn || !now || taskId || !isWide()) return;
+    if (!wentIn || !now) return;
+    // Opened to add its first subtask: the cursor goes to the add box, and nothing is put beside the page.
+    if (app.addUnder === now) {
+      app.addUnder = null;
+      void tick().then(() => {
+        addBar()?.focus({ preventScroll: true });
+        releaseKeyboard();
+      });
+      return;
+    }
+    if (taskId || !isWide()) return;
     if (app.engine!.tasks(id, now).length === 0) untrack(() => app.openTask(id, now));
   });
   // Going into a task starts at the top of what is there; coming back out lands where you were in the level you left.
@@ -312,12 +323,24 @@
 
   let showPeople = $state(false);
   let showLook = $state(false);
-  let bulk = $state<{ text: string } | null>(null);
+  let bulk = $state<{ text: string; bottom?: boolean } | null>(null);
   let showImport = $state(false);
   let renaming = $state(false);
   let renameText = $state('');
 
-  const add = (text: string, said: Spoken | null = null): boolean => app.addTyped(id, text, said, zoom?.id, view?.addFor);
+  // Where what this person adds to this list goes: the top unless changed with the button in the box. It is their own
+  // setting, kept with their account, so it is the same on their other devices and for what they say to their watch.
+  const addBottom = $derived.by(() => {
+    app.version;
+    return app.engine!.prefs(id).addBottom;
+  });
+  const flipAddBottom = (): void => app.run(() => app.engine!.setPrefs(id, { addBottom: !addBottom }));
+  function add(text: string, said: Spoken | null = null): boolean {
+    const ok = app.addTyped(id, text, said, zoom?.id, view?.addFor, addBottom);
+    // The end of a long list is off the screen: bring the new task into view, so it is seen to arrive.
+    if (ok && addBottom && view?.sort === 'manual') void tick().then(() => rowEls().at(-1)?.scrollIntoView?.({ block: 'center' }));
+    return ok;
+  }
 
   function dropped(tid: string, index: number): void {
     app.run(() => {
@@ -344,6 +367,21 @@
     app.version;
     return zoom ? app.engine!.descendants(zoom.id).filter((t) => !t.completed).length : 0;
   });
+  function duplicateZoomed(): void {
+    if (!zoom) return;
+    const task = zoom.id;
+    app.run(() => {
+      const { undo } = app.engine!.duplicate(task);
+      app.say('Copied', () => app.run(undo));
+    });
+  }
+  /** Delete the task being looked at, and step out to where it was. */
+  function deleteZoomed(): void {
+    if (!zoom) return;
+    const { id: task, parentId } = zoom;
+    location.hash = listHash(id, { zoom: parentId });
+    app.deleteTask(task);
+  }
   function checkAll(): void {
     if (!zoom) return;
     const parent = zoom.id;
@@ -441,7 +479,7 @@
           {#snippet level()}
             {#if view.canEdit}
               {#if !zoom}<hr />{/if}
-              {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '' }; }}>Add several…</button>{/if}
+              {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '', bottom: addBottom }; }}>Add several…</button>{/if}
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}>{zoom ? 'Import here…' : 'Import a checklist…'}</button>{/if}
             {/if}
             <!-- Check all, Uncheck all and Move done reach every task here, so they wait for everything to be showing. -->
@@ -479,17 +517,27 @@
           {/snippet}
 
           {#if zoom}
-            {#if view.canEdit}
+            {#if view.canWork}
               <div class="menu-label scope">This task: “{zoom.title}”</div>
-              <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id); }}>Task actions…</button>
+              <button role="menuitem" onclick={() => { close(); app.toggleDone(zoom.id, !zoom.completed); }}>{zoom.completed ? 'Mark not done' : 'Mark done'}</button>
+            {/if}
+            {#if view.canEdit}
+              <button role="menuitem" onclick={() => { close(); app.run(() => app.engine!.setImportant(zoom.id, !zoom.important)); }}>{zoom.important ? 'Remove from Important' : 'Mark as important'}</button>
+              <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id, 'list'); }}>Move…</button>
+              <button role="menuitem" onclick={() => { close(); duplicateZoomed(); }}>Duplicate</button>
+              <button role="menuitem" class="danger" onclick={() => { close(); deleteZoomed(); }}>Delete task</button>
             {/if}
             {#if view.canWork || view.doneCount > 0 || hideDone}
               <div class="menu-label scope">Subtasks of “{zoom.title}”</div>
               {@render level()}
             {/if}
-            <div class="menu-label scope">Whole list “{view.name}”</div>
-            {@render head()}
-            {@render tail()}
+            <hr />
+            <details class="menu-sub">
+              <summary>List options</summary>
+              <div class="menu-label scope">Whole list “{view.name}”</div>
+              {@render head()}
+              {@render tail()}
+            </details>
           {:else}
             {@render head()}
             {@render level()}
@@ -552,7 +600,7 @@
     <SelectBar showing={view.matching} />
   {:else if view.canEdit}
     {#if canAddHere}
-      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : view.addFor ? `Add a task for ${view.filter === 'me' ? 'you' : (view.people.find((p) => p.id === view.addFor)?.name ?? 'them')}` : 'Add a task'} smart voice={view.name} onsubmit={add} onpastelist={(t) => (bulk = { text: t })} />
+      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : view.addFor ? `Add a task for ${view.filter === 'me' ? 'you' : (view.people.find((p) => p.id === view.addFor)?.name ?? 'them')}` : 'Add a task'} smart voice={view.name} bottom={addBottom} onflip={view.sort === 'manual' ? flipAddBottom : undefined} onsubmit={add} onpastelist={(t) => (bulk = { text: t, bottom: addBottom })} />
     {/if}
   {/if}
 
@@ -561,7 +609,7 @@
   {/if}
 
   {#if bulk}
-    <Sheet title="Add several tasks" onclose={() => (bulk = null)}><BulkAdd listId={id} assignee={view.addFor} parent={zoom?.id ?? null} initial={bulk.text} onclose={() => (bulk = null)} /></Sheet>
+    <Sheet title="Add several tasks" onclose={() => (bulk = null)}><BulkAdd listId={id} assignee={view.addFor} parent={zoom?.id ?? null} bottom={bulk.bottom} initial={bulk.text} onclose={() => (bulk = null)} /></Sheet>
   {/if}
 
   {#if showImport}

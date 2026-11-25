@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { autosize } from '../lib/autosize';
+  import { releaseKeyboard } from '../lib/primekeyboard';
   import { app } from '../app.svelte';
   import type { Task } from '../lib/engine';
   import { ago } from '../lib/activity';
@@ -153,12 +155,35 @@
   });
 
   const dueChoices = $derived(duePresets(app.today()));
-
   function saveTitle(ev: Event): void {
-    const t = (ev.currentTarget as HTMLInputElement).value.trim();
+    const box = ev.currentTarget as HTMLTextAreaElement;
+    const t = box.value.replace(/\s*[\r\n]+\s*/g, ' ').trim(); // a name is one line, however it was pasted
     if (t && t !== task.title) app.run(() => e().setTitle(task.id, t));
-    else (ev.currentTarget as HTMLInputElement).value = task.title;
+    box.value = t || task.title;
   }
+
+  let nameBox = $state<HTMLTextAreaElement>();
+  onMount(() => {
+    const id = task.id;
+    if (app.editName === id && canEdit && nameBox) {
+      nameBox.focus({ preventScroll: true });
+      nameBox.setSelectionRange(nameBox.value.length, nameBox.value.length); // at the end: nothing typed replaces it
+    }
+    app.editName = null;
+    releaseKeyboard();
+    // The details can close without the box ever losing focus (Back, or a link): what was typed is still kept.
+    const box = nameBox;
+    return () => {
+      const t = box?.value.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+      const now = e().task(id);
+      if (t && canEdit && now && !now.deleted && t !== now.title && t !== shownTitle) app.run(() => e().setTitle(id, t));
+    };
+  });
+  /** The name as the box was last given it, so only what was typed counts as a change (not someone else's rename). */
+  let shownTitle = '';
+  $effect(() => {
+    shownTitle = task.title;
+  });
 
   function saveNotes(ev: Event): void {
     const d = (ev.currentTarget as HTMLTextAreaElement).value;
@@ -202,7 +227,7 @@
       aria-label={task.completed ? 'Mark not done' : 'Mark done'}
       onchange={(ev) => app.toggleDone(task.id, ev.currentTarget.checked)}
     />
-    <input class="sheet-title" value={task.title} disabled={!canEdit} aria-label="Task title" maxlength="500" onchange={saveTitle} onkeydown={(ev) => ev.key === 'Enter' && (ev.currentTarget as HTMLInputElement).blur()} />
+    <textarea bind:this={nameBox} class="sheet-title" rows="1" use:autosize={task.title} value={task.title} disabled={!canEdit} aria-label="Task title" maxlength="500" enterkeyhint="done" onchange={saveTitle} onkeydown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ev.currentTarget.blur(); } }}></textarea>
     <button
       type="button"
       class="star-btn"
@@ -387,11 +412,11 @@
       {/if}
     </section>
   </section>
-  {#if subs.length > 0 && !hereZoomed}
+  {#if !hereZoomed && subs.length > 0}
     <!-- The subtasks live on the task's own page: ticking, renaming, dragging, deleting, nesting and adding. The details
          neither list them nor add them (a second place for either showed them twice on a wide screen, and on a phone
          hid all but the one you were adding). This is only a way there, with how far along they are, and it is left
-         out when that page is already the one being looked at. -->
+         out when that page is already the one being looked at. A task with none is given its first from its row's ›. -->
     <section class="subs-section" aria-label="Subtasks">
       <button type="button" class="field-row tap subs-link" onclick={() => app.zoomInto(task.listId, task.id)}>
         <span class="field-icon" aria-hidden="true">☑</span>
@@ -423,7 +448,7 @@
       {:else}
         <span></span>
       {/if}
-      <button type="button" class="link-btn" onclick={() => app.openActions(task.id)}>More…</button>
+      <button type="button" class="link-btn" onclick={() => app.openActions(task.id, 'menu', true)}>Task actions…</button>
       <button type="button" class="trash-btn" aria-label={isSub ? 'Delete subtask' : 'Delete task'} title={isSub ? 'Delete subtask' : 'Delete task'} onclick={remove}>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
       </button>

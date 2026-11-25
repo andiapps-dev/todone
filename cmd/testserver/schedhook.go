@@ -32,13 +32,14 @@ type sentNote struct {
 	User  string `json:"user"`
 	Title string `json:"title"`
 	ID    string `json:"id"`
+	URL   string `json:"url"`
 }
 
 func (r *recorder) Send(_ context.Context, sub store.Subscription, payload []byte) (int, error) {
 	var p reminders.Payload
 	_ = json.Unmarshal(payload, &p)
 	r.mu.Lock()
-	r.sent = append(r.sent, sentNote{User: strings.TrimPrefix(sub.Endpoint, endpointPrefix), Title: p.Title, ID: p.ID})
+	r.sent = append(r.sent, sentNote{User: strings.TrimPrefix(sub.Endpoint, endpointPrefix), Title: p.Title, ID: p.ID, URL: p.URL})
 	r.mu.Unlock()
 	return http.StatusCreated, nil
 }

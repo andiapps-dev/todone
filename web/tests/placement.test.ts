@@ -33,12 +33,16 @@ describe('where a new task goes', () => {
     expect(order(e, list)).toEqual(['three', 'two', 'one']);
   });
 
-  it('to the bottom under a task: subtasks are steps and keep the order they were entered in', async () => {
+  it('to the top under a task too, at every level', async () => {
     const e = await offline();
     const list = e.createList('L');
     const party = e.addTask(list, 'Party')!;
     for (const t of ['book', 'invite', 'cook']) e.addTask(list, t, { parent: party });
-    expect(order(e, list, party)).toEqual(['book', 'invite', 'cook']);
+    expect(order(e, list, party)).toEqual(['cook', 'invite', 'book']);
+    const book = e.tasks(list, party, 'manual')[2].id;
+    e.addTask(list, 'first', { parent: book });
+    e.addTask(list, 'second', { parent: book });
+    expect(order(e, list, book)).toEqual(['second', 'first']);
   });
 
   it('where it is told to go, when it is told', async () => {
@@ -81,13 +85,30 @@ describe('adding several at once', () => {
     expect(ids.map((id) => e.task(id)!.title)).toEqual(['Milk', 'Eggs', 'Bread']); // and the ids come back in that order too
   });
 
-  it('puts subtasks at the end, in the order given', async () => {
+  it('puts subtasks on top of the others too, still in the order given', async () => {
     const e = await offline();
     const list = e.createList('L');
     const p = e.addTask(list, 'Trip')!;
     e.addTask(list, 'Already', { parent: p });
-    e.addMany(list, ['Passport', 'Tickets'], { parent: p });
-    expect(order(e, list, p)).toEqual(['Already', 'Passport', 'Tickets']);
+    const ids = e.addMany(list, ['Passport', 'Tickets'], { parent: p });
+    expect(order(e, list, p)).toEqual(['Passport', 'Tickets', 'Already']);
+    expect(ids.map((id) => e.task(id)!.title)).toEqual(['Passport', 'Tickets']);
+  });
+
+  it('puts an outline imported under a task on top there, every level in the order written', async () => {
+    const e = await offline();
+    const list = e.createList('L');
+    const p = e.addTask(list, 'Trip')!;
+    e.addTask(list, 'Already', { parent: p });
+    e.addOutline(list, [
+      { title: 'Bags', done: false, children: [{ title: 'Big', done: true, children: [] }, { title: 'Small', done: false, children: [] }] },
+      { title: 'Car', done: false, children: [] },
+    ], p);
+    expect(order(e, list, p)).toEqual(['Bags', 'Car', 'Already']);
+    const bags = e.tasks(list, p, 'manual')[0];
+    expect(order(e, list, bags.id)).toEqual(['Big', 'Small']);
+    expect(e.tasks(list, bags.id, 'manual').map((t) => t.completed)).toEqual([true, false]);
+    expect(e.task(bags.id)!.completed).toBe(false); // one of its two is still open
   });
 
   it('puts an imported outline at the top as a block in its own order, with its subtasks in theirs', async () => {
@@ -126,15 +147,15 @@ describe('moving and copying', () => {
     expect(order(e, b)).toEqual(['moving', 'already']);
   });
 
-  it('a task put under another goes to the end of its subtasks; one brought back to the top level goes to the top', async () => {
+  it('a task put under another goes to the top of its subtasks; one brought back to the top level goes to the top', async () => {
     const e = await offline();
     const list = e.createList('L');
     const p = e.addTask(list, 'P')!;
     e.addTask(list, 'existing', { parent: p });
     const x = e.addTask(list, 'X')!;
     e.moveUnder(x, p);
-    expect(order(e, list, p)).toEqual(['existing', 'X']);
-    const moved = e.tasks(list, p, 'manual')[1].id;
+    expect(order(e, list, p)).toEqual(['X', 'existing']);
+    const moved = e.tasks(list, p, 'manual')[0].id;
     e.moveUnder(moved, null);
     expect(order(e, list)).toEqual(['X', 'P']);
   });

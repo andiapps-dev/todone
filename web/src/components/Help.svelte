@@ -16,6 +16,7 @@
     <summary>Adding tasks</summary>
     <ul>
       <li>Type in the box at the bottom of a list and press <b>↑</b> or Enter.</li>
+      <li>New things go on <b>top</b>, wherever they come from. Press and drag <b>⠿</b> to put them in your own order.</li>
       <li>Say when in plain words: “Call mom tomorrow at 9am”, “Bins every Tuesday”. A preview shows what was understood; <b>✕</b> keeps the words as typed.</li>
       <li>For many at once, open the list's <b>⋯</b> menu: <b>Add several…</b> or <b>Import a checklist…</b>. Pasting several lines works too.</li>
     </ul>
@@ -45,7 +46,10 @@
   <details class="card">
     <summary>Working with tasks</summary>
     <ul>
-      <li>Tap a task to go into it. Add subtasks there; <b>Details</b> has its date, reminders, repeat, notes and link.</li>
+      <li>Tap a task to open it: name, date, reminders, repeat, notes and link. On a phone the cursor is already in the name.</li>
+      <li>New tasks go on top. The arrow button in the add box switches a list to the bottom. It is your own choice for that list, on all your devices and by voice.</li>
+      <li>A task with subtasks opens its own page instead; <b>Details</b> is at the top of it.</li>
+      <li>To add subtasks, tap the <b>›</b> at the end of a task and type.</li>
       <li>Press and hold a task (on a computer, right-click or <b>⋯</b>) to date, move, duplicate or delete it.</li>
       <li>To change several, press and hold one and choose <b>Select several</b>.</li>
       <li><b>☆</b> marks a task Important.</li>
@@ -62,7 +66,7 @@
       <li><b>Editor</b>: {ROLE_HELP.editor}</li>
       <li><b>Helper</b>: {ROLE_HELP.helper}</li>
       <li><b>Viewer</b>: {ROLE_HELP.viewer}</li>
-      <li>To give someone a task, open its <b>Details</b> and choose <b>Assigned to</b>.</li>
+      <li>To give someone a task, open it and choose <b>Assigned to</b>.</li>
       <li><b>Recent activity</b> shows who changed what: in the account menu for every list, or in a list's <b>⋯</b> menu for that one.</li>
     </ul>
   </details>
@@ -79,7 +83,7 @@
   <details class="card">
     <summary>Reminders and notifications</summary>
     <ul>
-      <li>Open a task's <b>Details</b> and use <b>Remind me</b>. The bell at the top lists what is due.</li>
+      <li>Open a task and use <b>Remind me</b>. The bell at the top lists what is due.</li>
       <li>To be notified, open <a href="#/notifications">Settings → This device</a> and turn reminders on. iPhones need ToDone added to the Home Screen first.</li>
       <li><a href="#/settings">Settings → Your day</a> sets your morning summary and quiet hours.</li>
     </ul>
@@ -89,8 +93,8 @@
     <summary>Saving links</summary>
     <ul>
       <li>On Android, install ToDone, then use <b>Share → ToDone</b> from any app.</li>
-      <li>On a computer, use the browser extension from <a href="#/connect">Save links &amp; connect apps</a>.</li>
-      <li>Choose where they land in <a href="#/settings/sharing">Settings → Saving into ToDone</a>.</li>
+      <li>On a computer, set up the browser extension in <a href="#/settings/sharing">Settings → Connected apps</a>.</li>
+      <li>Choose where they land there too.</li>
     </ul>
   </details>
 

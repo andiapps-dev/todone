@@ -1,6 +1,8 @@
 // Application state shared by every screen. The engine owns the data; this file
 // owns "which screen am I on, who am I, and what should the user be told".
 
+import { primeKeyboard } from './lib/primekeyboard';
+import { isWide } from './lib/wide';
 import { getWhose, setWhose, type Whose } from './lib/whose';
 import { Api, AuthError, NetworkError, type ConflictItem, type Me } from './lib/api';
 import { judgeBuild, type Mismatch } from './lib/buildcheck';
@@ -120,7 +122,10 @@ class App {
 
   /** Which page of the quick actions to open on ('list' = the move-to-another-list picker). */
   actionsView: 'menu' | 'list' = $state('menu');
-  openActions(taskId: string, view: 'menu' | 'list' = 'menu'): void {
+  /** The quick actions were opened from the task's details, so "Open details" has nothing to do there. */
+  actionsFromDetails = false;
+  openActions(taskId: string, view: 'menu' | 'list' = 'menu', fromDetails = false): void {
+    this.actionsFromDetails = fromDetails;
     this.actionsView = view;
     this.actionsFor = taskId;
   }
@@ -216,6 +221,8 @@ class App {
     // The notification's Done/Snooze buttons changed something on the server.
     navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
       if (e.data?.type === 'sync') void this.engine?.sync();
+      // A tapped notification whose window the worker could not redirect. Only places inside this app.
+      if (e.data?.type === 'open' && typeof e.data.url === 'string' && e.data.url.startsWith('/#/')) location.hash = e.data.url.slice(1);
     });
 
     let me: Me | null = null;
@@ -333,6 +340,7 @@ class App {
     try {
       const q = new SayQueue(localStorage, `todone.say.${id}`);
       if (q.size === 0) return;
+      await this.engine?.sendPending(); // what was changed offline too goes first, as it can decide where these land
       const r = await flushSays(this.api, q);
       if (r.sent > 0) void this.engine?.sync();
     } catch {
@@ -411,6 +419,15 @@ class App {
   /** The task whose row should get the focus when the page next shows its level (set when going up with the keyboard). */
   focusAfter: string | null = $state(null);
 
+  /** The task whose page was opened to give it its first subtask: its add box takes the cursor (see ListView). */
+  addUnder: string | null = null;
+  /** The › on a task with nothing under it. */
+  addFirstSubtask(listId: string, taskId: string): void {
+    this.addUnder = taskId;
+    primeKeyboard();
+    this.zoomInto(listId, taskId);
+  }
+
   /** A short message for screen readers, spoken without moving anything (an arrow key moved a task, a task was ticked). */
   live = $state('');
   announce(message: string): void {
@@ -440,10 +457,37 @@ class App {
     });
   }
 
+  /**
+   * The task just tapped on a phone, where its details rise over the screen: they open with the cursor in its name,
+   * ready to change. Not on a wide screen: there they sit beside the list, and taking the cursor would swallow the
+   * keyboard shortcuts.
+   */
+  editName: string | null = null;
+  tapToEdit(taskId: string): void {
+    if (isWide()) return;
+    this.editName = taskId;
+    primeKeyboard();
+  }
+
   /** Open a task's details. It is a real history entry, so the Back button closes it. The zoom level stays. */
   openTask(listId: string, taskId: string): void {
     this.sheetDepth++;
     location.hash = listHash(listId, { zoom: this.zoomHere(listId), task: taskId });
+  }
+
+  /**
+   * A task tapped on a page that shows tasks from many lists (Today, Search, Reminders). With nothing under it, its
+   * details open over its level of its list, and closing them comes back here; otherwise the link goes to its page.
+   */
+  openFromView(ev: MouseEvent, listId: string, taskId: string): void {
+    const e = this.engine;
+    if (!e || ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+    const t = e.task(taskId);
+    if (!t || e.tasks(listId, taskId).length > 0) return;
+    ev.preventDefault();
+    if (e.canEdit(listId)) this.tapToEdit(taskId);
+    this.sheetDepth++;
+    location.hash = listHash(listId, { zoom: t.parentId, task: taskId });
   }
 
   /** Close the details. `zoom` is the level to land on when there is no history entry to go back to. */
@@ -476,11 +520,11 @@ class App {
   }
 
   /** Add a task typed as a sentence; `said` carries the date, time and repeat found in it (see lib/spoken.ts). */
-  addTyped(listId: string, text: string, said: Spoken | null, parent?: string | null, assignee?: string): boolean {
+  addTyped(listId: string, text: string, said: Spoken | null, parent?: string | null, assignee?: string, bottom = false): boolean {
     let ok = true;
     this.run(() => {
       try {
-        const made = this.engine!.addTask(listId, said ? said.text : text, { ...(parent ? { parent } : {}), ...(assignee ? { assignee } : {}), ...(said ? { due: said.due || null, repeat: said.repeat, repeatEvery: said.every, repeatDays: said.days } : {}) });
+        const made = this.engine!.addTask(listId, said ? said.text : text, { ...(parent ? { parent } : {}), ...(bottom ? { index: -1 } : {}), ...(assignee ? { assignee } : {}), ...(said ? { due: said.due || null, repeat: said.repeat, repeatEvery: said.every, repeatDays: said.days } : {}) });
         if (made && said?.remind) this.engine!.addReminder(made, said.remind.toISOString());
         if (made === null) {
           this.say("Couldn't place that task; try again.");

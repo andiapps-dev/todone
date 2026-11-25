@@ -155,6 +155,8 @@ export interface EngineOptions {
 export interface ListPrefs {
   pinned: boolean;
   archived: boolean;
+  /** What this person types, pastes or says goes to the end of the list rather than the top. */
+  addBottom: boolean;
   color: string; // '' = none, else one of LIST_COLORS
   icon: string; // '' = none, else a short emoji
   /** How finished tasks show: 'group' (collapsible, the default), 'bottom' (inline, last) or 'hide'. */
@@ -953,9 +955,8 @@ export class Engine {
       if (!this.task(parent)) throw new Error('unknown task');
       if (this.depth(parent) + 1 > MAX_TASK_DEPTH) throw new Error(`tasks can be nested at most ${MAX_TASK_DEPTH} levels deep`);
     }
-    // A task added at the top level of a list goes to the top (newest first); one added under a task goes to the bottom
-    // (subtasks are steps, which keep the order they were entered in).
-    const pos = this.positionAt(listId, parent, opts.index ?? (parent === null ? 0 : -1));
+    // New things go on top, at every level (the same as by voice and from a shared link).
+    const pos = this.positionAt(listId, parent, opts.index ?? 0);
     if (pos === null) return null;
     const id = crypto.randomUUID();
     this.reopenAbove(parent); // a ticked task that gets a new open subtask is no longer finished
@@ -976,23 +977,23 @@ export class Engine {
   }
 
   /**
-   * Add several tasks (or subtasks, with `parent`) in the order given: as a block at the top of the list, or at the
-   * end of the subtasks of `parent`. Returns the ids created, in that order; any that could not be placed are skipped.
+   * Add several tasks (or subtasks, with `parent`) as a block at the top (or, with `bottom`, the end), in the order given. Returns the ids created,
+   * in that order; any that could not be placed are skipped.
    */
-  addMany(listId: string, titles: string[], opts: { parent?: string | null; assignee?: string } = {}): string[] {
+  addMany(listId: string, titles: string[], opts: { parent?: string | null; assignee?: string; bottom?: boolean } = {}): string[] {
     const parent = opts.parent ?? null;
-    // Each new top-level task goes above the last, so adding them last-first leaves the block in the order given.
-    const order = parent === null ? [...titles].reverse() : titles;
+    // On top, each new task goes above the last, so they are added last-first to leave the block in the order given.
+    // At the bottom each goes after the last, so the order given is the order to add them in.
     const ids: string[] = [];
-    for (const t of order) {
-      const id = this.addTask(listId, t, { parent, assignee: opts.assignee });
+    for (const t of opts.bottom ? titles : [...titles].reverse()) {
+      const id = this.addTask(listId, t, { parent, assignee: opts.assignee, ...(opts.bottom ? { index: -1 } : {}) });
       if (id) ids.push(id);
     }
-    return parent === null ? ids.reverse() : ids;
+    return opts.bottom ? ids : ids.reverse();
   }
 
   /**
-   * Add an outline (see lib/outline.ts) as a block at the top of a list, or at the end of a task's subtasks when `under` is given
+   * Add an outline (see lib/outline.ts) as a block at the top of a list, or at the top of a task's subtasks when `under` is given
    * (the task the person is looking inside), in its own order: each task with everything
    * nested under it, and which are already done. Returns every id created, at every level, so the whole import can be undone at once.
    */
@@ -1007,11 +1008,10 @@ export class Engine {
       const id = this.addTask(listId, node.title, { parent, assignee });
       if (!id) return; // could not be placed: what hangs below it cannot be either
       ids.push(id);
-      for (const child of node.children) add(child, id);
+      for (const child of [...node.children].reverse()) add(child, id); // last first, as below
       if (node.done) this.setCompleted(id, true); // after its children: adding one under a ticked task would reopen it
     };
-    // At the top of a list each goes in last first so the block keeps its order; under a task they join the end, in order.
-    for (const node of under === null ? [...nodes].reverse() : nodes) add(node, under); // last first, so the block keeps its order at the top
+    for (const node of [...nodes].reverse()) add(node, under); // each goes on top, so last first keeps their order
     return ids;
   }
 
@@ -1046,7 +1046,7 @@ export class Engine {
    * it is interrupted between the two. The copy is a new task (it reads as added
    * now) and other people's reminders on the old one do not come along. Any task can go, a subtask included. Given its own list it
    * is moved under `toParent` (or to the top level) as `moveUnder` does. It
-   * lands at the top of the other list, or at the end of the subtasks of `toParent` (a task in that list) when given.
+   * lands at the top of the other list, or at the top of the subtasks of `toParent` (a task in that list) when given.
    * Returns the new task's id and an undo.
    */
   moveTask(taskId: string, toListId: string, toParent: string | null = null): { id: string; undo: () => void } {
@@ -1164,7 +1164,7 @@ export class Engine {
       creates.push(this.mk(TYPE_TASK, id, kv));
       return id;
     };
-    let index = toParent === null ? 0 : -1; // the top of a list, or the end of a task's subtasks...
+    let index = 0; // the top of where it is going...
     if (mode === 'copy') index = this.tasks(src.listId, src.parentId, 'manual').findIndex((t) => t.id === src.id) + 1; // ...or right after the original
     const pos = this.positionAt(toListId, toParent, index);
     if (pos === null) throw new Error("Couldn't place the task there; try again.");
@@ -1595,13 +1595,14 @@ export class Engine {
     return {
       pinned: val(r, 'pinned', false),
       archived: val(r, 'archived', false),
+      addBottom: val(r, 'add_bottom', false),
       color: look('color', ''),
       icon: look('icon', ''),
     };
   }
 
   /**
-   * Change a list's settings. Pinned and archived are this person's own, and anyone who can see the list may change
+   * Change a list's settings. Pinned, archived and where new tasks go are this person's own, and anyone who can see the list may change
    * them, even a view-only member. The look (color and icon) belongs to the list: only its owner can change it, and
    * everyone on the list sees it. (Lists once also carried a done-task display choice; finished tasks now always stay
    * where they are, and the old fields are left alone and ignored.)
@@ -1619,6 +1620,7 @@ export class Engine {
     const own: [string, unknown][] = [];
     if (p.pinned !== undefined) own.push(['pinned', p.pinned]);
     if (p.archived !== undefined) own.push(['archived', p.archived]);
+    if (p.addBottom !== undefined) own.push(['add_bottom', p.addBottom]);
     if (own.length > 0) {
       if (!this.rows.has(k)) own.unshift(['list_id', listId]);
       this.commit([this.mk(TYPE_LISTPREF, id, own)], listId);
@@ -1863,6 +1865,15 @@ export class Engine {
       }
     });
     return this.inflight;
+  }
+
+  /**
+   * Wait until what has been changed here has reached the server, or cannot right now. For a request the server
+   * answers from that data: what is said is placed by the list's settings, which may have only just been changed.
+   */
+  async sendPending(): Promise<void> {
+    await this.sync(); // one already running may have been past sending when the change was made
+    if (this.outbox.length > 0 && this.status.state !== 'offline' && this.status.state !== 'signedOut') await this.sync();
   }
 
   private async runSync(): Promise<void> {

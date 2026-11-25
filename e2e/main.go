@@ -155,7 +155,7 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" {
+	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
@@ -172,6 +172,8 @@ func main() {
 			helperScenarios()
 		case "live":
 			liveUpdateScenarios()
+		case "taplink":
+			tapLinkScenarios()
 		case "me":
 			meScenarios()
 		case "version":
@@ -648,6 +650,7 @@ func main() {
 	trashScenarios()
 	helperScenarios()
 	meScenarios()
+	tapLinkScenarios()
 	versionScenarios()
 	twoWindowsScenarios() // last: it signs the shared test user out, which ends that session for anything after it
 

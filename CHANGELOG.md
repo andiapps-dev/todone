@@ -5,6 +5,30 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.12.0] — 2026-11-25 — Quicker editing, and choose where new tasks go
+
+- **Choose where new tasks go: top or bottom.** They go on top unless you change it, with the button in the add box
+  where the "＋" was; the round button's arrow follows. The choice is yours for each list: it covers that list's subtasks
+  too, is the same on all your devices, and doesn't change anyone else's on a shared list. What you type, paste, add with
+  "Add several…" or say (watch, phone or the mic) follows it, and a spoken confirmation says "to the bottom of …".
+  Imports, moves, shared links and "Needs review" notes always go on top, and the button is not shown while a list is
+  sorted. This also ends a mismatch: typed subtasks used to go to the bottom while spoken ones went to the top. Nothing
+  already in your lists is reordered.
+- **Every task has a "›".** It opens the task's page, and on a task with nothing under it yet the cursor is already in
+  the add box, ready for the first subtask. The "Subtasks" row in the details now shows only when there are some.
+- **Editing a task takes one tap.** Tapping a task with nothing under it opens its details, from its list and from
+  Today, Search and Reminders alike; on a phone the cursor is already in its name. A task with subtasks still opens its
+  page.
+- **A long task name is shown whole in the details**, wrapping onto more lines instead of running off the end.
+- **Task actions are where you look for them.** On a task's page the "⋯" menu now lists them directly (done,
+  important, move, duplicate, delete), then its subtasks, with the list's own items under "List options". In the
+  details, "More…" is now "Task actions…" and no longer offers to open the details you are in.
+- **Connected apps stand out in Settings**: their own section with what they are for and a button to set one up.
+- **Fixed: tapping a reminder takes you to the task.** It opened only the list the task was in. Reminders already sent
+  keep the old link.
+- **Fixed: the add box could vanish off the screen on an iPhone** until the app was closed. It is now lifted above the
+  keyboard only while something is being typed, and never by more than a keyboard could take.
+
 ## [1.11.0] — 2026-11-25 — Help, recent activity across lists, and a tidier app
 
 - **There is a Help page**, in the account menu: short directions for adding tasks (typed and by voice, with examples),

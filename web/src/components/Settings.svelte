@@ -23,7 +23,7 @@
   /** Bring the section the address names into view. */
   function show(): void {
     if (!section) return;
-    const label = section === 'device' ? 'This device' : 'Saving into ToDone';
+    const label = section === 'device' ? 'This device' : 'Connected apps';
     page?.querySelector(`section[aria-label="${label}"]`)?.scrollIntoView?.({ block: 'start' });
   }
   $effect(show);
@@ -37,6 +37,13 @@
   <DaySettings onready={show} {deviceOff} />
   <DeviceSettings onready={show} onstate={(on) => (deviceOff = !on)} />
 
+  <section class="card stack-left" aria-label="Connected apps">
+    <h2>Connected apps</h2>
+    <p class="dim">Save web pages from your computer's browser, or add tasks from the ToDone Voice app on Android.</p>
+    <a class="btn primary" href="#/connect">Connect a browser or app</a>
+    {#if app.user}<ShareDefault />{/if}
+  </section>
+
   <section class="card stack-left" aria-label="Appearance">
     <h2>Appearance</h2>
     <div role="radiogroup" aria-label="Appearance">
@@ -48,11 +55,5 @@
       {/each}
     </div>
     <p class="dim small">Automatic follows this device.</p>
-  </section>
-
-  <section class="card stack-left" aria-label="Saving into ToDone">
-    <h2>Saving into ToDone</h2>
-    {#if app.user}<ShareDefault />{/if}
-    <p class="small"><a href="#/connect">Save links &amp; connect apps</a></p>
   </section>
 </div>

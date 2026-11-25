@@ -24,6 +24,8 @@ func shareDefaultScenarios() {
 	eval(sam, `location.hash = '#/settings'`, nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.share-pref`, chromedp.ByQuery)), "the setting is on the Settings page")
 	check(waitJS(sam, `document.querySelector('input[aria-label="Ask me which list each time"]')?.checked === true`, 3*time.Second), "it starts as 'ask me each time'")
+	// Shown as chosen before it has loaded, and disabled until then: a click meanwhile does nothing.
+	check(waitJS(sam, `document.querySelector('input[aria-label="Save straight to a list"]')?.disabled === false`, 5*time.Second), "once loaded, it can be changed")
 	click(sam, `document.querySelector('input[aria-label="Save straight to a list"]')`)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`select[aria-label="List for shared things"]`, chromedp.ByQuery)), "a list to choose")
 	eval(sam, `(() => { const s = document.querySelector('select[aria-label="List for shared things"]'); const o = [...s.options].find(o => o.textContent === 'Quick inbox'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`, nil)

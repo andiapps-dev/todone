@@ -86,7 +86,7 @@
     {:else}
       <input class="check" type="checkbox" checked disabled={!canEdit} aria-label={`“${it.title}” is done. Untick to reopen`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
     {/if}
-    <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
+    <a class="task-main" href={listHash(it.listId, { zoom: it.id })} onclick={(ev) => app.openFromView(ev, it.listId, it.id)}>
       <span class="title">{it.title}</span>
       <span class="chips">
         <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
@@ -102,7 +102,7 @@
   {@const canWork = app.engine!.canWork(it.listId)}
   <li class="task">
     <input class="check" type="checkbox" checked={false} disabled={!canWork} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-    <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
+    <a class="task-main" href={listHash(it.listId, { zoom: it.id })} onclick={(ev) => app.openFromView(ev, it.listId, it.id)}>
       <span class="title">{it.title}</span>
       <span class="chips">
         <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>

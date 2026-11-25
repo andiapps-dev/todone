@@ -170,8 +170,8 @@ func helperScenarios() {
 	check(waitJS(sam, `![...document.querySelectorAll('li.task.done')].some(li => li.innerText.includes('Dishes'))`, 20*time.Second), "unticking it reaches Sam too")
 
 	openTask(kim, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Dishes'))`)
-	must(chromedp.Run(kim, chromedp.WaitVisible(`input.sheet-title`, chromedp.ByQuery)), "Kim opens the details of Dishes")
-	check(waitJS(kim, `document.querySelector('input.sheet-title').disabled && document.querySelector('.sheet-title-row .star-btn').disabled && document.querySelector('select[aria-label="Repeat"]').disabled`, 3*time.Second), "the title, star and repeat are locked")
+	must(chromedp.Run(kim, chromedp.WaitVisible(`.sheet-title`, chromedp.ByQuery)), "Kim opens the details of Dishes")
+	check(waitJS(kim, `document.querySelector('.sheet-title').disabled && document.querySelector('.sheet-title-row .star-btn').disabled && document.querySelector('select[aria-label="Repeat"]').disabled`, 3*time.Second), "the title, star and repeat are locked")
 	check(waitJS(kim, `!document.querySelector('input[aria-label="Add a link"]') && !document.querySelector('.sheet-foot') && !document.querySelector('input[aria-label="New subtask"]')`, 3*time.Second), "there is no link box, no Move or Delete, and no subtask box")
 	check(waitJS(kim, `!document.querySelector('select[aria-label="Assigned to"]').disabled && !!document.querySelector('.due-quick') && !document.querySelector('textarea.notes').disabled && !document.querySelector('.sheet-title-row input.check').disabled`, 3*time.Second), "but she can tick it, assign it, date it and write notes")
 	click(kim, `[...document.querySelectorAll('.due-quick .chip-btn')].find(b => b.innerText === 'Tomorrow')`)
@@ -187,7 +187,7 @@ func helperScenarios() {
 
 	// A repeating task: ticking it moves it on, for everyone.
 	openTask(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Bins'))`)
-	must(chromedp.Run(sam, chromedp.WaitVisible(`input.sheet-title`, chromedp.ByQuery)), "Sam opens Bins")
+	must(chromedp.Run(sam, chromedp.WaitVisible(`.sheet-title`, chromedp.ByQuery)), "Sam opens Bins")
 	click(sam, `[...document.querySelectorAll('.due-quick .chip-btn')].find(b => b.innerText === 'Today')`)
 	check(waitJS(sam, `!document.querySelector('select[aria-label="Repeat"]').disabled`, 3*time.Second), "Sam can set a repeat once it has a date")
 	setSelect(sam, `select[aria-label="Repeat"]`, "daily")

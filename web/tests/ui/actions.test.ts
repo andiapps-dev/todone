@@ -138,8 +138,10 @@ describe('quick actions on a row', () => {
   it('are reached from the task details too', async () => {
     await list(['Dishes']);
     await ui.openDetails(rowOf('Dishes'));
-    await ui.clickText('.sheet-foot .link-btn', 'More');
+    await ui.clickText('.sheet-foot .link-btn', 'Task actions');
     expect(ui.$('.actions-title')!.textContent).toBe('Dishes');
+    expect(action('Duplicate')).not.toBeNull();
+    expect(action('Open details')).toBeNull(); // these are the details
   });
 });
 
@@ -242,5 +244,21 @@ describe('picking several tasks', () => {
     await ui.clickText('[role="menuitem"]', 'Garage');
     await ui.click(action('Top of Garage'));
     expect(e.tasks(other, null).map((t) => t.title)).toEqual(['Cake']);
+  });
+});
+
+describe('tapping a task', () => {
+  it('opens the details of one with nothing under it, and the page of one with subtasks', async () => {
+    const { e, id } = await list(['Plan', 'Eggs']);
+    const [plan] = e.tasks(id, null);
+    e.addTask(id, 'Step', { parent: plan.id });
+    await ui.settle();
+    await ui.click(rowOf('Eggs').querySelector('.task-main'));
+    expect(ui.$<HTMLTextAreaElement>('.sheet .sheet-title')!.value).toBe('Eggs');
+    expect(ui.$('.zoom-head')).toBeNull(); // over the list, not a page of its own
+    await ui.go(`#/l/${id}`);
+    await ui.click(rowOf('Plan').querySelector('.task-main'));
+    expect(ui.$('.zoom-title')!.textContent).toBe('Plan');
+    expect(ui.$('.sheet')).toBeNull();
   });
 });

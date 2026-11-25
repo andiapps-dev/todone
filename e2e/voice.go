@@ -117,6 +117,16 @@ func voiceScenarios() {
 	check(waitJS(ctx, `document.querySelector('.say-result')?.innerText.includes('Pantry › Costco')`, 8*time.Second), "a task in a list can be the destination (the items become its subtasks)")
 	closeSheet(ctx)
 
+	// the button in the add box sends what is said to the bottom as well, spoken straight after tapping it
+	click(ctx, `document.querySelector('.composer-where')`)
+	eval(ctx, `window.__say = 'Add tea to pantry'`, nil)
+	openVoice(ctx)
+	check(waitJS(ctx, `document.querySelector('.say-result')?.innerText.includes('Added “tea” to the bottom of Pantry.')`, 8*time.Second), "with the list set to the bottom, voice adds there and says so")
+	closeSheet(ctx)
+	check(waitJS(ctx, `[...document.querySelectorAll('ul.tasks > li.task .title')].at(-1)?.textContent.trim() === 'tea'`, 8*time.Second), "and it is the last task in the list")
+	click(ctx, `document.querySelector('.composer-where')`)
+	check(waitJS(ctx, `document.querySelector('.composer-send').innerText === '↑'`, 2*time.Second), "switched back to the top")
+
 	// ---------------------------------------------------------- not sure: review
 	backToLists(ctx)
 	eval(ctx, `window.__say = 'Add paint to the garage list'`, nil)

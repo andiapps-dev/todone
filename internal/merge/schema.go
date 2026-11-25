@@ -118,6 +118,7 @@ var Schemas = map[string]map[string]FieldSpec{
 	},
 	TypeListPref: {
 		"list_id":            {Immutable: true, Required: true, Validate: uuid},
+		"add_bottom":         {Validate: boolean}, // what this person adds goes to the end, not the top
 		"pinned":             {Validate: boolean},
 		"archived":           {Validate: boolean},
 		"color":              {Validate: oneOf(ListColors)},

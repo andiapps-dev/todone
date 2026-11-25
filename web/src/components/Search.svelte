@@ -75,7 +75,7 @@
     {#each results as it (it.id)}
       <li class="task" class:done={it.completed}>
         <input class="check" type="checkbox" checked={it.completed} disabled={!app.engine!.canWork(it.listId)} aria-label={`Mark “${it.title}” ${it.completed ? 'not done' : 'done'}`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-        <a class="task-main" href={listHash(it.listId, { zoom: it.id })}>
+        <a class="task-main" href={listHash(it.listId, { zoom: it.id })} onclick={(ev) => app.openFromView(ev, it.listId, it.id)}>
           <span class="title">{it.title}</span>
           <span class="chips">
             <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>

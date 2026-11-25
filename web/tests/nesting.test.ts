@@ -36,7 +36,8 @@ afterEach(() => {
  */
 function party(e: Engine) {
   const list = e.createList('Plans');
-  const add = (title: string, parent: string | null = null) => e.addTask(list, title, { parent })!;
+  // Subtasks are appended so the tree below reads in order.
+  const add = (title: string, parent: string | null = null) => e.addTask(list, title, parent ? { parent, index: -1 } : {})!;
   const partyT = add('Party');
   const dayOf = add('Day of', partyT);
   const atHome = add('At home', dayOf);
