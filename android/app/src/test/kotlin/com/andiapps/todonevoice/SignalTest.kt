@@ -35,6 +35,21 @@ class SignalTest {
         assertEquals(Signal.REVIEW, outbox.add("add paint to garage", "Inbox").signal)
     }
 
+    // Asked for: the watch should close itself after adding, not stay up.
+    @Test fun theWatchClosesAfterAnAddAndStaysWhenNothingWasAdded() {
+        assertEquals(2_000L, closeAfterMs(Signal.ADDED))
+        assertTrue(closeAfterMs(Signal.REVIEW)!! > closeAfterMs(Signal.ADDED)!!)
+        assertTrue(closeAfterMs(Signal.SAVED)!! > closeAfterMs(Signal.ADDED)!!)
+        assertEquals(null, closeAfterMs(Signal.FAILED))
+    }
+
+    // Asked for: no sound switch on the watch. Its screen is the answer, "Add task" and the version.
+    @Test fun theWatchScreenHasNoSoundSwitch() {
+        val screen = File("../wear/src/main/kotlin/com/andiapps/todonevoice/wear/WearMainActivity.kt").readText()
+        assertTrue(!screen.contains("Sound") && !screen.contains("sound"))
+        assertEquals(1, Regex("Button\\(").findAll(screen).count())
+    }
+
     @Test fun bothAppsAreAllowedToVibrate() {
         for (m in listOf("src/main/AndroidManifest.xml", "../wear/src/main/AndroidManifest.xml")) {
             assertTrue(m, File(m).readText().contains("android.permission.VIBRATE"))

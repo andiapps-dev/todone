@@ -1,16 +1,12 @@
 package com.andiapps.todonevoice
 
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Handler
-import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 
 /**
- * How a spoken sentence ended, told apart without looking: each has its own buzz, mark and sound. The web app uses
- * the same four (web/src/lib/cue.ts).
+ * How a spoken sentence ended, told apart without looking: each has its own buzz and mark. The web app uses the
+ * same four, with sounds (web/src/lib/cue.ts).
  *
  *   added   it is in the list              one short buzz
  *   review  look in "Needs review"         two long
@@ -39,28 +35,24 @@ val VoiceResult.signal: Signal
         else -> Signal.ADDED
     }
 
-/** The buzz, and the sound if asked for. A device without a vibrator or speaker simply stays quiet. */
+/**
+ * How long the watch shows the answer before closing itself, or null to stay: when nothing was added, it waits so that
+ * you can try again. An answer that asks something of you stays up longer than a plain "added".
+ */
+fun closeAfterMs(signal: Signal): Long? = when (signal) {
+    Signal.ADDED -> 2_000L
+    Signal.REVIEW, Signal.SAVED -> 4_000L
+    Signal.FAILED -> null
+}
+
+/** The buzz. A device without a vibrator simply stays quiet; the screen still says what happened. */
 object Cues {
-    fun play(ctx: Context, signal: Signal, sound: Boolean = false) {
+    fun play(ctx: Context, signal: Signal) {
         try {
             @Suppress("DEPRECATION")
             (ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)?.vibrate(VibrationEffect.createWaveform(signal.pattern, -1))
         } catch (e: Exception) {
-            // no vibrator, or not allowed: the screen still says what happened
-        }
-        if (!sound) return
-        try {
-            val tones = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
-            val tone = when (signal) {
-                Signal.ADDED -> ToneGenerator.TONE_PROP_ACK
-                Signal.REVIEW -> ToneGenerator.TONE_PROP_BEEP2
-                Signal.SAVED -> ToneGenerator.TONE_PROP_PROMPT
-                Signal.FAILED -> ToneGenerator.TONE_PROP_NACK
-            }
-            tones.startTone(tone, 400)
-            Handler(Looper.getMainLooper()).postDelayed({ tones.release() }, 800)
-        } catch (e: Exception) {
-            // no tone generator to be had just now
+            // no vibrator, or not allowed
         }
     }
 }

@@ -47,6 +47,9 @@ func Personal(typ string) bool { return typ == TypeReminder || typ == TypeListPr
 var ListColors = []string{"", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"}
 
 // DoneModes are the ways finished tasks can be shown in a list.
+// SortModes are the ways one person can have a list sorted ('manual' is the list's own order).
+var SortModes = []string{"manual", "alpha", "due", "status"}
+
 var DoneModes = []string{"", "group", "bottom", "hide"}
 
 // Schemas lists every synced entity type and the fields clients may write.
@@ -120,6 +123,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"list_id":            {Immutable: true, Required: true, Validate: uuid},
 		"add_bottom":         {Validate: boolean}, // what this person adds goes to the end, not the top
 		"pins":               {Validate: idList},  // tasks of this list this person keeps as shortcuts
+		"sort":               {Validate: oneOf(SortModes)},
 		"pinned":             {Validate: boolean},
 		"archived":           {Validate: boolean},
 		"color":              {Validate: oneOf(ListColors)},

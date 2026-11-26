@@ -159,6 +159,8 @@ export interface ListPrefs {
   addBottom: boolean;
   /** Tasks of this list this person keeps as shortcuts, in the order they pinned them. */
   pins: string[];
+  /** How they have the list sorted. */
+  sort: SortMode;
   color: string; // '' = none, else one of LIST_COLORS
   icon: string; // '' = none, else a short emoji
   /** How finished tasks show: 'group' (collapsible, the default), 'bottom' (inline, last) or 'hide'. */
@@ -515,14 +517,37 @@ export class Engine {
     return !!t && (this.tree(t.listId).visible.get(taskId) ?? false);
   }
 
+  /**
+   * How this person has this list sorted: their own setting, so it is the same on all their devices and changes nobody
+   * else's view. A choice made on this device before it was kept with the account still holds until it is carried over.
+   */
   sortMode(listId: string): SortMode {
-    return this.views[listId] ?? 'manual';
+    const r = this.userId ? this.rows.get(this.prefKey(listId)) : undefined;
+    return val<SortMode>(r, 'sort', this.views[listId] ?? 'manual');
   }
 
   setSortMode(listId: string, mode: SortMode): void {
-    this.views = { ...this.views, [listId]: mode };
+    this.forgetLocalSort(listId);
+    this.setPrefs(listId, { sort: mode });
+  }
+
+  private forgetLocalSort(listId: string): void {
+    if (!(listId in this.views)) return;
+    const { [listId]: _gone, ...rest } = this.views;
+    this.views = rest;
     void this.enqueue({ meta: { view: this.views } });
-    this.emit();
+  }
+
+  /**
+   * Sorts used to be kept by each device. Once this device has heard what the account holds, give it the ones it does
+   * not have yet; where another device got there first, that stands.
+   */
+  private carrySortsOver(): void {
+    for (const [listId, mode] of Object.entries(this.views)) {
+      const known = this.lists.has(listId) && this.userId ? this.rows.get(this.prefKey(listId))?.fields.sort !== undefined : true;
+      this.forgetLocalSort(listId);
+      if (!known && mode !== 'manual') this.setPrefs(listId, { sort: mode });
+    }
   }
 
   /**
@@ -1631,9 +1656,13 @@ export class Engine {
 
   // ------------------------------------------------------- personal list settings
 
+  /** The ids are a hash, and sorting asks for them often, so each is worked out once. */
+  private prefKeys = new Map<string, string>();
   private prefKey(listId: string): string {
     if (!this.userId) throw new Error('list settings need a signed-in user');
-    return key(TYPE_LISTPREF, listPrefId(this.userId, listId));
+    let k = this.prefKeys.get(listId);
+    if (!k) this.prefKeys.set(listId, (k = key(TYPE_LISTPREF, listPrefId(this.userId, listId))));
+    return k;
   }
 
   prefs(listId: string): ListPrefs {
@@ -1648,13 +1677,14 @@ export class Engine {
       archived: val(r, 'archived', false),
       addBottom: val(r, 'add_bottom', false),
       pins: val<string[]>(r, 'pins', []),
+      sort: this.sortMode(listId),
       color: look('color', ''),
       icon: look('icon', ''),
     };
   }
 
   /**
-   * Change a list's settings. Pinned, archived and where new tasks go are this person's own, and anyone who can see the list may change
+   * Change a list's settings. Pinned, archived, the sort and where new tasks go are this person's own, and anyone who can see the list may change
    * them, even a view-only member. The look (color and icon) belongs to the list: only its owner can change it, and
    * everyone on the list sees it. (Lists once also carried a done-task display choice; finished tasks now always stay
    * where they are, and the old fields are left alone and ignored.)
@@ -1674,6 +1704,7 @@ export class Engine {
     if (p.archived !== undefined) own.push(['archived', p.archived]);
     if (p.addBottom !== undefined) own.push(['add_bottom', p.addBottom]);
     if (p.pins !== undefined) own.push(['pins', p.pins]);
+    if (p.sort !== undefined) own.push(['sort', p.sort]);
     if (own.length > 0) {
       if (!this.rows.has(k)) own.unshift(['list_id', listId]);
       this.commit([this.mk(TYPE_LISTPREF, id, own)], listId);
@@ -1935,6 +1966,7 @@ export class Engine {
       await this.flush();
       await this.pushAll();
       await this.pullOnce();
+      this.carrySortsOver();
       this.setStatus({ state: 'idle', lastSync: this.nowMs(), error: null });
     } catch (e) {
       if (e instanceof AuthError) this.setStatus({ state: 'signedOut', error: null });

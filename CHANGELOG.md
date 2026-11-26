@@ -5,6 +5,17 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.14.0] — 2026-11-25 — Sort follows you, and a quieter watch
+
+- **How you sort a list now follows you** to all your devices. Others on a shared list keep their own, and "My order"
+  (dragging) is still shared by everyone. Sorts you had already chosen carry over; if two of your devices differed, the
+  first to update wins.
+- **The watch app closes itself** a moment after adding: sooner for a plain add, a little longer when it wants you to
+  check Needs review or has only saved it. It stays open when nothing was added, so you can try again.
+- **Fixed: a long shortcut pushed the others off the screen.** The cards on the home page now sit side by side at the
+  same width, and long names wrap.
+- **No sound switch on the watch.** "Sound off" sat under "Add task" and read like an answer. The watch only buzzes.
+
 ## [1.13.0] — 2026-11-25 — Hear how it went, shortcuts, and finishing lists
 
 - **Hear and feel how a voice add went.** Added, check Needs review, saved to send later and not added each have their

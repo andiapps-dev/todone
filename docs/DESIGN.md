@@ -601,4 +601,6 @@ the page locked.
   different tasks of one list while both offline keep only the later change.
 - **No template type.** "Duplicate list" and "Start again" cover reuse; a template flag can come later if master lists
   start getting in the way.
+- **Sort is per person and follows them** (`sort` in their `listpref`). It used to be kept by each device; a device's
+  old choices are carried over after its first pull, and never over a value the account already has.
 - **One details panel on a wide screen.** Choosing another task replaces the history entry rather than adding one.
