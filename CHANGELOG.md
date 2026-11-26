@@ -5,6 +5,23 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.13.0] — 2026-11-25 — Hear how it went, shortcuts, and finishing lists
+
+- **Hear and feel how a voice add went.** Added, check Needs review, saved to send later and not added each have their
+  own mark, buzz and sound, on the watch, the phone voice app and the web mic. Web sounds can be switched off in
+  Settings; the watch's sound is off until you switch it on. The watch also buzzes for the first time: the app never had
+  permission to. The watch and phone apps need updating.
+- **Shortcuts.** Press and hold a task and choose "Pin as shortcut": it appears on the home screen, and at the left on a
+  computer, with how much is left. Yours alone, and on all your devices.
+- **Finished with a list?** When everything is ticked it offers "Start again" or "Archive list". On a computer, finished
+  lists now fold away under "Completed" at the left, as they do on the home page.
+- **Duplicate a list** from its "⋯" menu: the same things, unticked, without dates, reminders or who they were given to.
+- **Fixed: "Done" on a reminder notification ticked only that one task.** A repeating task was finished instead of
+  moving to its next date, subtasks stayed open and a parent was not finished. It now does what ticking in the app does.
+  Repeating tasks already finished this way stay finished: untick them to bring them back.
+- **Fixed: on a computer, details panels stacked up.** Clicking through tasks left each one to be closed in turn; the one
+  panel now shows the task last clicked.
+
 ## [1.12.0] — 2026-11-25 — Quicker editing, and choose where new tasks go
 
 - **Choose where new tasks go: top or bottom.** They go on top unless you change it, with the button in the add box

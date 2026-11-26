@@ -1,0 +1,315 @@
+{
+ "today": "2026-11-25",
+ "cases": [
+  {
+   "name": "a task on its own is ticked",
+   "tasks": [
+    {
+     "key": "a"
+    },
+    {
+     "key": "b"
+    }
+   ],
+   "tick": "a",
+   "expect": {
+    "a": {
+     "done": true
+    },
+    "b": {
+     "done": false
+    }
+   }
+  },
+  {
+   "name": "everything under it is ticked with it",
+   "tasks": [
+    {
+     "key": "p"
+    },
+    {
+     "key": "c",
+     "parent": "p"
+    },
+    {
+     "key": "g",
+     "parent": "c"
+    },
+    {
+     "key": "done",
+     "parent": "p",
+     "done": true
+    },
+    {
+     "key": "other"
+    }
+   ],
+   "tick": "p",
+   "expect": {
+    "p": {
+     "done": true
+    },
+    "c": {
+     "done": true
+    },
+    "g": {
+     "done": true
+    },
+    "done": {
+     "done": true
+    },
+    "other": {
+     "done": false
+    }
+   }
+  },
+  {
+   "name": "the last open subtask finishes the task above, and so on up",
+   "tasks": [
+    {
+     "key": "top"
+    },
+    {
+     "key": "mid",
+     "parent": "top"
+    },
+    {
+     "key": "leaf",
+     "parent": "mid"
+    },
+    {
+     "key": "sib",
+     "parent": "top",
+     "done": true
+    }
+   ],
+   "tick": "leaf",
+   "expect": {
+    "leaf": {
+     "done": true
+    },
+    "mid": {
+     "done": true
+    },
+    "top": {
+     "done": true
+    }
+   }
+  },
+  {
+   "name": "a parent with another open subtask stays open",
+   "tasks": [
+    {
+     "key": "p"
+    },
+    {
+     "key": "a",
+     "parent": "p"
+    },
+    {
+     "key": "b",
+     "parent": "p"
+    }
+   ],
+   "tick": "a",
+   "expect": {
+    "a": {
+     "done": true
+    },
+    "b": {
+     "done": false
+    },
+    "p": {
+     "done": false
+    }
+   }
+  },
+  {
+   "name": "a deleted subtask does not hold its parent open",
+   "tasks": [
+    {
+     "key": "p"
+    },
+    {
+     "key": "a",
+     "parent": "p"
+    },
+    {
+     "key": "gone",
+     "parent": "p",
+     "deleted": true
+    }
+   ],
+   "tick": "a",
+   "expect": {
+    "a": {
+     "done": true
+    },
+    "p": {
+     "done": true
+    },
+    "gone": {
+     "done": false
+    }
+   }
+  },
+  {
+   "name": "an already ticked parent does not stop the walk up",
+   "tasks": [
+    {
+     "key": "top"
+    },
+    {
+     "key": "mid",
+     "parent": "top",
+     "done": true
+    },
+    {
+     "key": "leaf",
+     "parent": "mid"
+    }
+   ],
+   "tick": "leaf",
+   "expect": {
+    "leaf": {
+     "done": true
+    },
+    "mid": {
+     "done": true
+    },
+    "top": {
+     "done": true
+    }
+   }
+  },
+  {
+   "name": "a repeating task moves on instead of finishing, and its subtasks are ready again",
+   "tasks": [
+    {
+     "key": "r",
+     "repeat": "weekly",
+     "due": "2026-11-24"
+    },
+    {
+     "key": "a",
+     "parent": "r",
+     "done": true
+    },
+    {
+     "key": "b",
+     "parent": "r"
+    }
+   ],
+   "tick": "r",
+   "expect": {
+    "r": {
+     "done": false,
+     "due": "2026-12-01"
+    },
+    "a": {
+     "done": false
+    },
+    "b": {
+     "done": false
+    }
+   }
+  },
+  {
+   "name": "a repeating task with no date counts from today",
+   "tasks": [
+    {
+     "key": "r",
+     "repeat": "daily"
+    }
+   ],
+   "tick": "r",
+   "expect": {
+    "r": {
+     "done": false,
+     "due": "2026-11-26"
+    }
+   }
+  },
+  {
+   "name": "a repeating task every three days",
+   "tasks": [
+    {
+     "key": "r",
+     "repeat": "daily",
+     "every": 3,
+     "due": "2026-11-25"
+    }
+   ],
+   "tick": "r",
+   "expect": {
+    "r": {
+     "done": false,
+     "due": "2026-11-28"
+    }
+   }
+  },
+  {
+   "name": "the last subtask of a repeating task moves it on, and nothing above it changes",
+   "tasks": [
+    {
+     "key": "top"
+    },
+    {
+     "key": "r",
+     "parent": "top",
+     "repeat": "weekly",
+     "due": "2026-11-25"
+    },
+    {
+     "key": "a",
+     "parent": "r",
+     "done": true
+    },
+    {
+     "key": "b",
+     "parent": "r"
+    }
+   ],
+   "tick": "b",
+   "expect": {
+    "r": {
+     "done": false,
+     "due": "2026-12-02"
+    },
+    "a": {
+     "done": false
+    },
+    "b": {
+     "done": false
+    },
+    "top": {
+     "done": false
+    }
+   }
+  },
+  {
+   "name": "a repeating subtask moves on and so does not finish its parent",
+   "tasks": [
+    {
+     "key": "p"
+    },
+    {
+     "key": "r",
+     "parent": "p",
+     "repeat": "monthly",
+     "due": "2026-11-30"
+    }
+   ],
+   "tick": "r",
+   "expect": {
+    "r": {
+     "done": false,
+     "due": "2026-12-30"
+    },
+    "p": {
+     "done": false
+    }
+   }
+  }
+ ]
+}

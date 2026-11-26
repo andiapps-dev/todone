@@ -119,6 +119,7 @@ var Schemas = map[string]map[string]FieldSpec{
 	TypeListPref: {
 		"list_id":            {Immutable: true, Required: true, Validate: uuid},
 		"add_bottom":         {Validate: boolean}, // what this person adds goes to the end, not the top
+		"pins":               {Validate: idList},  // tasks of this list this person keeps as shortcuts
 		"pinned":             {Validate: boolean},
 		"archived":           {Validate: boolean},
 		"color":              {Validate: oneOf(ListColors)},
@@ -199,6 +200,25 @@ func oneOf(allowed []string) func(json.RawMessage) error {
 		}
 		return errors.New("not an allowed value")
 	}
+}
+
+// MaxPins is how many shortcuts one list can give one person.
+const MaxPins = 50
+
+func idList(v json.RawMessage) error {
+	var xs []string
+	if string(v) == "null" || json.Unmarshal(v, &xs) != nil {
+		return errors.New("must be a list of ids")
+	}
+	if len(xs) > MaxPins {
+		return fmt.Errorf("at most %d", MaxPins)
+	}
+	for _, x := range xs {
+		if !ValidID(x) {
+			return errors.New("each must be a lower-case UUID")
+		}
+	}
+	return nil
 }
 
 // dayList accepts up to 31 whole numbers from -1 to 31 (0 is Sunday for a

@@ -4,7 +4,7 @@ import android.content.Context
 import java.util.UUID
 
 /** What a voice add came to, in words fit for a person, and in numbers. */
-class VoiceResult(val message: String, val added: Int, val queued: Int, val refused: Int, val id: String = "")
+class VoiceResult(val message: String, val added: Int, val queued: Int, val refused: Int, val id: String = "", val review: Boolean = false)
 
 /** What trying the waiting items came to. */
 class FlushResult(val sent: Int, val dropped: Int, val remaining: Int, val stuck: Outcome?)
@@ -55,7 +55,7 @@ class VoiceAdder(
         if (stuck != null) return queue(item, stuck)
         val r = send(item)
         return when (r.outcome) {
-            Outcome.ADDED -> VoiceResult(r.message, 1, 0, 0, item.id).also { record(Kind.ADDED, text, r.message); onState(outbox.size, null) }
+            Outcome.ADDED -> VoiceResult(r.message, 1, 0, 0, item.id, r.review).also { record(Kind.ADDED, text, r.message); onState(outbox.size, null) }
             Outcome.REJECTED -> VoiceResult("ToDone refused that: ${r.message}", 0, 0, 1).also { record(Kind.REFUSED, text, r.message) }
             Outcome.RETRY, Outcome.AUTH -> queue(item, r.outcome)
         }

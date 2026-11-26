@@ -45,6 +45,12 @@
     return { today: todayItems(items, day).length + overdueItems(items, day).length, overdue: overdueItems(items, day).length, upcoming, important: importantItems(items).length, review: review.length, reviewList: review[0]?.listId ?? '' };
   });
 
+  // The tasks this person keeps as shortcuts.
+  const shortcuts = $derived.by(() => {
+    app.version;
+    return app.engine!.pinnedTasks();
+  });
+
   // Archived wins over everything; then finished lists; pinned ones float to the top.
   const archived = $derived(all.filter((l) => l.prefs.archived));
   const live = $derived(all.filter((l) => !l.prefs.archived));
@@ -141,11 +147,19 @@
     <a class="card view-card" href="#/upcoming"><span class="view-icon" aria-hidden="true">📅</span><span class="view-name">Upcoming</span><span class="view-count" class:zero={counts.upcoming === 0}>{counts.upcoming}</span></a>
     <a class="card view-card" href="#/important"><span class="view-icon" aria-hidden="true">⭐</span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>
   </div>
+  {#if shortcuts.length > 0}
+    <div class="group-label">Shortcuts</div>
+    <ul class="shortcuts">
+      {#each shortcuts as p (p.id)}
+        <li><a class="card shortcut" href={`#/l/${p.listId}/z/${p.id}`}><span class="shortcut-name">{p.title}</span><span class="dim small">{p.icon} {p.listName}{p.total > 0 ? ` · ${p.total - p.done} left` : ''}</span></a></li>
+      {/each}
+    </ul>
+  {/if}
   {#if pinned.length > 0}
     <div class="group-label">Pinned</div>
     <ul class="lists">{#each pinned as l (l.id)}{@render card(l)}{/each}</ul>
-    {#if active.length > 0}<div class="group-label">Lists</div>{/if}
   {/if}
+  {#if (pinned.length > 0 || shortcuts.length > 0) && active.length > 0}<div class="group-label">Lists</div>{/if}
   <ul class="lists">{#each active as l (l.id)}{@render card(l)}{/each}</ul>
 
   {#if completed.length > 0}

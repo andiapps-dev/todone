@@ -105,6 +105,15 @@ const dayList = (v: unknown): string | null => {
   return v.every((x) => typeof x === 'number' && Number.isInteger(x) && x >= -1 && x <= 31) ? null : 'days must be from -1 to 31';
 };
 
+/** How many shortcuts one list can give one person. */
+export const MAX_PINS = 50;
+
+const idList = (v: unknown): string | null => {
+  if (!Array.isArray(v)) return 'must be a list of ids';
+  if (v.length > MAX_PINS) return `at most ${MAX_PINS}`;
+  return v.every((x) => typeof x === 'string' && UUID_RE.test(x)) ? null : 'each must be a lower-case UUID';
+};
+
 const intBetween =
   (lo: number, hi: number) =>
   (v: unknown): string | null =>
@@ -210,6 +219,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
   [TYPE_LISTPREF]: {
     list_id: { immutable: true, required: true, validate: uuid },
     add_bottom: { validate: boolean }, // what this person adds goes to the end, not the top
+    pins: { validate: idList }, // tasks of this list this person keeps as shortcuts
     pinned: { validate: boolean },
     archived: { validate: boolean },
     color: { validate: oneOf(LIST_COLORS) },

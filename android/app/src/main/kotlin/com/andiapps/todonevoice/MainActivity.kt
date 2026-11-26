@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
         val cfg = Prefs.load(this)
         thread {
             val r = VoiceAdder.forContext(applicationContext).add(words, cfg.list)
-            runOnUiThread { last = r.message; lastId = if (r.added > 0) r.id else ""; render() }
+            runOnUiThread { Cues.play(applicationContext, r.signal); last = "${r.signal.mark} ${r.message}"; lastId = if (r.added > 0) r.id else ""; render() }
         }
     }
 

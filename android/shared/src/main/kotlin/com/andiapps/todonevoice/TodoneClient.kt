@@ -54,6 +54,8 @@ class AddResult(
     val message: String,
     val listName: String = "",
     val taskId: String = "",
+    /** The server was not sure, and has filed a note in "Needs review". */
+    val review: Boolean = false,
 ) {
     val ok: Boolean get() = outcome == Outcome.ADDED
 }
@@ -88,7 +90,7 @@ object TodoneClient {
             val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             val json = try { JSONObject(response) } catch (e: Exception) { JSONObject() }
             when {
-                code in 200..299 -> AddResult(Outcome.ADDED, json.optString("message").ifBlank { "Added." }, json.optString("listName"), "")
+                code in 200..299 -> AddResult(Outcome.ADDED, json.optString("message").ifBlank { "Added." }, json.optString("listName"), "", json.optBoolean("review"))
                 code == 401 -> AddResult(Outcome.AUTH, "The connection code no longer works. Make a new one in ToDone.")
                 code >= 500 || code == 408 || code == 429 -> AddResult(Outcome.RETRY, "ToDone is not answering right now ($code).")
                 else -> AddResult(Outcome.REJECTED, json.optString("error").ifBlank { "ToDone said $code." })

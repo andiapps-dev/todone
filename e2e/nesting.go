@@ -76,8 +76,8 @@ func nestingScenarios() {
 	check(waitJS(sam, `document.querySelectorAll('ul.tasks > li.task.done').length === 1 && !document.querySelector('.group-head')`, 3*time.Second), "the finished plan stays where it was, struck through, with no separate Done section")
 
 	// It is still finished after a reload.
-	eval(sam, `location.reload()`, nil)
-	check(waitJS(sam, `document.querySelectorAll('ul.tasks > li.task.done').length === 1`, 8*time.Second), "after a reload the finished plan is still there, still done")
+	eval(sam, `window.__old = true; location.reload()`, nil)
+	check(waitJS(sam, `!window.__old && document.querySelectorAll('ul.tasks > li.task.done').length === 1`, 8*time.Second), "after a reload the finished plan is still there, still done")
 
 	// Unticking the top task opens everything under it again.
 	click(sam, `document.querySelector('ul.tasks > li.task.done > .task-line .check')`)

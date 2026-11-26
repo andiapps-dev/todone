@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To say by touch how a spoken add ended. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- To warn you when something you said could not be sent for a long time. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

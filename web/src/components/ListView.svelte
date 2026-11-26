@@ -418,6 +418,38 @@
     });
   }
 
+  const zoomPinned = $derived.by(() => {
+    app.version;
+    return !!zoom && app.engine!.isTaskPinned(zoom.id);
+  });
+  function toggleZoomPin(): void {
+    if (!zoom) return;
+    const task = zoom.id;
+    const on = !zoomPinned;
+    app.run(() => {
+      app.engine!.setTaskPinned(task, on);
+      app.say(on ? 'Pinned: find it on the home screen' : 'Shortcut removed', () => app.run(() => app.engine!.setTaskPinned(task, !on)));
+    });
+  }
+
+  /** The name for a copy of this list, while it is being asked for. */
+  let copyName = $state<string | null>(null);
+  function startDuplicate(): void {
+    copyName = `${view?.name ?? ''} copy`.slice(0, 200);
+  }
+  function finishDuplicate(ev: SubmitEvent): void {
+    ev.preventDefault();
+    const name = copyName?.trim();
+    if (!name) return;
+    const from = id; // going to the new list changes `id`
+    copyName = null;
+    app.run(() => {
+      const made = app.engine!.duplicateList(from, name);
+      location.hash = `#/l/${made}`;
+      app.say(`Made “${name}”`);
+    });
+  }
+
   function startRename(): void {
     renameText = view?.name ?? '';
     renaming = true;
@@ -504,6 +536,7 @@
           {#snippet tail()}
             <hr />
             <button role="menuitem" onclick={() => { close(); copyList(); }}>Copy list</button>
+            <button role="menuitem" onclick={() => { close(); startDuplicate(); }}>Duplicate list…</button>
             <button role="menuitem" onclick={() => { close(); location.hash = `#/activity/${id}`; }}>Recent activity</button>
             <hr />
             <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}>{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
@@ -525,6 +558,7 @@
               <button role="menuitem" onclick={() => { close(); app.run(() => app.engine!.setImportant(zoom.id, !zoom.important)); }}>{zoom.important ? 'Remove from Important' : 'Mark as important'}</button>
               <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id, 'list'); }}>Move…</button>
               <button role="menuitem" onclick={() => { close(); duplicateZoomed(); }}>Duplicate</button>
+              <button role="menuitem" onclick={() => { close(); toggleZoomPin(); }}>{zoomPinned ? 'Remove shortcut' : 'Pin as shortcut'}</button>
               <button role="menuitem" class="danger" onclick={() => { close(); deleteZoomed(); }}>Delete task</button>
             {/if}
             {#if view.canWork || view.doneCount > 0 || hideDone}
@@ -579,7 +613,16 @@
   {/if}
 
   {#if view.rows.length > 0 && view.doneCount === view.rows.length && !hideDone}
-    <div class="empty-state slim"><p class="empty-title">All done 🎉</p></div>
+    <div class="empty-state slim">
+      <p class="empty-title">All done 🎉</p>
+      <!-- Finished with it? Say what next, here where it is noticed. Doing nothing keeps it as it is. -->
+      {#if !zoom && view.filter === 'all' && (view.canWork || !view.prefs.archived)}
+        <div class="row-actions all-done">
+          {#if view.canWork}<button type="button" class="btn small" onclick={uncheckAll}>Start again</button>{/if}
+          {#if !view.prefs.archived}<button type="button" class="btn small" onclick={() => togglePref('archived')}>Archive list</button>{/if}
+        </div>
+      {/if}
+    </div>
   {/if}
 
   {#if shown.length > 0}
@@ -619,6 +662,18 @@
 
   {#if showLook}
     <Sheet title="List appearance" onclose={() => (showLook = false)}><ListLook listId={id} /></Sheet>
+  {/if}
+
+  {#if copyName !== null}
+    <Sheet title="Duplicate list" onclose={() => (copyName = null)}>
+      <form class="rename" onsubmit={finishDuplicate}>
+        <h2>Duplicate list</h2>
+        <p class="dim small">The same things, all unticked, without dates, reminders or who they were given to. The copy is yours alone.</p>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input bind:value={copyName} maxlength="200" aria-label="Name for the copy" autofocus />
+        <button class="btn primary" type="submit" disabled={!copyName.trim()}>Make the copy</button>
+      </form>
+    </Sheet>
   {/if}
 
   {#if renaming}

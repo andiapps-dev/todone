@@ -30,6 +30,7 @@ class WatchRelayService : WearableListenerService() {
                 PutDataMapRequest.create(RelayPaths.ACK + id).apply {
                     dataMap.putBoolean("ok", ack.ok)
                     dataMap.putString("message", ack.message)
+                    dataMap.putString("signal", ack.signal)
                     dataMap.putLong("at", System.currentTimeMillis())
                 }.asPutDataRequest().setUrgent(),
             )

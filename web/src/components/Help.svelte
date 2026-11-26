@@ -40,6 +40,7 @@
       <li>If ToDone isn't sure, it puts it in <b>Needs review</b> with a reminder, rather than guess.</li>
       <li>On iPhone, if the microphone stops responding, tap the box and use the microphone on your keyboard.</li>
       <li>The Android phone and watch apps add by voice too.</li>
+      <li>You can tell how it went without reading: <b>✓</b> added, <b>⚠</b> check Needs review, <b>⏳</b> saved to send later, <b>✕</b> not added, each with its own sound or buzz. On the watch, sound is off until you switch it on.</li>
     </ul>
   </details>
 
@@ -53,6 +54,8 @@
       <li>Press and hold a task (on a computer, right-click or <b>⋯</b>) to date, move, duplicate or delete it.</li>
       <li>To change several, press and hold one and choose <b>Select several</b>.</li>
       <li><b>☆</b> marks a task Important.</li>
+      <li>Use something a lot? Press and hold it and choose <b>Pin as shortcut</b>: it appears on the home screen (and at the left on a computer), on all your devices.</li>
+      <li>Using a list again? When everything is done, <b>Start again</b> unticks it all. <b>⋯ → Duplicate list…</b> makes a fresh copy.</li>
       <li>Ticked tasks stay where they are. The list's <b>⋯</b> menu can hide them, clear them or untick them all.</li>
       <li>Deleted something? Most things offer <b>Undo</b>, and <b>Trash</b> in the account menu keeps them for 30 days.</li>
     </ul>

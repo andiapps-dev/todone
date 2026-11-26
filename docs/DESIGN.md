@@ -589,3 +589,16 @@ a drag starts only from the handle, so press-and-hold on the row still opens the
 icon (`TopBar` `icon`; no colour line, which was tried and removed). The sidebar ends with Trash (with its count); new lists are made on the home page. `lib/listtext.ts` builds the Copy list text. Going back out of a task restores
 the scroll position of the level (`lib/levelscroll.ts`); `Sheet` counts its scroll locks so stacked sheets cannot leave
 the page locked.
+
+## Decisions added after 1.12
+
+- **Ticking has one set of rules, written twice.** The app applies them itself (it must work offline); the server needs
+  them only for the notification's Done button (`internal/store/complete.go`). Both are held to
+  `web/testdata/complete-cases.json`. A change to how ticking behaves goes in that file first.
+- **Voice endings.** Added, review, saved, failed: the same four everywhere (`web/src/lib/cue.ts`,
+  `android/shared/.../Signal.kt`).
+- **Shortcuts** are `pins` in the person's own `listpref`: per person, synced, at most 50 a list. Two devices pinning
+  different tasks of one list while both offline keep only the later change.
+- **No template type.** "Duplicate list" and "Start again" cover reuse; a template flag can come later if master lists
+  start getting in the way.
+- **One details panel on a wide screen.** Choosing another task replaces the history entry rather than adding one.

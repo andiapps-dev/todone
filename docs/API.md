@@ -49,7 +49,7 @@ they have signed in once.
 | `GET /api/settings`, `PUT /api/settings` | Your notification preferences `{pushEnabled, quietStart, quietEnd, tz, snoozeMinutes, digestEnabled, digestTime}` (quiet times and `digestTime` are `"HH:MM"`, quiet times may be empty for none; snooze 1-1440; the morning summary defaults to on at `07:00`). A `PUT` that leaves a field out keeps its saved value, so an older copy of the app cannot switch the summary off by accident. Invalid values are 400. |
 | `PUT /api/settings/zone` | `{tz}` an IANA zone name → `{changed}`. The app sends its device's zone; a change re-times the caller's following reminders and moves quiet hours. Unknown zone is 400. |
 | `POST /api/reminders/{id}/snooze` | `{minutes?}` (1-1440, default 10; body optional) → 204. Used by the notification's Snooze button |
-| `POST /api/reminders/{id}/done` | → 204. Completes the reminder's task; 403 for a view-only member (a helper may). Used by the Done button |
+| `POST /api/reminders/{id}/done` | → 204. Ticks the reminder's task as the app would: everything under it too, parents whose subtasks are all done, and a repeating task moves to its next date (with the caller's reminders) instead of finishing. Pressing it again the same day does not move a repeating task twice. 403 for a view-only member (a helper may). Used by the Done button |
 | `GET /healthz` | `ok` |
 | `GET /signin` | A small page to sign in and run an end-to-end sync check (public; no session needed to load it) |
 
@@ -92,7 +92,7 @@ following reminders), `acked_for`,
 never receive it. A task can have any number (ids are random; older reminders
 keep their derived id). The server moves a repeating reminder on after it fires
 (writing `remind_at` and `last_due`). A person's own list settings (pinned, archived, where new tasks go) are a similar
-personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `add_bottom`; it still accepts the old `color`, `icon`,
+personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `add_bottom`, `pins` (up to 50 task ids kept as shortcuts); it still accepts the old `color`, `icon`,
 `done_mode`, `hide_done_subtasks`, which are ignored), with the derived id UUIDv5 of
 `pref|userId|listId`. A list's look is set on the list entity itself (`color`, `icon`, `done_mode`,
 `hide_done_subtasks`) and, like any change to a list, only its owner may write it. A scheduler on the server announces each reminder time

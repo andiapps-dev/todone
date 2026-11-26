@@ -53,7 +53,7 @@ describe('list settings (no server needed)', () => {
   it('default to nothing special, and can be changed one setting at a time', async () => {
     const { e } = await device();
     const list = e.createList('L');
-    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, color: '', icon: '' });
+    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, pins: [], color: '', icon: '' });
     e.setPrefs(list, { pinned: true });
     e.setPrefs(list, { color: 'blue', icon: '🎁' });
     expect(e.prefs(list)).toMatchObject({ pinned: true, color: 'blue', icon: '🎁', archived: false });
@@ -861,6 +861,29 @@ live_('against the real server', () => {
     sam.e.setPrefs(list, { addBottom: true });
     await sam.e.sendPending(); // returns, with the change still waiting
     expect(sam.e.status.pending).toBeGreaterThan(0);
+  });
+
+  it('shortcuts are each person\'s own and follow them to their other devices', async () => {
+    const sam = await device('sam');
+    const samPhone = await device('sam');
+    const kim = await device('kim');
+    const list = sam.e.createList('Shortcut groceries');
+    const shop = sam.e.addTask(list, 'Shoprite')!;
+    await sam.e.sync();
+    await sam.api.share(list, 'kim', 'viewer'); // someone who can only look may still keep a shortcut
+    await kim.e.sync();
+
+    sam.e.setTaskPinned(shop, true);
+    await sam.e.sync();
+    await samPhone.e.sync();
+    await kim.e.sync();
+    expect(samPhone.e.pinnedTasks().map((p) => p.title)).toEqual(['Shoprite']);
+    expect(kim.e.pinnedTasks()).toEqual([]);
+    kim.e.setTaskPinned(shop, true);
+    await kim.e.sync();
+    expect(kim.e.status.pending).toBe(0);
+    expect(kim.e.pinnedTasks()).toHaveLength(1);
+    expect(sam.e.status.pending).toBe(0);
   });
 
   it('only the owner can change the look, and a change reaches everyone', async () => {

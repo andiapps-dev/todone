@@ -32,10 +32,25 @@
     const today = app.today();
     return e
       .listIds()
-      .map((id) => ({ id, name: e.listName(id), prefs: e.prefs(id), left: e.stats(id, today).tasksLeft }))
+      .map((id) => {
+        const stats = e.stats(id, today);
+        // Finished once it has tasks and none are left: the same rule as the home page.
+        return { id, name: e.listName(id), prefs: e.prefs(id), left: stats.tasksLeft, complete: stats.tasks > 0 && stats.tasksLeft === 0 };
+      })
       .filter((l) => !l.prefs.archived)
       .sort((a, b) => Number(b.prefs.pinned) - Number(a.prefs.pinned));
   });
+  // Finished lists are folded away under Completed, as on the home page. The one being looked at still shows there,
+  // so there is always a mark of where you are.
+  const active = $derived(lists.filter((l) => !l.complete));
+  const completed = $derived(lists.filter((l) => l.complete));
+  let completedOpen = $state(false);
+
+  const shortcuts = $derived.by(() => {
+    app.version;
+    return app.engine!.pinnedTasks();
+  });
+  const zoomed = $derived(app.route.name === 'list' ? app.route.zoom : undefined);
 
   // The width can be dragged (or moved with the arrow keys on the handle) and is remembered on this device.
   const KEY = 'todone.sidebar.width';
@@ -98,17 +113,38 @@
     <li><a href="#/upcoming" aria-current={here === 'upcoming' ? 'page' : undefined}><span aria-hidden="true">📅</span><span class="side-name">Upcoming</span><span class="side-count">{counts.upcoming || ''}</span></a></li>
     <li><a href="#/important" aria-current={here === 'important' ? 'page' : undefined}><span aria-hidden="true">⭐</span><span class="side-name">Important</span><span class="side-count">{counts.important || ''}</span></a></li>
   </ul>
-  <div class="side-label">Lists</div>
+  {#if shortcuts.length > 0}
+    <div class="side-label">Shortcuts</div>
+    <ul class="side-list side-shortcuts">
+      {#each shortcuts as p (p.id)}
+        <li>
+          <a href={`#/l/${p.listId}/z/${p.id}`} aria-current={zoomed === p.id ? 'page' : undefined} title={`${p.title} in ${p.listName}`}>
+            <span class="side-pin" aria-hidden="true"><Icon name="pin" size={16} /></span><span class="side-name">{p.title}</span><span class="side-count">{p.total - p.done || ''}</span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#snippet entry(l: (typeof lists)[number])}
+    <li>
+      <a href={`#/l/${l.id}`} aria-current={here === l.id ? 'page' : undefined} data-color={l.prefs.color}>
+        {#if l.prefs.icon}<span aria-hidden="true">{l.prefs.icon}</span>{:else}<span class="side-dot" aria-hidden="true"></span>{/if}
+        <span class="side-name">{l.name}</span><span class="side-count">{l.left || ''}</span>
+      </a>
+    </li>
+  {/snippet}
+  {#if active.length > 0 || completed.length === 0}<div class="side-label">Lists</div>{/if}
   <ul class="side-list side-lists">
-    {#each lists as l (l.id)}
-      <li>
-        <a href={`#/l/${l.id}`} aria-current={here === l.id ? 'page' : undefined} data-color={l.prefs.color}>
-          {#if l.prefs.icon}<span aria-hidden="true">{l.prefs.icon}</span>{:else}<span class="side-dot" aria-hidden="true"></span>{/if}
-          <span class="side-name">{l.name}</span><span class="side-count">{l.left || ''}</span>
-        </a>
-      </li>
-    {/each}
+    {#each active as l (l.id)}{@render entry(l)}{/each}
   </ul>
+  {#if completed.length > 0}
+    <button type="button" class="side-label side-done-head" aria-expanded={completedOpen} onclick={() => (completedOpen = !completedOpen)}>
+      <span class="chev" class:open={completedOpen} aria-hidden="true">›</span> Completed <span class="side-count">{completed.length}</span>
+    </button>
+    <ul class="side-list side-completed">
+      {#each completed.filter((l) => completedOpen || l.id === here) as l (l.id)}{@render entry(l)}{/each}
+    </ul>
+  {/if}
   <a class="side-trash" href="#/trash" aria-current={here === 'trash' ? 'page' : undefined}><Icon name="trash" size={18} /><span class="side-name">Trash</span><span class="side-count">{trashCount || ''}</span></a>
 </nav>
 <!-- A focusable separator is a window splitter (WAI-ARIA), which is interactive; Svelte cannot tell. -->
