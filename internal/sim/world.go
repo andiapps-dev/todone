@@ -483,7 +483,7 @@ func RandomOp(c *Client, rng *rand.Rand, w *World) {
 		pid := merge.ListPrefID(c.User.ID, l)
 		kv := []any{"pinned", rng.Intn(2) == 0, "color", merge.ListColors[rng.Intn(len(merge.ListColors))],
 			"archived", rng.Intn(4) == 0, "done_mode", merge.DoneModes[rng.Intn(len(merge.DoneModes))],
-			"hide_done_subtasks", rng.Intn(2) == 0, "add_bottom", rng.Intn(2) == 0}
+			"hide_done_subtasks", rng.Intn(2) == 0, "add_bottom", rng.Intn(2) == 0, "sort", merge.SortModes[rng.Intn(len(merge.SortModes))]}
 		if c.rows[key{merge.TypeListPref, pid}] == nil {
 			kv = append([]any{"list_id", l}, kv...)
 		}

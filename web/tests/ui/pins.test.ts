@@ -20,7 +20,7 @@ async function groceries() {
   await ui.go(`#/l/${list}`);
   return { e, list, shop, milk };
 }
-const shortcuts = () => ui.$$('.shortcuts a.shortcut');
+const shortcuts = () => ui.$$('.quick-pins a.quick-pin');
 const side = () => ui.$$('.side-shortcuts a');
 const pinButton = () => ui.$$<HTMLButtonElement>('.action-list button').find((b) => /shortcut/i.test(b.textContent ?? ''))!;
 
@@ -85,7 +85,7 @@ describe('pinning a task', () => {
   it('shows no Shortcuts heading until there is one', async () => {
     await groceries();
     await ui.go('#/');
-    expect(ui.$('.shortcuts')).toBeNull();
+    expect(ui.$('.quick-pins')).toBeNull();
     expect(ui.$('.side-shortcuts')).toBeNull();
   });
 });

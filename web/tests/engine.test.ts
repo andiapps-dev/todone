@@ -53,7 +53,7 @@ describe('list settings (no server needed)', () => {
   it('default to nothing special, and can be changed one setting at a time', async () => {
     const { e } = await device();
     const list = e.createList('L');
-    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, pins: [], color: '', icon: '' });
+    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, pins: [], sort: 'manual', color: '', icon: '' });
     e.setPrefs(list, { pinned: true });
     e.setPrefs(list, { color: 'blue', icon: '🎁' });
     expect(e.prefs(list)).toMatchObject({ pinned: true, color: 'blue', icon: '🎁', archived: false });
@@ -861,6 +861,87 @@ live_('against the real server', () => {
     sam.e.setPrefs(list, { addBottom: true });
     await sam.e.sendPending(); // returns, with the change still waiting
     expect(sam.e.status.pending).toBeGreaterThan(0);
+  });
+
+  // Asked for: a sort should be the same on all of a person's devices, and on a shared list stay their own.
+  describe('how a list is sorted', () => {
+    async function trio() {
+      const sam = await device('sam');
+      const phone = await device('sam');
+      const kim = await device('kim');
+      const list = sam.e.createList(`Sorted ${Date.now()}-${n++}`);
+      sam.e.addTask(list, 'banana');
+      sam.e.addTask(list, 'cherry');
+      sam.e.addTask(list, 'apple');
+      await sam.e.sync();
+      await sam.api.share(list, 'kim', 'viewer'); // someone who can only look may still sort
+      await phone.e.sync();
+      await kim.e.sync();
+      return { sam, phone, kim, list };
+    }
+    const titles = (d: Device, list: string) => d.e.tasks(list, null).map((t) => t.title);
+    /** A sort as 1.13 kept it: in this device's own storage, not with the account. Returns the app reopened on it. */
+    async function chosenBefore(d: Device, list: string, mode: string): Promise<Device> {
+      await (d.e as unknown as { enqueue(w: unknown): Promise<void> }).enqueue({ meta: { view: { [list]: mode } } });
+      d.e.stop();
+      d.e.close();
+      return device('sam', d.db);
+    }
+
+    it('follows the person to their other devices, and is nobody else\'s', async () => {
+      const t = await trio();
+      t.sam.e.setSortMode(t.list, 'alpha');
+      await t.sam.e.sync();
+      await t.phone.e.sync();
+      await t.kim.e.sync();
+      expect(t.phone.e.sortMode(t.list)).toBe('alpha');
+      expect(titles(t.phone, t.list)).toEqual(['apple', 'banana', 'cherry']);
+      expect(t.kim.e.sortMode(t.list)).toBe('manual');
+      t.kim.e.setSortMode(t.list, 'due');
+      await t.kim.e.sync();
+      await t.sam.e.sync();
+      expect([t.sam.e.sortMode(t.list), t.kim.e.sortMode(t.list)]).toEqual(['alpha', 'due']);
+      expect(t.kim.e.status.pending).toBe(0);
+
+      t.phone.e.setSortMode(t.list, 'manual'); // and back again, from the other device
+      await t.phone.e.sync();
+      await t.sam.e.sync();
+      expect(titles(t.sam, t.list)).toEqual(['apple', 'cherry', 'banana']);
+    });
+
+    it('keeps a sort chosen before, handing it to the account for the other devices', async () => {
+      const t = await trio();
+      const upgraded = await chosenBefore(t.sam, t.list, 'alpha');
+      expect(upgraded.e.sortMode(t.list)).toBe('alpha'); // still sorted before anything is heard from the server
+      await upgraded.e.sync();
+      await upgraded.e.sync();
+      await t.phone.e.sync();
+      expect(t.phone.e.sortMode(t.list)).toBe('alpha');
+      expect(upgraded.e.status.pending).toBe(0);
+    });
+
+    it('does not overwrite what another device already gave the account', async () => {
+      const t = await trio();
+      t.phone.e.setSortMode(t.list, 'status');
+      await t.phone.e.sync();
+      const later = await chosenBefore(t.sam, t.list, 'alpha');
+      await later.e.sync();
+      await later.e.sync();
+      expect(later.e.sortMode(t.list)).toBe('status');
+      await t.phone.e.sync();
+      expect(t.phone.e.sortMode(t.list)).toBe('status');
+    });
+
+    it('does not count a device left on My order as a choice', async () => {
+      const t = await trio();
+      const plain = await chosenBefore(t.sam, t.list, 'manual');
+      await plain.e.sync();
+      await plain.e.sync();
+      const other = await chosenBefore(t.phone, t.list, 'alpha');
+      await other.e.sync();
+      await other.e.sync();
+      expect(other.e.sortMode(t.list)).toBe('alpha');
+    });
   });
 
   it('shortcuts are each person\'s own and follow them to their other devices', async () => {

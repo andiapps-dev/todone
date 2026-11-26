@@ -149,9 +149,9 @@
   </div>
   {#if shortcuts.length > 0}
     <div class="group-label">Shortcuts</div>
-    <ul class="shortcuts">
+    <ul class="quick-pins">
       {#each shortcuts as p (p.id)}
-        <li><a class="card shortcut" href={`#/l/${p.listId}/z/${p.id}`}><span class="shortcut-name">{p.title}</span><span class="dim small">{p.icon} {p.listName}{p.total > 0 ? ` · ${p.total - p.done} left` : ''}</span></a></li>
+        <li><a class="card quick-pin" href={`#/l/${p.listId}/z/${p.id}`}><span class="quick-pin-name">{p.title}</span><span class="dim small">{p.icon} {p.listName}{p.total > 0 ? ` · ${p.total - p.done} left` : ''}</span></a></li>
       {/each}
     </ul>
   {/if}

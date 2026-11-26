@@ -1,11 +1,13 @@
 package com.andiapps.todonevoice.wear
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +15,7 @@ import com.andiapps.todonevoice.Cues
 import com.andiapps.todonevoice.RelayPaths
 import com.andiapps.todonevoice.Signal
 import com.andiapps.todonevoice.Speech
+import com.andiapps.todonevoice.closeAfterMs
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -27,6 +30,7 @@ import java.util.UUID
  */
 class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
     private lateinit var status: TextView
+    private lateinit var screen: ScrollView
     private val data by lazy { Wearable.getDataClient(this) }
     private val handler = Handler(Looper.getMainLooper())
     private var waitingFor: String? = null
@@ -41,21 +45,17 @@ class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
         status = TextView(this).apply { textSize = 15f; gravity = Gravity.CENTER; text = "" }
         val again = Button(this).apply { text = "🎤 Add task"; setOnClickListener { listen() } }
         val prefs = getSharedPreferences("watch", MODE_PRIVATE)
-        val sound = Button(this).apply {
-            textSize = 11f
-            fun label() { text = if (prefs.getBoolean(SOUND, false)) "🔔 Sound on" else "🔕 Sound off" }
-            label()
-            setOnClickListener { prefs.edit().putBoolean(SOUND, !prefs.getBoolean(SOUND, false)).apply(); label() }
-        }
-        setContentView(LinearLayout(this).apply {
+        val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(24, 24, 24, 24)
+            setPadding(24, 40, 24, 40)
             addView(status)
             addView(again)
-            addView(sound)
             addView(TextView(this@WearMainActivity).apply { textSize = 10f; gravity = Gravity.CENTER; alpha = 0.6f; text = "ToDone v" + version() })
-        })
+        }
+        // Scrolls, so a long answer is never pushed off the top of a small round screen.
+        screen = ScrollView(this).apply { isFillViewport = true; addView(column) }
+        setContentView(screen)
         if (savedInstanceState == null) listen()
     }
 
@@ -80,15 +80,37 @@ class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
     }
 
     private fun listen() {
+        closeIn(null) // not while you are speaking
         try { speak.launch(Speech.intent()) } catch (e: Exception) { show("No speech recognizer on this watch.") }
     }
 
-    private fun show(t: String) = runOnUiThread { status.text = t }
+    private fun show(t: String) = runOnUiThread { status.text = t; screen.scrollTo(0, 0) }
 
-    /** Say how it ended: the mark and words on screen, and a buzz (and sound, if switched on) of its own. */
+    /** Say how it ended: the mark and words on screen, and a buzz of its own. */
     private fun announce(signal: Signal, t: String) = runOnUiThread {
         status.text = "${signal.mark} $t"
-        Cues.play(applicationContext, signal, getSharedPreferences("watch", MODE_PRIVATE).getBoolean(SOUND, false))
+        screen.scrollTo(0, 0) // the answer is what to see
+        Cues.play(applicationContext, signal)
+        closeIn(closeAfterMs(signal))
+    }
+
+    private val close = Runnable { finish() }
+
+    /** Close by itself once the answer has been seen; with null, stay. */
+    private fun closeIn(ms: Long?) {
+        handler.removeCallbacks(close)
+        if (ms != null) handler.postDelayed(close, ms)
+    }
+
+    /** The Action button pressed again while the last answer is still up: listen for the next thing. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        listen()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     /** The phone has not answered yet: buzz "saved" once, however many ways that is found out. */
@@ -131,9 +153,5 @@ class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
                 announce(signal, message)
             }
         }
-    }
-
-    private companion object {
-        const val SOUND = "sound"
     }
 }

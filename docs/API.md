@@ -92,7 +92,7 @@ following reminders), `acked_for`,
 never receive it. A task can have any number (ids are random; older reminders
 keep their derived id). The server moves a repeating reminder on after it fires
 (writing `remind_at` and `last_due`). A person's own list settings (pinned, archived, where new tasks go) are a similar
-personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `add_bottom`, `pins` (up to 50 task ids kept as shortcuts); it still accepts the old `color`, `icon`,
+personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `add_bottom`, `pins` (up to 50 task ids kept as shortcuts), `sort` (`manual`, `alpha`, `due` or `status`); it still accepts the old `color`, `icon`,
 `done_mode`, `hide_done_subtasks`, which are ignored), with the derived id UUIDv5 of
 `pref|userId|listId`. A list's look is set on the list entity itself (`color`, `icon`, `done_mode`,
 `hide_done_subtasks`) and, like any change to a list, only its owner may write it. A scheduler on the server announces each reminder time

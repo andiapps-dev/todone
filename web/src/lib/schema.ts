@@ -82,6 +82,8 @@ export const LIST_COLORS = ['', 'red', 'orange', 'yellow', 'green', 'teal', 'blu
 export const REPEATS = ['', 'daily', 'weekly', 'monthly'] as const;
 /** How a task's due date can repeat (a reminder cannot repeat yearly). */
 export const TASK_REPEATS = ['', 'daily', 'weekly', 'monthly', 'yearly'] as const;
+/** The ways one person can have a list sorted ('manual' is the list's own order). */
+export const SORT_MODES = ['manual', 'alpha', 'due', 'status'] as const;
 export const DONE_MODES = ['', 'group', 'bottom', 'hide'] as const;
 
 const oneOf =
@@ -220,6 +222,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     list_id: { immutable: true, required: true, validate: uuid },
     add_bottom: { validate: boolean }, // what this person adds goes to the end, not the top
     pins: { validate: idList }, // tasks of this list this person keeps as shortcuts
+    sort: { validate: oneOf(SORT_MODES) },
     pinned: { validate: boolean },
     archived: { validate: boolean },
     color: { validate: oneOf(LIST_COLORS) },

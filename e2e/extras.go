@@ -43,8 +43,27 @@ func extrasScenarios() {
 	click(ctx, `[...document.querySelectorAll('[role^=menuitem]')].find(b => b.innerText === 'Pin as shortcut')`)
 	check(waitJS(ctx, `[...document.querySelectorAll('.side-shortcuts a')].some(a => a.innerText.includes('Bag'))`, 4*time.Second), "a pinned task appears at the left")
 	eval(ctx, `location.hash = '#/'`, nil)
-	check(waitJS(ctx, `[...document.querySelectorAll('.shortcuts a.shortcut')].some(a => a.innerText.includes('Bag') && a.innerText.includes('Weekend away') && a.innerText.includes('3 left'))`, 4*time.Second), "and on the home page, saying how much is left")
-	click(ctx, `[...document.querySelectorAll('.shortcuts a.shortcut')].find(a => a.innerText.includes('Bag'))`)
+	check(waitJS(ctx, `[...document.querySelectorAll('.quick-pins a.quick-pin')].some(a => a.innerText.includes('Bag') && a.innerText.includes('Weekend away') && a.innerText.includes('3 left'))`, 4*time.Second), "and on the home page, saying how much is left")
+
+	// Reported: a long shortcut and a short one, and one was pushed off the screen. On a phone-sized screen both cards
+	// are to be fully on it, side by side at the same width.
+	long := "Hendrick never responded on special drinks menu and still has not sent the final price"
+	typeInto(ctx, `input[aria-label="New list name"]`, "Party planning for a very big birthday")
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter the party list")
+	typeInto(ctx, `input[aria-label="New task"]`, long)
+	click(ctx, row(long)+`.querySelector('.row-more')`)
+	click(ctx, `[...document.querySelectorAll('.action-list button')].find(b => b.innerText.trim() === 'Pin as shortcut')`)
+	eval(ctx, `location.hash = '#/'`, nil)
+	must(chromedp.Run(ctx, chromedp.EmulateViewport(400, 688)), "a phone-sized screen")
+	check(waitJS(ctx, `(() => { const c = [...document.querySelectorAll('.quick-pins a.quick-pin')].map(a => a.getBoundingClientRect()); return c.length === 2 && c.every(r => r.left >= 0 && r.right <= window.innerWidth) && Math.abs(c[0].width - c[1].width) < 2 && c[0].top === c[1].top && document.documentElement.scrollWidth <= window.innerWidth })()`, 4*time.Second), "a long shortcut and a short one are both wholly on the screen, side by side and as wide as each other")
+	if path := os.Getenv("E2E_SHOT_PINS"); path != "" {
+		var png []byte
+		time.Sleep(700 * time.Millisecond)
+		must(chromedp.Run(ctx, chromedp.CaptureScreenshot(&png)), "shot")
+		_ = os.WriteFile(path, png, 0o600)
+	}
+	must(chromedp.Run(ctx, chromedp.EmulateViewport(1280, 900)), "back to a computer-sized screen")
+	click(ctx, `[...document.querySelectorAll('.quick-pins a.quick-pin')].find(a => a.innerText.includes('Bag'))`)
 	check(waitJS(ctx, `document.querySelector('.zoom-title')?.innerText === 'Bag'`, 4*time.Second), "which goes straight to it")
 
 	eval(ctx, `location.hash = location.hash.replace(/\/z\/.*$/, '')`, nil)
