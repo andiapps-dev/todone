@@ -4,6 +4,7 @@
   import { describeSpeechError, dropRecognizer, isSafariEngine, markRecognized, NO_SIGN_OF_LIFE_MS, NO_SPEECH_EVER_MS, recognizedBefore, resumeVoiceAfterReload, sharedRecognizer, explainNotAllowed, heard, micPermission, say, SayQueue, speechRecognizer, type SayOutcome, type SpeechRecognitionLike } from '../lib/say';
   import { hideVoiceCover, showVoiceCover } from '../lib/voicecover';
   import Sheet from './Sheet.svelte';
+  import { cue, MARKS, readySound, signalOf } from '../lib/cue';
 
   /** listenNow: opened by tapping the microphone button, so start listening at once (the tap is the permission to). */
   /** autoStart: opened from the "Add by voice" launcher, so start listening without a tap if the browser lets us. */
@@ -79,6 +80,7 @@
     try {
       await app.engine?.sendPending(); // the server places it by what it knows: a just-changed setting, a new list
       outcome = await say(app.api, queue(), sentence, defaultList);
+      cue(signalOf(outcome));
       if (outcome.kind === 'done') {
         text = '';
         void app.engine?.sync(); // show it straight away rather than waiting for the live update
@@ -109,6 +111,7 @@
 
   function listen(automatic = false): void {
     if (!Recognizer || listening) return;
+    readySound(); // during the tap, so the answer can be heard when it comes
     // Safari's recognizer only works once per page load (it reports audio and then nothing): reload, and the
     // panel reopens by itself for the same list.
     if (safari && recognizedBefore()) return reloadForMicrophone();
@@ -194,6 +197,7 @@
 
   function submit(ev: SubmitEvent): void {
     ev.preventDefault();
+    readySound();
     if (text.trim() && !sending) void send(text);
   }
 
@@ -230,7 +234,7 @@
     {/if}
     {#if outcome}
       <p class="say-result" class:review={outcome.kind === 'done' && outcome.result.review} class:queued={outcome.kind === 'queued'} class:refused={outcome.kind === 'refused'} role="status">
-        {undone || (outcome.kind === 'done' ? outcome.result.message : outcome.message)}
+        {#if !undone}<span class="say-mark" aria-hidden="true">{MARKS[signalOf(outcome)]}</span>{/if}{undone || (outcome.kind === 'done' ? outcome.result.message : outcome.message)}
       </p>
       {#if outcome.kind === 'done' && !outcome.result.duplicate && !undone}
         {@const done = outcome}

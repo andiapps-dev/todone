@@ -334,6 +334,13 @@ func genValidation() []ValidationCase {
 		}
 		return out
 	}
+	many := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("%08x-1111-4111-8111-111111111111", i)
+		}
+		return out
+	}
 	candidates := []json.RawMessage{
 		jv(nil), jv(true), jv(false), jv(0), jv(1), jv(1.5), jv("true"), jv([]int{1}), jv(map[string]int{"a": 1}),
 		jv(""), jv("a"), jv("hello world"), jv(rep("a", 200)), jv(rep("a", 201)), jv(rep("a", 500)), jv(rep("a", 501)),
@@ -360,6 +367,9 @@ func genValidation() []ValidationCase {
 		jv("example.com"), jv("https://"), jv("https:///x"), jv("https://user:pw@example.com/"), jv("https://exa mple.com/"), jv("https://example.com/a\nb"),
 		jv("https://example.com/" + rep("a", 2028)), jv("https://example.com/" + rep("a", 2029)),
 		jv("V"), jv("0"), jv("a!"), jv("Vz"), jv("zz"), jv("10"), jv("A B"),
+		// lists of ids (a person's shortcuts)
+		jv([]string{"11111111-1111-4111-8111-111111111111"}), jv([]string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"}),
+		jv([]string{"not-a-uuid"}), jv([]string{"11111111-1111-4111-8111-11111111111A"}), jv(many(50)), jv(many(51)),
 	}
 	var out []ValidationCase
 	for typ, fields := range merge.Schemas {

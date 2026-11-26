@@ -79,7 +79,7 @@ describe('the quick actions are grouped, with a rule between groups', () => {
     }
     expect(parts).toEqual([
       ['Mark done', 'Mark as important'],
-      ['Move to top', 'Move…', 'Duplicate'],
+      ['Move to top', 'Move…', 'Duplicate', 'Pin as shortcut'],
       ['Select several', 'Open details'],
       ['Delete'],
     ]);
@@ -97,8 +97,8 @@ describe('the list menu and the account menu keep related things together', () =
     expect(m.slice(-2)).toEqual(['—', 'Delete list']);
     // Copying and the activity log are together; pinning, renaming, appearance and archiving are together.
     const i = m.indexOf('Copy list');
-    expect(m.slice(i, i + 4)).toEqual(['Copy list', 'Recent activity', '—', 'Pin to top']);
-    expect(m.slice(i + 3, i + 7)).toEqual(['Pin to top', 'Rename list', 'List appearance…', 'Archive list']);
+    expect(m.slice(i, i + 5)).toEqual(['Copy list', 'Duplicate list…', 'Recent activity', '—', 'Pin to top']);
+    expect(m.slice(i + 4, i + 8)).toEqual(['Pin to top', 'Rename list', 'List appearance…', 'Archive list']);
   });
 
   it('account menu: setup, then your data, then Sign out apart at the end', async () => {

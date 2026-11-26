@@ -3,15 +3,15 @@ package com.andiapps.todonevoice.wear
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import com.andiapps.todonevoice.Cues
 import com.andiapps.todonevoice.RelayPaths
+import com.andiapps.todonevoice.Signal
 import com.andiapps.todonevoice.Speech
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
@@ -33,19 +33,27 @@ class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
 
     private val speak = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val words = Speech.heard(r.data)
-        if (words == null) show("Didn't catch that.") else send(words)
+        if (words == null) announce(Signal.FAILED, "Didn't catch that.") else send(words)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         status = TextView(this).apply { textSize = 15f; gravity = Gravity.CENTER; text = "" }
         val again = Button(this).apply { text = "🎤 Add task"; setOnClickListener { listen() } }
+        val prefs = getSharedPreferences("watch", MODE_PRIVATE)
+        val sound = Button(this).apply {
+            textSize = 11f
+            fun label() { text = if (prefs.getBoolean(SOUND, false)) "🔔 Sound on" else "🔕 Sound off" }
+            label()
+            setOnClickListener { prefs.edit().putBoolean(SOUND, !prefs.getBoolean(SOUND, false)).apply(); label() }
+        }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(24, 24, 24, 24)
             addView(status)
             addView(again)
+            addView(sound)
             addView(TextView(this@WearMainActivity).apply { textSize = 10f; gravity = Gravity.CENTER; alpha = 0.6f; text = "ToDone v" + version() })
         })
         if (savedInstanceState == null) listen()
@@ -77,6 +85,18 @@ class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
 
     private fun show(t: String) = runOnUiThread { status.text = t }
 
+    /** Say how it ended: the mark and words on screen, and a buzz (and sound, if switched on) of its own. */
+    private fun announce(signal: Signal, t: String) = runOnUiThread {
+        status.text = "${signal.mark} $t"
+        Cues.play(applicationContext, signal, getSharedPreferences("watch", MODE_PRIVATE).getBoolean(SOUND, false))
+    }
+
+    /** The phone has not answered yet: buzz "saved" once, however many ways that is found out. */
+    private var toldSaved: String? = null
+    private fun saved(id: String, t: String) {
+        if (toldSaved == id) show("${Signal.SAVED.mark} $t") else { toldSaved = id; announce(Signal.SAVED, t) }
+    }
+
     /** Hand the sentence to the phone. The Data Layer keeps it until the phone can take it, even if it is out of range now. */
     private fun send(words: String) {
         val id = UUID.randomUUID().toString()
@@ -86,13 +106,13 @@ class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
                 dataMap.putString("text", words)
                 dataMap.putLong("at", System.currentTimeMillis())
             }.asPutDataRequest().setUrgent(),
-        ).addOnFailureListener { show("Could not hand that to the phone. Try again.") }
+        ).addOnFailureListener { announce(Signal.FAILED, "Could not hand that to the phone. Try again.") }
         show("Sent to your phone…")
         Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { nodes ->
-            if (nodes.isEmpty() && waitingFor == id) show("Your phone is not connected right now. Saved: it will be added when it is.")
+            if (nodes.isEmpty() && waitingFor == id) saved(id, "Your phone is not connected right now. Saved: it will be added when it is.")
         }
         handler.postDelayed({
-            if (waitingFor == id) show("Sent. It will be added as soon as your phone has it.")
+            if (waitingFor == id) saved(id, "Sent. It will be added as soon as your phone has it.")
         }, 20_000)
     }
 
@@ -104,16 +124,16 @@ class WearMainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
             val map = DataMapItem.fromDataItem(e.dataItem).dataMap
             val ok = map.getBoolean("ok")
             val message = map.getString("message") ?: ""
+            val signal = Signal.from(map.getString("signal"), ok)
             data.deleteDataItems(uri)
             if (uri.lastPathSegment == waitingFor) {
                 waitingFor = null
-                show(message)
-                if (ok) buzz()
+                announce(signal, message)
             }
         }
     }
 
-    private fun buzz() {
-        (getSystemService(VIBRATOR_SERVICE) as? Vibrator)?.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE))
+    private companion object {
+        const val SOUND = "sound"
     }
 }

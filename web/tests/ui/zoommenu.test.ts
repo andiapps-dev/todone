@@ -40,7 +40,7 @@ describe('the list menu inside a task says what it acts on', () => {
     const task = m.indexOf('# This task: “ToDone”');
     const subs = m.indexOf('# Subtasks of “ToDone”');
     expect(task).toBe(0);
-    expect(m.slice(task + 1, subs)).toEqual(['Mark done', 'Mark as important', 'Move…', 'Duplicate', 'Delete task', ...(m[subs - 1] === '—' ? ['—'] : [])]);
+    expect(m.slice(task + 1, subs)).toEqual(['Mark done', 'Mark as important', 'Move…', 'Duplicate', 'Pin as shortcut', 'Delete task', ...(m[subs - 1] === '—' ? ['—'] : [])]);
     const level = m.slice(subs);
     for (const x of ['Add several…', 'Import here…', 'Clear done (2)']) expect(level).toContain(x); // the two done subtasks of ToDone, not the list's three
     const options = ui.$<HTMLDetailsElement>('.menu > details.menu-sub')!;

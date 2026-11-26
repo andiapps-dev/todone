@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { app } from '../app.svelte';
   import { setShowOthersDone, showOthersDone } from '../lib/othersdone';
+  import { cue, readySound, setVoiceSound, voiceSound } from '../lib/cue';
   import { currentState, deviceLabel, disable, enable, isIOS, type PushState } from '../lib/push';
 
   let { onready, onstate }: { onready?: () => void; onstate?: (receiving: boolean) => void } = $props();
@@ -14,6 +15,15 @@
     synced = state === 'offline' ? 'Offline: it will sync when you are back' : state === 'error' || state === 'signedOut' ? 'Could not sync' : 'Synced';
   }
   let othersDone = $state(showOthersDone());
+  let sounds = $state(voiceSound());
+  function chooseSound(on: boolean): void {
+    sounds = on;
+    setVoiceSound(on);
+    if (on) {
+      readySound();
+      cue('added'); // so they hear what was switched on
+    }
+  }
 
   let ps = $state<PushState | null>(null);
   let busy = $state(false);
@@ -123,6 +133,11 @@
     <button class="btn primary" disabled={busy} onclick={turnOn}>Turn on reminders</button>
   {/if}
   {#if message}<p class="notice-text" role="status">{message}</p>{/if}
+
+  <label class="switch-row">
+    <input type="checkbox" checked={sounds} onchange={(ev) => chooseSound(ev.currentTarget.checked)} />
+    <span class="sw-text"><span>Sounds when adding by voice</span><span class="dim small">A different one for added, needs review, saved for later and not added. This device only.</span></span>
+  </label>
 
   <label class="switch-row">
     <input type="checkbox" checked={othersDone} onchange={(ev) => { othersDone = ev.currentTarget.checked; setShowOthersDone(othersDone); }} />

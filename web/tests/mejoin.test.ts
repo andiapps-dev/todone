@@ -68,10 +68,12 @@ describe('Me in the app and the morning summary on the server', () => {
     mia.e.setAssignee(tasks.mias, USERS.mia.id);
     mia.e.setAssignee(tasks.maxes, USERS.max.id);
 
-    // A new day for every step: one summary goes out per person per day.
+    // A new day for every step: one summary goes out per person per day. The days are long past on purpose: running the
+    // scheduler "at" a day sends every reminder due by then, for everyone on the server the test files share. A day in
+    // the future took other files' reminders from under them.
     let dayOfMonth = 1;
     async function step(what: string, wantMia: string[], wantMax: string[]) {
-      const day = `2031-03-${String(dayOfMonth++).padStart(2, '0')}`;
+      const day = `2019-03-${String(dayOfMonth++).padStart(2, '0')}`;
       for (const id of Object.values(tasks)) if (mia.e.task(id)) mia.e.setDue(id, day);
       await mia.e.sync();
       await max.e.sync();

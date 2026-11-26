@@ -16,6 +16,7 @@ class QuickAddActivity : ComponentActivity() {
             retried = true
             listen()
         } else if (words == null) {
+            Cues.play(applicationContext, Signal.FAILED)
             toast("Didn't catch that.")
             finish()
         } else {
@@ -23,7 +24,7 @@ class QuickAddActivity : ComponentActivity() {
             val adder = VoiceAdder.forContext(applicationContext)
             thread {
                 val result = adder.add(words, cfg.list)
-                runOnUiThread { toast(result.message); finish() }
+                runOnUiThread { Cues.play(applicationContext, result.signal); toast("${result.signal.mark} ${result.message}"); finish() }
             }
         }
     }

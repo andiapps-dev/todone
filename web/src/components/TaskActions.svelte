@@ -72,6 +72,18 @@
       return { message: describeCompletion(r, app.today()) ?? (want ? 'Marked done' : 'Marked not done'), undo: r.undo };
     });
   }
+  const pinned = $derived.by(() => {
+    app.version;
+    return e().isTaskPinned(taskId);
+  });
+  function pin(): void {
+    const id = taskId;
+    const on = !pinned;
+    act(() => {
+      e().setTaskPinned(id, on);
+      return { message: on ? 'Pinned: find it on the home screen' : 'Shortcut removed', undo: () => e().setTaskPinned(id, !on) };
+    });
+  }
   function copy(): void {
     act(() => {
       const { undo } = e().duplicate(taskId);
@@ -138,6 +150,7 @@
             {#if place !== null}<button type="button" onclick={toTop}><Icon name="top" /><span>Move to top</span></button>{/if}
             {#if lists.length > 0}<button type="button" onclick={() => (view = 'list')}><Icon name="move" /><span>Move…</span></button>{/if}
             <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
+            <button type="button" onclick={pin}><Icon name="pin" /><span>{pinned ? 'Remove shortcut' : 'Pin as shortcut'}</span></button>
             <hr class="action-sep" />
             <button type="button" onclick={select}><Icon name="checksquare" /><span>Select several</span></button>
             {#if !app.actionsFromDetails}<button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>{/if}
@@ -145,7 +158,10 @@
             <button type="button" class="danger" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
           </div>
         {:else}
-          <div class="action-list"><button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button></div>
+          <div class="action-list">
+            <button type="button" onclick={pin}><Icon name="pin" /><span>{pinned ? 'Remove shortcut' : 'Pin as shortcut'}</span></button>
+            <button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>
+          </div>
         {/if}
       {:else if view === 'list'}
         <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>

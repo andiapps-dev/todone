@@ -58,6 +58,7 @@ class TodoneClientTest {
         val url = serve(201, """{"message":"I couldn't match “the garage list” to one of your lists or tasks, so I put 2 items in “Needs review” and will remind you in 5 minutes to review it.","review":true}""")
         val r = TodoneClient.say(Config(url, "tdn_x", "Inbox"), "add paint and tape to the garage list", "Inbox")
         assertEquals(Outcome.ADDED, r.outcome)
+        assertTrue("and it is marked as needing a look", r.review)
         assertTrue(r.message, r.message.contains("remind you in 5 minutes"))
     }
 

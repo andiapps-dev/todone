@@ -6,6 +6,9 @@
     <!-- install-wear.sh grants this App Op so ActionButtonService can open the app from the background. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- To say by touch how a spoken add ended. Without it vibrating is refused. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:allowBackup="false"
         android:label="ToDone"

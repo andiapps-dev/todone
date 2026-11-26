@@ -471,8 +471,16 @@ class App {
 
   /** Open a task's details. It is a real history entry, so the Back button closes it. The zoom level stays. */
   openTask(listId: string, taskId: string): void {
+    const hash = listHash(listId, { zoom: this.zoomHere(listId), task: taskId });
+    // On a wide screen the details sit beside the list, so another task can be clicked while they are open. That is
+    // changing what the one panel shows, not opening a second: it takes the place of the last in the history, so one
+    // close (or Back) shuts the panel instead of showing each task looked at on the way.
+    if (isWide() && this.route.name === 'list' && this.route.id === listId && this.route.task) {
+      location.replace(hash);
+      return;
+    }
     this.sheetDepth++;
-    location.hash = listHash(listId, { zoom: this.zoomHere(listId), task: taskId });
+    location.hash = hash;
   }
 
   /**

@@ -14,7 +14,7 @@ import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
 import * as frac from './fracindex';
 import { Clock, parse as parseStamp } from './hlc';
 import type { Person } from './whose';
-import { MAX_TASK_DEPTH, HELPER_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
+import { MAX_PINS, MAX_TASK_DEPTH, HELPER_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
 import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
@@ -157,6 +157,8 @@ export interface ListPrefs {
   archived: boolean;
   /** What this person types, pastes or says goes to the end of the list rather than the top. */
   addBottom: boolean;
+  /** Tasks of this list this person keeps as shortcuts, in the order they pinned them. */
+  pins: string[];
   color: string; // '' = none, else one of LIST_COLORS
   icon: string; // '' = none, else a short emoji
   /** How finished tasks show: 'group' (collapsible, the default), 'bottom' (inline, last) or 'hide'. */
@@ -930,6 +932,55 @@ export class Engine {
     }
   }
 
+  isTaskPinned(taskId: string): boolean {
+    const t = this.task(taskId);
+    return !!t && this.prefs(t.listId).pins.includes(taskId);
+  }
+
+  /** Keep a task as a shortcut, or stop. This person's own, and anyone who can see the list may. */
+  setTaskPinned(taskId: string, on: boolean): void {
+    const t = this.task(taskId);
+    if (!t || t.deleted) throw new Error('that task is not available');
+    // Shortcuts to things that are gone are dropped as the list of them is rewritten.
+    const kept = this.prefs(t.listId).pins.filter((id) => id !== taskId && this.task(id) && !this.task(id)!.deleted);
+    if (on && kept.length >= MAX_PINS) throw new Error(`a list can have at most ${MAX_PINS} shortcuts`);
+    this.setPrefs(t.listId, { pins: on ? [...kept, taskId] : kept });
+  }
+
+  /** This person's shortcuts across the lists that are not archived, with how far along each is. */
+  pinnedTasks(): { id: string; listId: string; title: string; listName: string; icon: string; done: number; total: number }[] {
+    return this.listIds().flatMap((listId) => {
+      const prefs = this.prefs(listId);
+      if (prefs.archived) return [];
+      return prefs.pins.flatMap((id) => {
+        const t = this.task(id);
+        if (!t || t.deleted || t.listId !== listId || !this.isVisible(id)) return [];
+        return [{ id, listId, title: t.title, listName: this.listName(listId), icon: prefs.icon, ...this.progress(id) }];
+      });
+    });
+  }
+
+  /**
+   * A new list of the same things, ready to use: names, notes, links, stars and how they nest, all unticked, without
+   * dates, repeats, reminders or who they were given to. The list is the person's own, whoever's the original is.
+   */
+  duplicateList(listId: string, name: string): string {
+    if (!this.lists.has(listId)) throw new Error('unknown list');
+    const look = this.prefs(listId);
+    const made = this.createList(name);
+    if (look.color || look.icon) this.setPrefs(made, { color: look.color, icon: look.icon });
+    const copy = (from: string | null, to: string | null): void => {
+      for (const t of this.tasks(listId, from, 'manual')) {
+        const id = this.addTask(made, t.title, { parent: to, index: -1, url: t.url, description: t.description });
+        if (!id) continue;
+        if (t.important) this.setImportant(id, true);
+        copy(t.id, id);
+      }
+    };
+    copy(null, null);
+    return made;
+  }
+
   /** A task in the list that already holds this link (ignoring the #fragment), if any: saving a link twice does nothing. */
   taskWithUrl(listId: string, url: string): Task | undefined {
     const want = linkKey(url);
@@ -1596,6 +1647,7 @@ export class Engine {
       pinned: val(r, 'pinned', false),
       archived: val(r, 'archived', false),
       addBottom: val(r, 'add_bottom', false),
+      pins: val<string[]>(r, 'pins', []),
       color: look('color', ''),
       icon: look('icon', ''),
     };
@@ -1621,6 +1673,7 @@ export class Engine {
     if (p.pinned !== undefined) own.push(['pinned', p.pinned]);
     if (p.archived !== undefined) own.push(['archived', p.archived]);
     if (p.addBottom !== undefined) own.push(['add_bottom', p.addBottom]);
+    if (p.pins !== undefined) own.push(['pins', p.pins]);
     if (own.length > 0) {
       if (!this.rows.has(k)) own.unshift(['list_id', listId]);
       this.commit([this.mk(TYPE_LISTPREF, id, own)], listId);

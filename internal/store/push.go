@@ -346,7 +346,7 @@ ON CONFLICT (reminder_id) DO UPDATE SET anchor_day=$2, advanced_to=$3`, d.ID, an
 }
 
 // CompleteReminderTask ticks off the task a reminder is for (the notification's
-// Done button).
+// Done button), with everything that follows (see complete.go).
 func (s *Store) CompleteReminderTask(ctx context.Context, userID, reminderID string) error {
 	info, err := s.ownReminder(ctx, userID, reminderID, "task_id")
 	if err != nil {
@@ -355,23 +355,7 @@ func (s *Store) CompleteReminderTask(ctx context.Context, userID, reminderID str
 	if info.taskID == "" {
 		return ErrNotFound
 	}
-	var raw []byte
-	err = s.db.QueryRowContext(ctx, `SELECT fields FROM entities WHERE type='task' AND id=$1`, info.taskID).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	fields := map[string]merge.FieldState{}
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return err
-	}
-	prev := string(fields["completed"].Stamp)
-	return s.serverWrite(ctx, userID, []merge.Change{{
-		Type: merge.TypeTask, ID: info.taskID,
-		Fields: map[string]merge.FieldState{"completed": {Value: json.RawMessage("true"), Stamp: merge.Stamp(s.stampAfter(prev)), Base: merge.Stamp(prev)}},
-	}})
+	return s.CompleteTask(ctx, userID, info.listID, info.taskID)
 }
 
 // SetZone records the time zone the person's device is in now. If it changed,
