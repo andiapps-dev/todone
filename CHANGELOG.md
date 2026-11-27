@@ -5,6 +5,18 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.16.0] — 2026-11-26 — Move starts where you are
+
+- **Move starts where the task is.** It opens on the list the task is in, scrolled to it, with the task and its current
+  parent marked: tap the new home. "Top of this list" stays above, one tap away, and the other lists are under "Change
+  list". Moving several picked tasks uses the same screen, and asks which list only when they come from more than one.
+- **Moving a task to the top** now also works for one already at the top level: it goes first.
+- **The Move box is wider on a computer.** It was as narrow as the menu it opened from.
+- **Deleting a task says the same thing everywhere:** its name, and how many subtasks went with it.
+- **A task's menu shows a date of your own on its button,** as the details do, instead of just "Pick date…".
+- **The dev copy says so on every screen:** a red "DEV" band across the top, however far you scroll, and a red status
+  bar where the phone allows it. The real one is unchanged.
+
 ## [1.15.0] — 2026-11-26 — One task row everywhere
 
 - **Tasks look the same everywhere.** Today, Upcoming, Important, Search and Reminders show the same row as a list:

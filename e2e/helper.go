@@ -256,6 +256,9 @@ func helperScenarios() {
 	check(waitJS(kim, `[...document.querySelectorAll('ul.tasks > li.task input.check')].every(c => !c.disabled)`, 20*time.Second), "made a helper again, she can tick it")
 
 	// ---------------------------------------------------------------- leaving
+	// The button is off while the role change above is still being saved on Sam's side, which can outlast Kim hearing of
+	// it; a click then does nothing (this failed now and then, on a busy machine).
+	check(waitJS(sam, `document.querySelector('button[aria-label="Remove Kim"]')?.disabled === false`, 20*time.Second), "once the change is saved, she can be removed")
 	click(sam, `document.querySelector('button[aria-label="Remove Kim"]')`)
 	click(sam, `document.querySelector('.sheet-close')`)
 	check(waitJS(kim, `document.body.innerText.includes("isn't available")`, 20*time.Second), "removing the helper takes the list away from her")

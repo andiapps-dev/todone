@@ -80,22 +80,18 @@ describe('quick actions on a row', () => {
     const { e, id, task } = await list(['Party', 'Cake']);
     await rightClick('Cake');
     await ui.click(action('Move…'));
-    const here = ui.$$('[aria-label="Move to"] button').map((b) => b.textContent!.trim());
-    expect(here).toHaveLength(1); // only the list it is in: moving within it is allowed
-    expect(here[0]).toContain('(this list)');
-    await ui.click(action('(this list)'));
-    // At the top level already, so there is no "top level" choice; the other task is the one place to go.
+    expect(ui.$('.place-top')!.textContent).toContain('In');
+    expect(ui.find('button', 'Change list')).toBeNull(); // there is no other list to change to
     expect(ui.$$('[aria-label^="Place in"] button').map((b) => b.textContent!.trim())).toEqual(['Party']);
     await ui.click(action('Party'));
     expect(e.tasks(id, null).map((t) => t.title)).toEqual(['Party']);
     expect(e.tasks(id, task('Party').id).map((t) => t.title)).toEqual(['Cake']);
-    // Now it is a subtask: the way back out is offered.
+    // Now it is a subtask: the way back out is the top of the list.
     const cake = e.tasks(id, task('Party').id)[0];
     ui.app.openActions(cake.id);
     await ui.settle();
     await ui.click(action('Move…'));
-    await ui.click(action('(this list)'));
-    await ui.click(action('Top level'));
+    await ui.click(ui.$('.place-first'));
     expect(e.tasks(id, null).map((t) => t.title).sort()).toEqual(['Cake', 'Party']);
   });
 
@@ -105,8 +101,9 @@ describe('quick actions on a row', () => {
     await ui.settle();
     await rightClick('Dishes');
     await ui.click(action('Move…'));
+    await ui.click(ui.find('button', 'Change list'));
     await ui.click(action('Garage'));
-    await ui.click(action('Top of Garage'));
+    await ui.click(ui.$('.place-first'));
     expect(e.tasks(id, null)).toHaveLength(0);
     expect(e.tasks(other, null).map((t) => t.title)).toEqual(['Dishes']);
   });
@@ -200,9 +197,10 @@ describe('picking several tasks', () => {
     const { e, id } = await selecting(['A', 'B', 'C'], ['A', 'B']);
     const other = e.createList('Garage');
     await ui.settle();
-    await ui.click(ui.$('.select-bar button[aria-label="Move the selected tasks to another list"]'));
-    await ui.clickText('[role="menuitem"]', 'Garage');
-    await ui.click(action('Top of Garage'));
+    await ui.click(ui.$('.select-bar button[aria-label="Move the selected tasks"]'));
+    await ui.click(ui.find('button', 'Change list'));
+    await ui.click(action('Garage'));
+    await ui.click(ui.$('.place-first'));
     expect(e.tasks(id, null).map((t) => t.title)).toEqual(['C']);
     expect(e.tasks(other, null).map((t) => t.title)).toEqual(['A', 'B']);
     await ui.click(ui.$('.toast button'));
@@ -240,9 +238,10 @@ describe('picking several tasks', () => {
     await ui.settle();
     ui.app.startSelect(cake);
     await ui.settle();
-    await ui.click(ui.$('.select-bar button[aria-label="Move the selected tasks to another list"]'));
-    await ui.clickText('[role="menuitem"]', 'Garage');
-    await ui.click(action('Top of Garage'));
+    await ui.click(ui.$('.select-bar button[aria-label="Move the selected tasks"]'));
+    await ui.click(ui.find('button', 'Change list'));
+    await ui.click(action('Garage'));
+    await ui.click(ui.$('.place-first'));
     expect(e.tasks(other, null).map((t) => t.title)).toEqual(['Cake']);
   });
 });

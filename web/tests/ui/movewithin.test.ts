@@ -24,20 +24,19 @@ async function nested() {
   return { e, list, proj, phase, a, b };
 }
 const openMove = async () => {
-  await ui.click(ui.$('button[aria-label="Move the selected tasks to another list"]'));
-  await ui.click(ui.find('[role="menuitem"]', 'Home'));
+  await ui.click(ui.$('button[aria-label="Move the selected tasks"]'));
 };
+const top = () => ui.$<HTMLButtonElement>('.place-first')!;
 
 describe('Move… within the list the tasks are already in', () => {
-  it('offers the current list, marked, and moves several subtasks up a level in one go', async () => {
+  it('opens on that list, and moves several subtasks up a level in one go', async () => {
     const t = await nested();
     ui.app.startSelect(t.a);
     await ui.settle();
     await ui.click(ui.find('button', 'Select all'));
     expect(ui.app.selected).toHaveLength(2);
-    await ui.click(ui.$('button[aria-label="Move the selected tasks to another list"]'));
-    expect(ui.find('[role="menuitem"]', 'Home (this list)')).not.toBeNull();
-    await ui.click(ui.find('[role="menuitem"]', 'Home'));
+    await openMove();
+    expect(ui.$('.place-top')!.textContent).toContain('Home');
     await ui.click(action('Project')); // the task above their parent: one level up
     await ui.settle();
     expect(t.e.tasks(t.list, t.proj, 'manual').map((x) => x.title)).toEqual(['Draft', 'Review', 'Phase 1']); // on top there, in the order they had
@@ -46,21 +45,22 @@ describe('Move… within the list the tasks are already in', () => {
     expect(t.e.tasks(t.list, t.phase, 'manual').map((x) => x.title)).toEqual(['Draft', 'Review']);
   });
 
-  it('can send them to the top level, and says so; the choice is not there when they already are', async () => {
+  it('can send them to the top level, and says so; it cannot be chosen when they are already at the top', async () => {
     const t = await nested();
     ui.app.startSelect(t.a);
     await ui.settle();
     await ui.click(ui.find('button', 'Select all'));
     await openMove();
-    await ui.click(action('Top level of Home'));
+    expect(top().textContent).toContain('Top of this list');
+    await ui.click(top());
     await ui.settle();
     expect(t.e.tasks(t.list, null, 'manual').map((x) => x.title)).toEqual(['Draft', 'Review', 'Project']);
     expect(ui.$('.toast')!.textContent).toContain('Moved 2 tasks to the top level');
-    // Project is a top-level task: nothing to do for "top level", so it is not offered.
-    ui.app.startSelect(t.proj);
+    await ui.go(`#/l/${t.list}`);
+    ui.app.startSelect(t.e.tasks(t.list, null, 'manual')[0].id); // already first in the list
     await ui.settle();
     await openMove();
-    expect(ui.find('.action-list button', 'Top level of Home')).toBeNull();
+    expect(top().disabled).toBe(true);
   });
 
   it('never offers a place inside what is being moved, or the one it is already in', async () => {
@@ -68,20 +68,18 @@ describe('Move… within the list the tasks are already in', () => {
     ui.app.startSelect(t.phase);
     await ui.settle();
     await openMove();
-    const places = ui.$$('[aria-label^="Place in"] button').map((b) => b.textContent!.trim());
-    expect(places).toContain('Top level of Home');
+    const places = ui.$$<HTMLButtonElement>('[aria-label^="Place in"] button').filter((b) => !b.disabled).map((b) => b.textContent!.trim());
     expect(places).not.toContain('Draft');
     expect(places).not.toContain('Phase 1');
-    expect(places).not.toContain('Project'); // it is already directly under Project
+    expect(places.join()).not.toContain('Project'); // it is already directly under Project
   });
 
-  it("from one task's menu too: Move…, then this list", async () => {
+  it("from one task's menu too: Move…, then the top", async () => {
     const t = await nested();
     ui.app.openActions(t.a);
     await ui.settle();
     await ui.click(action('Move…'));
-    await ui.click(action('(this list)'));
-    await ui.click(action('Top level of Home'));
+    await ui.click(top());
     await ui.settle();
     expect(t.e.task(t.a)!.deleted).toBe(true); // moved: it is a new task at the top level now
     expect(t.e.tasks(t.list, null, 'manual').map((x) => x.title)).toContain('Draft');
@@ -93,11 +91,9 @@ describe('Move… within the list the tasks are already in', () => {
     ui.app.openActions(t.a);
     await ui.settle();
     await ui.click(ui.find('.action-list button', 'Move…'));
-    await ui.click(ui.find('.action-list button', 'Home'));
-    const row = ui.find('.place-list button', 'Phase 1')!;
-    expect(row).not.toBeNull();
-    expect(row.textContent).toContain('where it is now');
-    expect((row as HTMLButtonElement).disabled).toBe(true);
+    const row = ui.find('.place-list button', 'Phase 1') as HTMLButtonElement;
+    expect(row.textContent).toContain('it is in here now');
+    expect(row.disabled).toBe(true);
     expect((ui.find('.place-list button', 'Project') as HTMLButtonElement).disabled).toBe(false);
   });
 });

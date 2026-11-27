@@ -155,7 +155,7 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" || only == "extras" {
+	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" || only == "extras" || only == "move" || only == "devband" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
@@ -174,6 +174,10 @@ func main() {
 			liveUpdateScenarios()
 		case "taplink":
 			tapLinkScenarios()
+		case "devband":
+			devBandScenarios()
+		case "move":
+			moveScenarios()
 		case "extras":
 			extrasScenarios()
 		case "me":
@@ -491,10 +495,12 @@ func main() {
 	// Move a task to another list.
 	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
 	click(ctx, `[...document.querySelectorAll('.sheet .move-btn')].find(b => b.innerText.startsWith('Move…'))`)
+	check(waitJS(ctx, `document.querySelector('.place-top')?.innerText.includes('Groceries') && !!document.querySelector('.place-list .moving')`, 3*time.Second), "Move opens on the list the task is in, with the task marked where it is")
+	click(ctx, `[...document.querySelectorAll('.sheet button')].find(b => b.innerText.trim() === 'Change list')`)
 	check(waitJS(ctx, `!![...document.querySelectorAll('[aria-label="Move to"] button')].find(b => b.innerText.includes('Finished'))`, 3*time.Second), "the other lists are offered as destinations")
 	check(waitJS(ctx, `[...document.querySelectorAll('[aria-label="Move to"] button')].some(b => b.innerText.includes('Groceries') && b.innerText.includes('this list'))`, 1*time.Second), "and the list it is already in, marked as such, for moving within it")
 	click(ctx, `[...document.querySelectorAll('[aria-label="Move to"] button')].find(b => b.innerText.includes('Finished'))`)
-	click(ctx, `[...document.querySelectorAll('[aria-label^="Place in"] button')].find(b => b.innerText.startsWith('Top of'))`)
+	click(ctx, `document.querySelector('.place-first')`)
 	check(waitJS(ctx, `document.body.innerText.includes('Moved to Finished') && ![...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Salsa')`, 4*time.Second), "the task leaves this list with a confirmation")
 	click(ctx, `document.querySelector('.toast button')`)
 	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Salsa')`, 4*time.Second), "and Undo puts it back")
@@ -580,7 +586,7 @@ func main() {
 	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Temp to delete'))`)
 	check(waitJS(ctx, `!!document.querySelector('.sheet button.trash-btn[aria-label="Delete task"] svg') && ![...document.querySelectorAll('.sheet button')].some(b => b.textContent.trim() === 'Delete task')`, 3*time.Second), "Delete task is an icon button, not a text button")
 	click(ctx, `document.querySelector('.sheet .trash-btn')`)
-	check(waitJS(ctx, `!document.querySelector('.sheet') && ![...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete') && document.body.innerText.includes('Task deleted')`, 4*time.Second), "pressing it deletes the task and closes the sheet")
+	check(waitJS(ctx, `!document.querySelector('.sheet') && ![...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete') && document.body.innerText.includes('Deleted “Temp to delete”')`, 4*time.Second), "pressing it deletes the task and closes the sheet")
 	click(ctx, `document.querySelector('.toast button')`)
 	check(waitJS(ctx, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === 'Temp to delete')`, 4*time.Second), "and Undo brings it back")
 	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Temp to delete'))`)
@@ -653,7 +659,10 @@ func main() {
 	helperScenarios()
 	meScenarios()
 	tapLinkScenarios()
+	devBandScenarios()
+	moveScenarios()
 	extrasScenarios()
+	liveUpdateScenarios()
 	versionScenarios()
 	twoWindowsScenarios() // last: it signs the shared test user out, which ends that session for anything after it
 

@@ -19,6 +19,10 @@ import (
 // the way a browser does when the microphone is blocked (window.__mode = 'denied').
 const fakeRecognizer = `(() => {
   window.__mode = 'ok';
+  // While __quickMic is set, the app's two microphone watchdogs (8 s and 20 s) run in a tenth of the time, so the suite
+  // does not sit through them. That they ARE 8 s and 20 s is checked in web/tests/ui/voice.test.ts.
+  const realTimeout = window.setTimeout.bind(window);
+  window.setTimeout = (f, ms, ...rest) => realTimeout(f, window.__quickMic && (ms === 8000 || ms === 20000) ? ms / 10 : ms, ...rest);
   class Fake {
     start() {
       if (window.__mode === 'half') { this.onaudiostart && this.onaudiostart(); return; } // starts, then nothing, ever
@@ -164,15 +168,16 @@ func voiceScenarios() {
 	eval(ctx, `window.__mode = 'ok'`, nil)
 
 	// ---------------------------------------------------------- a microphone that starts but never answers
-	eval(ctx, `window.__mode = 'silent'`, nil)
+	eval(ctx, `window.__mode = 'silent'; window.__quickMic = true`, nil)
 	click(ctx, `document.querySelector('.mic-big')`)
-	check(waitJS(ctx, `document.querySelector('.say-status')?.innerText.includes('Listening')`, 2*time.Second), "it shows that it is listening")
-	check(waitJS(ctx, `document.querySelector('.share-error')?.innerText.includes('did not respond') && document.querySelector('.say-status')?.innerText.includes('Tap and speak')`, 14*time.Second), "a microphone that never answers is given up on, not left 'listening' forever")
+	check(waitJS(ctx, `document.querySelector('.say-status')?.innerText.includes('Listening')`, 500*time.Millisecond), "it shows that it is listening")
+	// The limits are under the real 8 s and 20 s, so these also fail if the shortening ever stops applying.
+	check(waitJS(ctx, `document.querySelector('.share-error')?.innerText.includes('did not respond') && document.querySelector('.say-status')?.innerText.includes('Tap and speak')`, 5*time.Second), "a microphone that never answers is given up on, not left 'listening' forever")
 	// The Safari case: the microphone reports that audio started, then nothing ever comes, and it never ends.
 	eval(ctx, `window.__mode = 'half'`, nil)
 	click(ctx, `document.querySelector('.mic-big')`)
-	check(waitJS(ctx, `document.querySelector('.share-error')?.innerText.includes('did not respond') && document.querySelector('details')?.textContent.includes('audio started')`, 30*time.Second), "a microphone that starts but then says nothing is given up on too, with what it reported")
-	eval(ctx, `window.__mode = 'ok'; window.__say = 'Add salt to pantry'`, nil)
+	check(waitJS(ctx, `document.querySelector('.share-error')?.innerText.includes('did not respond') && document.querySelector('details')?.textContent.includes('audio started')`, 6*time.Second), "a microphone that starts but then says nothing is given up on too, with what it reported")
+	eval(ctx, `window.__mode = 'ok'; window.__quickMic = false; window.__say = 'Add salt to pantry'`, nil)
 	click(ctx, `document.querySelector('.mic-big')`)
 	check(waitJS(ctx, `document.querySelector('.say-result')?.innerText.includes('Added “salt” to Pantry.')`, 8*time.Second), "and the next tap works")
 

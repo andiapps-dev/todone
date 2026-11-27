@@ -3,21 +3,12 @@
   // page does this job). One click switches list instead of going back and opening another.
   import { app } from '../app.svelte';
   import Icon from './Icon.svelte';
-  import { importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
+  import { isFinished, smartCounts } from '../lib/views';
 
   const counts = $derived.by(() => {
     app.version;
     app.nowMs;
-    const every = app.engine!.searchIndex();
-    const items = app.justMe ? every.filter((i) => i.mine) : every; // as the pages they lead to show
-    const day = app.today();
-    const overdue = overdueItems(items, day).length;
-    return {
-      today: todayItems(items, day).length + overdue,
-      overdue,
-      upcoming: upcomingGroups(items, day).reduce((n, g) => n + g.items.length, 0),
-      important: importantItems(items).length,
-    };
+    return smartCounts(app.engine!.searchIndex(), app.justMe, app.today());
   });
 
   // What is in the Trash (worked out from the local copy, so it is right offline too).
@@ -39,8 +30,7 @@
       .listIds()
       .map((id) => {
         const stats = e.stats(id, today);
-        // Finished once it has tasks and none are left: the same rule as the home page.
-        return { id, name: e.listName(id), prefs: e.prefs(id), left: stats.tasksLeft, complete: stats.tasks > 0 && stats.tasksLeft === 0 };
+        return { id, name: e.listName(id), prefs: e.prefs(id), left: stats.tasksLeft, complete: isFinished(stats) };
       })
       .filter((l) => !l.prefs.archived)
       .sort((a, b) => Number(b.prefs.pinned) - Number(a.prefs.pinned));

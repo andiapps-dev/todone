@@ -368,14 +368,6 @@
     app.version;
     return zoom ? app.engine!.descendants(zoom.id).filter((t) => !t.completed).length : 0;
   });
-  function duplicateZoomed(): void {
-    if (!zoom) return;
-    const task = zoom.id;
-    app.run(() => {
-      const { undo } = app.engine!.duplicate(task);
-      app.say('Copied', () => app.run(undo));
-    });
-  }
   /** Delete the task being looked at, and step out to where it was. */
   function deleteZoomed(): void {
     if (!zoom) return;
@@ -423,15 +415,6 @@
     app.version;
     return !!zoom && app.engine!.isTaskPinned(zoom.id);
   });
-  function toggleZoomPin(): void {
-    if (!zoom) return;
-    const task = zoom.id;
-    const on = !zoomPinned;
-    app.run(() => {
-      app.engine!.setTaskPinned(task, on);
-      app.say(on ? 'Pinned: find it on the home screen' : 'Shortcut removed', () => app.run(() => app.engine!.setTaskPinned(task, !on)));
-    });
-  }
 
   /** The name for a copy of this list, while it is being asked for. */
   let copyName = $state<string | null>(null);
@@ -557,9 +540,9 @@
             {/if}
             {#if view.canEdit}
               <button role="menuitem" onclick={() => { close(); app.run(() => app.engine!.setImportant(zoom.id, !zoom.important)); }}>{zoom.important ? 'Remove from Important' : 'Mark as important'}</button>
-              <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id, 'list'); }}>Move…</button>
-              <button role="menuitem" onclick={() => { close(); duplicateZoomed(); }}>Duplicate</button>
-              <button role="menuitem" onclick={() => { close(); toggleZoomPin(); }}>{zoomPinned ? 'Remove shortcut' : 'Pin as shortcut'}</button>
+              <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id, 'move'); }}>Move…</button>
+              <button role="menuitem" onclick={() => { close(); app.duplicateTask(zoom.id); }}>Duplicate</button>
+              <button role="menuitem" onclick={() => { close(); app.togglePinned(zoom.id); }}>{zoomPinned ? 'Remove shortcut' : 'Pin as shortcut'}</button>
               <button role="menuitem" class="danger" onclick={() => { close(); deleteZoomed(); }}>Delete</button>
             {/if}
             {#if view.canWork || view.doneCount > 0 || hideDone}

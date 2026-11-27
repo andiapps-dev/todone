@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 DOCKER=${DOCKER:-sudo docker}
-PG_PORT=${PG_PORT:-55434}
+PG_PORT=${PG_PORT:-25434}
 API_PORT=${API_PORT:-8199}
 NAME=todone-web-test-pg-$$
 TMP=$(mktemp -d)
@@ -22,6 +22,8 @@ cleanup() {
   rm -rf "$TMP"
 }
 trap cleanup EXIT
+. ./sweep.sh
+sweep todone-web-test-pg # any left by a run that was killed
 
 $DOCKER run -d --name "$NAME" -e POSTGRES_PASSWORD=todone-test-only -e POSTGRES_DB=todone_test \
   -p "127.0.0.1:${PG_PORT}:5432" --tmpfs /var/lib/postgresql/data postgres:16-alpine >/dev/null

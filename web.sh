@@ -17,12 +17,14 @@ mkdir -p "$CACHE" static/app
 EXTRA=()
 [ -n "${WEB_NETWORK:-}" ] && EXTRA+=(--network "$WEB_NETWORK")
 [ -t 1 ] && EXTRA+=(-t)
+# Only the dev server needs its port; asking for it every time stopped two of these running at once.
+[[ "$*" == "npm run dev"* ]] && EXTRA+=(-p 5173:5173)
 run() {
   $DOCKER run --rm "${EXTRA[@]}" \
     -u "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/npmcache -e CI=1 \
     -e OUT_DIR=/out -e TODONE_API="${TODONE_API:-}" -e TODONE_TEST_BASE="${TODONE_TEST_BASE:-}" -e TODONE_TEST_USERS="${TODONE_TEST_USERS:-}" \
     -v "$PWD/web:/work" -v "$PWD/static/app:/out" -v "$CACHE:/npmcache" \
-    -w /work -p 5173:5173 "$IMAGE" "$@"
+    -w /work "$IMAGE" "$@"
 }
 
 # build.sh deletes node_modules to keep the Docker build context small, so

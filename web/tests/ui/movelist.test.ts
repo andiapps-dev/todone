@@ -32,7 +32,8 @@ describe('moving to another list, under a task there', () => {
     ui.app.openActions(t.a);
     await ui.settle();
     await ui.click(action('Move…'));
-    await ui.click(action('Tech Consulting'));
+    await ui.click(ui.find('button', 'Change list'));
+    await ui.click(ui.find('[aria-label="Move to"] button', 'Tech Consulting'));
     await ui.click(action('CapitalEdge'));
     await ui.settle();
     expect(titles(t, t.cap)).toEqual(['Quote']);
@@ -44,8 +45,10 @@ describe('moving to another list, under a task there', () => {
     ui.app.openActions(t.sub);
     await ui.settle();
     await ui.click(action('Move…'));
-    await ui.click(action('Tech Consulting'));
-    await ui.click(action('Top of Tech Consulting'));
+    await ui.click(ui.find('button', 'Change list'));
+    await ui.click(ui.find('[aria-label="Move to"] button', 'Tech Consulting'));
+    expect(ui.$('.place-first')!.textContent).toContain('Top of Tech Consulting');
+    await ui.click(ui.$('.place-first'));
     await ui.settle();
     expect(titles(t, null)).toContain('Rates');
   });
@@ -55,7 +58,8 @@ describe('moving to another list, under a task there', () => {
     ui.app.openTask(t.from, t.b);
     await ui.settle();
     await ui.click(ui.find('button', 'Move…'));
-    await ui.click(action('Tech Consulting'));
+    await ui.click(ui.find('button', 'Change list'));
+    await ui.click(ui.find('[aria-label="Move to"] button', 'Tech Consulting'));
     await ui.click(action('CapitalEdge'));
     await ui.settle();
     expect(titles(t, t.cap)).toEqual(['Policy']);
@@ -70,8 +74,9 @@ describe('moving everything at the top of a list at once', () => {
     await ui.settle();
     await ui.click(ui.find('button', 'Select all'));
     expect(ui.app.selected).toHaveLength(3);
-    await ui.click(ui.$('button[aria-label="Move the selected tasks to another list"]'));
-    await ui.click(ui.find('[role="menuitem"]', 'Tech Consulting'));
+    await ui.click(ui.$('button[aria-label="Move the selected tasks"]'));
+    await ui.click(ui.find('button', 'Change list'));
+    await ui.click(ui.find('[aria-label="Move to"] button', 'Tech Consulting'));
     await ui.click(action('CapitalEdge'));
     await ui.settle();
     expect(titles(t, t.cap)).toEqual(['Quote', 'Policy', 'Claims']);
@@ -85,9 +90,10 @@ describe('moving everything at the top of a list at once', () => {
     ui.app.startSelect(t.a);
     await ui.settle();
     await ui.click(ui.find('button', 'Select all'));
-    await ui.click(ui.$('button[aria-label="Move the selected tasks to another list"]'));
-    await ui.click(ui.find('[role="menuitem"]', 'Tech Consulting'));
-    await ui.click(action('Top of Tech Consulting'));
+    await ui.click(ui.$('button[aria-label="Move the selected tasks"]'));
+    await ui.click(ui.find('button', 'Change list'));
+    await ui.click(ui.find('[aria-label="Move to"] button', 'Tech Consulting'));
+    await ui.click(ui.$('.place-first'));
     await ui.settle();
     expect(titles(t, null)).toEqual(['Quote', 'Policy', 'Claims', 'CapitalEdge']);
   });

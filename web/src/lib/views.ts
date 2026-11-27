@@ -83,3 +83,21 @@ export function upcomingGroups(items: SearchItem[], today: string, days = 7): Da
     .sort()
     .map((date) => ({ date, items: byDay.get(date)!.sort(byTitle) }));
 }
+
+/** A list is finished once it has tasks and none are left (an empty one is only new). */
+export const isFinished = (stats: { tasks: number; tasksLeft: number }): boolean => stats.tasks > 0 && stats.tasksLeft === 0;
+
+/**
+ * The numbers beside Today, Upcoming and Important, on the home page and at the left of a wide screen. They match what
+ * the page they lead to shows, so with "Me" chosen they count only mine. Today includes what is overdue.
+ */
+export function smartCounts(every: SearchItem[], justMe: boolean, today: string): { today: number; overdue: number; upcoming: number; important: number } {
+  const items = justMe ? every.filter((i) => i.mine) : every;
+  const overdue = overdueItems(items, today).length;
+  return {
+    today: todayItems(items, today).length + overdue,
+    overdue,
+    upcoming: upcomingGroups(items, today).reduce((n, g) => n + g.items.length, 0),
+    important: importantItems(items).length,
+  };
+}

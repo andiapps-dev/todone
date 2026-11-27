@@ -28,23 +28,13 @@ func (s *Store) UndoSay(ctx context.Context, userID, sayID string) (int, error) 
 	for _, l := range labels {
 		ids = append(ids, uuid.NewSHA1(sayNamespace, []byte(sayID+"#"+l)).String())
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	live, err := queryStrings(ctx, s.db, `
 SELECT id::text FROM entities
 WHERE type='task' AND id::text = ANY($1)
   AND COALESCE((fields->'deleted'->>'value')::boolean, false) = false`, ids)
 	if err != nil {
 		return 0, err
 	}
-	var live []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		live = append(live, id)
-	}
-	rows.Close()
 	if len(live) == 0 {
 		return 0, ErrNotFound
 	}

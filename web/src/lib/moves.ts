@@ -1,0 +1,114 @@
+// Moving one task or several: which rows a destination shows, and doing the move with its message and Undo. The one
+// place for this, used by the move screen (components/MovePicker.svelte) from a task's menu and from picking several.
+
+import type { Engine, Task } from './engine';
+
+export interface Moved {
+  message: string;
+  undo: () => void;
+}
+
+/** One line of a destination: a task you can move under, or (not pickable) where things are now. */
+export interface PlaceRow {
+  id: string;
+  title: string;
+  depth: number;
+  /** `place` can be chosen; `parent` is where they all are already; `moving` is one of the tasks being moved. */
+  kind: 'place' | 'parent' | 'moving';
+}
+
+/**
+ * What is being moved: the picked tasks without anything whose parent (at any level) is picked too, since that one
+ * travels with its parent; in the order they have where they are.
+ */
+export function moveRoots(e: Engine, ids: string[]): string[] {
+  const live = ids.filter((id) => e.task(id) && !e.task(id)!.deleted);
+  const picked = new Set(live);
+  const first = live.length ? e.task(live[0])! : undefined;
+  const order = new Map(first ? e.tasks(first.listId, first.parentId, 'manual').map((t, i) => [t.id, i] as const) : []);
+  return live
+    .filter((id) => {
+      for (let p = e.task(id)!.parentId; p !== null; p = e.task(p)?.parentId ?? null) if (picked.has(p)) return false;
+      return true;
+    })
+    .sort((a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER));
+}
+
+/** The list they are all in, or null when they come from more than one. */
+export function commonList(e: Engine, ids: string[]): string | null {
+  const lists = new Set(ids.map((id) => e.task(id)?.listId));
+  return lists.size === 1 ? ([...lists][0] ?? null) : null;
+}
+
+/**
+ * A destination list as it looks on screen, with where the moving tasks are now marked in place. Places that cannot
+ * take every one of them (too deep, or inside one of them) are left out.
+ */
+export function placeRows(e: Engine, roots: string[], listId: string): PlaceRow[] {
+  if (roots.length === 0) return [];
+  const each = roots.map((id) => new Set(e.moveToListTargets(id, listId, true).map((t) => t.id)));
+  const moving = new Set(roots);
+  const parents = new Set(roots.map((id) => e.task(id)!.parentId));
+  const parent = parents.size === 1 && commonList(e, roots) === listId ? [...parents][0] : null;
+  const rows: PlaceRow[] = [];
+  const walk = (under: string | null): void => {
+    for (const t of e.tasks(listId, under)) {
+      const row = (kind: PlaceRow['kind']): PlaceRow => ({ id: t.id, title: t.title, depth: e.depth(t.id), kind });
+      if (moving.has(t.id)) {
+        rows.push(row('moving')); // what is under it goes with it, so it is not shown
+        continue;
+      }
+      if (t.id === parent) rows.push(row('parent'));
+      else if (each.every((s) => s.has(t.id))) rows.push(row('place'));
+      walk(t.id);
+    }
+  };
+  walk(null);
+  return rows;
+}
+
+/** Whether "Top of the list" would change anything. */
+export function topWouldMove(e: Engine, roots: string[], listId: string): boolean {
+  if (commonList(e, roots) !== listId) return true;
+  if (roots.some((id) => e.task(id)!.parentId !== null)) return true;
+  if (e.sortMode(listId) !== 'manual') return false; // a sorted list has no top of your own choosing
+  const first = e.tasks(listId, null, 'manual').slice(0, roots.length).map((t) => t.id);
+  return !roots.every((id) => first.includes(id));
+}
+
+const count = (n: number): string => `${n} tasks`;
+
+/**
+ * Move them to a list, under `parent` or (null) to the top of the list itself, keeping the order they had. Returns the
+ * message and one Undo for the lot, or null if there was nothing to do.
+ */
+export function moveTasks(e: Engine, roots: string[], listId: string, parent: string | null = null): Moved | null {
+  if (roots.length === 0) return null;
+  const within = commonList(e, roots) === listId; // read before moving: moved tasks are new ones
+  const listName = e.listName(listId);
+  const parentTitle = parent ? (e.task(parent)?.title ?? '') : '';
+  const undos: (() => void)[] = [];
+  let reordered = 0;
+  // Each lands on top, so they are moved last-first.
+  for (const id of [...roots].reverse()) {
+    const t = e.task(id)!;
+    if (t.listId !== listId || t.parentId !== parent) {
+      undos.push(e.moveTask(id, listId, parent).undo);
+    } else if (parent === null && e.sortMode(listId) === 'manual') {
+      // Already in the list itself: "top of the list" is a change of place.
+      const was = e.tasks(listId, null, 'manual').findIndex((s) => s.id === id);
+      if (was > 0) {
+        e.reorder(id, 0);
+        undos.push(() => e.reorder(id, was));
+        reordered++;
+      }
+    }
+  }
+  if (undos.length === 0) return null;
+  const what = roots.length === 1 ? '' : ` ${count(undos.length)}`;
+  let message: string;
+  if (reordered === undos.length) message = `Moved${what} to the top`;
+  else if (!within) message = `Moved${what} to ${listName}${parent ? `, under “${parentTitle}”` : ''}`;
+  else message = parent ? `Moved${what} under “${parentTitle}”` : `Moved${what} to the top level`;
+  return { message, undo: () => [...undos].reverse().forEach((u) => u()) };
+}

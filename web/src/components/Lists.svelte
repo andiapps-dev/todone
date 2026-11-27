@@ -9,7 +9,7 @@
   import SearchButton from './SearchButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
-  import { importantItems, overdueItems, reviewItems, todayItems, upcomingGroups } from '../lib/views';
+  import { isFinished, reviewItems, smartCounts } from '../lib/views';
 
   const all = $derived.by(() => {
     app.version;
@@ -27,8 +27,7 @@
         owner: info?.owner,
         shared: (info?.members.length ?? 0) > 0 || e.role(id) !== 'owner',
         stats,
-        // Finished once it has tasks and none are left.
-        complete: stats.tasks > 0 && stats.tasksLeft === 0,
+        complete: isFinished(stats),
       };
     });
   });
@@ -38,11 +37,7 @@
     app.nowMs;
     const every = app.engine!.searchIndex();
     const review = reviewItems(every);
-    // The counts match what the page they lead to will show: with Me chosen, only mine.
-    const items = app.justMe ? every.filter((i) => i.mine) : every;
-    const day = app.today();
-    const upcoming = upcomingGroups(items, day).reduce((n, g) => n + g.items.length, 0);
-    return { today: todayItems(items, day).length + overdueItems(items, day).length, overdue: overdueItems(items, day).length, upcoming, important: importantItems(items).length, review: review.length, reviewList: review[0]?.listId ?? '' };
+    return { ...smartCounts(every, app.justMe, app.today()), review: review.length, reviewList: review[0]?.listId ?? '' };
   });
 
   // The tasks this person keeps as shortcuts.

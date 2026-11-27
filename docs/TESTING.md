@@ -113,6 +113,11 @@ nothing, because the Undo closure read a prop that no longer named the list).
 ./web.sh npm run check   # type-check the Svelte components
 ```
 
+While working, run the file you are changing (`./test-web.sh tests/ui/voice.test.ts`) or one browser scenario
+(`E2E_ONLY=voice ./e2e.sh`). For a release see [RELEASING.md](RELEASING.md): `coverage.sh` already runs every server
+and web test, and `e2e.sh` every scenario, so nothing needs running twice. Keep it so: a new browser scenario goes in
+the full run (a Go test checks), and large data files are read by tests, not imported (so does a web test).
+
 Node and npm run in a throwaway container (`web.sh`), so nothing is installed on
 the host.
 

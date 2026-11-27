@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# All of a release's checks, side by side: coverage (every server and web test, with the floors), the type check and
+# the browser suite. It takes about as long as the slowest of the three.
+#
+#   ./check.sh
+#
+# Each step's output is in coverage/check-<step>.log. Exits 1 if any step fails.
+# Needs what the steps need: sudo docker (override with DOCKER=docker), Go and /usr/bin/google-chrome.
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+DOCKER=${DOCKER:-sudo docker}
+$DOCKER version >/dev/null || exit 1 # if sudo wants a password, it asks once, before anything runs in the background
+
+# Done first, alone. node_modules is restored once if build.sh removed it (three containers installing it at once would
+# trample each other). The web app is built once, and not rebuilt while the others run: the Go server compiles it in.
+echo "building the web app ..."
+./web.sh true && ./web.sh npm run build >/dev/null || {
+  echo "the web app did not build"
+  exit 1
+}
+
+mkdir -p coverage
+rm -f coverage/check-*.rc
+# Ctrl-C (or a kill) stops all of them, and each script then removes its own database. Each step gets a process group of
+# its own (set -m): without that, background steps ignore Ctrl-C altogether. They are signalled once, then waited for,
+# as a second signal would kill the removing.
+set -m
+groups=()
+stop() {
+  trap '' INT TERM
+  echo "stopping ..."
+  for g in "${groups[@]}"; do kill -TERM -- "-$g" 2>/dev/null; done
+  wait 2>/dev/null # quietly: the shell would otherwise list each step it ended
+  exit 130
+}
+trap stop INT TERM
+
+step() {
+  local name=$1
+  shift
+  (
+    began=$SECONDS
+    "$@" >"coverage/check-$name.log" 2>&1
+    echo "$? $((SECONDS - began))" >"coverage/check-$name.rc"
+  ) </dev/null &
+  groups+=($!)
+}
+
+began=$SECONDS
+echo "running coverage, the type check and the browser suite ..."
+step coverage ./coverage.sh
+step types ./web.sh npm run check
+step browser env E2E_SKIP_BUILD=1 ./e2e.sh
+wait
+
+failed=0
+for name in coverage types browser; do
+  rc=1 took=?
+  [ -f "coverage/check-$name.rc" ] && read -r rc took <"coverage/check-$name.rc"
+  if [ "$rc" = 0 ]; then
+    echo "  ok      $name (${took}s)"
+  else
+    failed=1
+    echo "  FAILED  $name (${took}s), last lines of coverage/check-$name.log:"
+    tail -n 25 "coverage/check-$name.log" | sed 's/^/          /'
+  fi
+done
+grep -E "total:|Total:" coverage/check-coverage.log
+grep -E "^RESULT" coverage/check-browser.log
+echo "took $((SECONDS - began))s"
+exit $failed

@@ -6,11 +6,11 @@
   import { ago } from '../lib/activity';
   import { localZone, type Repeat } from '../lib/engine';
   import { alignFirst, describeRepeat, LAST_DAY, WEEKDAYS } from '../lib/repeat';
-  import { describeDay, describeWhen, duePresets, dueAt, localInputToIso, REPEAT_LABELS, reminderPresets, tomorrowMorning } from '../lib/when';
+  import { describeDay, describeWhen, dueAt, localInputToIso, REPEAT_LABELS, reminderPresets, tomorrowMorning } from '../lib/when';
   import { clockLabel, lastMorning, loadMorning } from '../lib/morning';
   import { onMount } from 'svelte';
   import Sheet from './Sheet.svelte';
-  import { openPicker } from '../lib/openpicker';
+  import DateChips from './DateChips.svelte';
   import { isWebLink, linkLabel, normalizeLink } from '../lib/share';
   import { describeTaskRepeat, type TaskRepeat } from '../lib/recurtask';
   const today = $derived(app.today());
@@ -111,14 +111,6 @@
   }
   let dueClock = $state('');
   let dueDayOpen = $state(false);
-  /**
-   * The date input is laid invisibly over the chip. In desktop Chrome a click on a date field's text only picks a
-   * segment (just its tiny calendar icon opens the calendar), so the chip looked dead. Ask for the calendar outright.
-   */
-  function pickDate(ev: Event): void {
-    const v = (ev.currentTarget as HTMLInputElement).value;
-    app.run(() => e().setDue(task.id, v || null));
-  }
   function toggleDay(d: number): void {
     days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
   }
@@ -148,7 +140,6 @@
     return e().moveTargets(task.listId, true).map((id) => ({ id, name: e().listName(id), prefs: e().prefs(id) }));
   });
 
-  const dueChoices = $derived(duePresets(app.today()));
   function saveTitle(ev: Event): void {
     const box = ev.currentTarget as HTMLTextAreaElement;
     const t = box.value.replace(/\s*[\r\n]+\s*/g, ' ').trim(); // a name is one line, however it was pasted
@@ -185,16 +176,9 @@
   }
 
   function remove(): void {
-    // Take the id now: once the task is deleted this sheet's `task` goes away with
-    // it, and Undo (pressed later) must not read it again.
-    const id = task.id;
-    const title = task.title;
-    const below = e().descendants(id).length; // they go out of sight with it, and come back with Undo
-    app.run(() => {
-      e().deleteTask(id);
-      onclose();
-      app.say(below > 0 ? `Deleted “${title}” and ${below} subtask${below === 1 ? '' : 's'}` : 'Task deleted', () => app.run(() => e().restoreTask(id)));
-    });
+    const id = task.id; // once it is deleted this sheet's `task` goes away with it
+    app.deleteTask(id);
+    onclose();
   }
 </script>
 
@@ -268,17 +252,7 @@
 
     <div class="section-head"><h2>Due</h2></div>
     {#if canWork}
-      <div class="presets due-quick" role="group" aria-label="Due date shortcuts">
-        {#each dueChoices as c (c.id)}
-          <button type="button" class="chip-btn" class:on={task.due === c.date} aria-pressed={task.due === c.date} onclick={() => app.run(() => e().setDue(task.id, c.date))}>{c.label}</button>
-        {/each}
-        {#if task.due && !dueChoices.some((c) => c.date === task.due)}
-          <label class="chip-btn on pick-date custom-due">{describeDay(task.due, today)}<input type="date" value={task.due} aria-label="Due date" onclick={openPicker} onchange={pickDate} /></label>
-        {:else}
-          <label class="chip-btn pick-date">Pick date…<input type="date" value={task.due ?? ''} aria-label="Due date" onclick={openPicker} onchange={pickDate} /></label>
-        {/if}
-        {#if task.due}<button type="button" class="chip-btn" aria-label="Clear due date" onclick={() => app.run(() => e().setDue(task.id, null))}>No date</button>{/if}
-      </div>
+      <DateChips due={task.due} onpick={(d) => app.run(() => e().setDue(task.id, d))} label="Due date shortcuts" inputLabel="Due date" extra="due-quick" />
     {:else if task.due}
       <p class="dim small due-readonly">Due {describeDay(task.due, today)}</p>
     {:else}
@@ -438,7 +412,7 @@
   {#if canEdit}
     <div class="sheet-foot">
       {#if targets.length > 0}
-        <button type="button" class="link-btn move-btn" onclick={() => app.openActions(task.id, 'list')}>Move…</button>
+        <button type="button" class="link-btn move-btn" onclick={() => app.openActions(task.id, 'move')}>Move…</button>
       {:else}
         <span></span>
       {/if}

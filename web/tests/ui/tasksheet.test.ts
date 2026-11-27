@@ -269,12 +269,14 @@ describe('moving and deleting', () => {
     await ui.add('New task', 'Salsa');
     await ui.openDetails(ui.$('li.task'));
     await ui.click(ui.$('.move-btn'));
+    expect(ui.$('.place-top')!.textContent).toContain('Groceries'); // opens where it is
+    await ui.click(ui.find('button', 'Change list'));
     const picks = ui.$$('.action-list[aria-label="Move to"] button').map((b) => b.textContent!.trim());
     expect(picks).toHaveLength(2); // the other list, and this one (marked) for moving within it
     expect(picks[0]).toContain('Finished');
     expect(picks[1]).toContain('Groceries (this list)');
     await ui.click(ui.find('.action-list[aria-label="Move to"] button', 'Finished'));
-    await ui.click(ui.find('.action-list button', 'Top of Finished'));
+    await ui.click(ui.$('.place-first'));
     expect(ui.$('.toast')!.textContent).toContain('Moved to Finished');
     expect(ui.titles()).toEqual([]);
     await ui.click(ui.$('.toast .link')); // Undo puts the task back, and you are inside its page again

@@ -18,6 +18,9 @@ export function getTheme(): Theme {
   }
 }
 
+/** On the dev instance the phone's status bar is red too, where the phone takes any notice. */
+const DEV_CHROME = '#dc2626';
+
 /** Colour of the phone's status bar / browser chrome for each look. */
 const CHROME: Record<'light' | 'dark', string> = { light: '#f5f6f8', dark: '#0c1018' };
 
@@ -26,7 +29,7 @@ export function applyTheme(t: Theme): void {
   if (t === 'auto') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', t);
   const dark = t === 'dark' || (t === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', CHROME[dark ? 'dark' : 'light']);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', root.dataset?.env === 'dev' ? DEV_CHROME : CHROME[dark ? 'dark' : 'light']);
 }
 
 export function setTheme(t: Theme): void {

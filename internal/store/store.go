@@ -65,22 +65,7 @@ func (s *Store) emit(e Event) {
 
 // Audience returns every user who can currently see a list (owner and members).
 func (s *Store) Audience(ctx context.Context, listID string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `
-SELECT owner_id FROM lists WHERE id=$1
-UNION SELECT user_id FROM list_members WHERE list_id=$1`, listID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return audienceOf(ctx, s.db, listID)
 }
 
 // ListMembers returns the people a list is shared with (the owner is separate).
