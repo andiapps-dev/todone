@@ -121,10 +121,10 @@ class App {
   selected: string[] = $state([]);
 
   /** Which page of the quick actions to open on ('list' = the move-to-another-list picker). */
-  actionsView: 'menu' | 'list' = $state('menu');
+  actionsView: 'menu' | 'move' = $state('menu');
   /** The quick actions were opened from the task's details, so "Open details" has nothing to do there. */
   actionsFromDetails = false;
-  openActions(taskId: string, view: 'menu' | 'list' = 'menu', fromDetails = false): void {
+  openActions(taskId: string, view: 'menu' | 'move' = 'menu', fromDetails = false): void {
     this.actionsFromDetails = fromDetails;
     this.actionsView = view;
     this.actionsFor = taskId;
@@ -445,6 +445,26 @@ class App {
     this.focusAfter = r.zoom;
     location.hash = listHash(r.id, { zoom: here?.parentId ?? null });
     return true;
+  }
+
+  // What can be done to one task from more than one screen (its menu, its details, its own page, the keyboard): each
+  // is here once, so it behaves and reads the same wherever it is done.
+
+  /** Keep a task as a shortcut, or stop, with an Undo. */
+  togglePinned(taskId: string): void {
+    this.run(() => {
+      const on = !this.engine!.isTaskPinned(taskId);
+      this.engine!.setTaskPinned(taskId, on);
+      this.say(on ? 'Pinned: find it on the home screen' : 'Shortcut removed', () => this.run(() => this.engine!.setTaskPinned(taskId, !on)));
+    });
+  }
+
+  /** A copy of a task (and what is under it) right after it, with an Undo. */
+  duplicateTask(taskId: string): void {
+    this.run(() => {
+      const { undo } = this.engine!.duplicate(taskId);
+      this.say('Copied', () => this.run(undo));
+    });
   }
 
   /** Delete a task (and what is under it), with an Undo in the message. */

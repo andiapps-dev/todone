@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 DOCKER=${DOCKER:-sudo docker}
-PG_PORT=${PG_PORT:-55435}
+PG_PORT=${PG_PORT:-25435}
 API_PORT=${API_PORT:-8198}
 NAME=todone-e2e-pg-$$
 TMP=$(mktemp -d)
@@ -22,8 +22,10 @@ cleanup() {
   rm -rf "$TMP"
 }
 trap cleanup EXIT
+. ./sweep.sh
+sweep todone-e2e-pg # any left by a run that was killed
 
-./web.sh npm run build >/dev/null
+[ -n "${E2E_SKIP_BUILD:-}" ] || ./web.sh npm run build >/dev/null # check.sh has built it already
 
 $DOCKER run -d --name "$NAME" -e POSTGRES_PASSWORD=todone-test-only -e POSTGRES_DB=todone_test \
   -p "127.0.0.1:${PG_PORT}:5432" --tmpfs /var/lib/postgresql/data postgres:16-alpine >/dev/null

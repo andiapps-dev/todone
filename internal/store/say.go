@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -93,7 +94,7 @@ func (s *Store) knownTitles(ctx context.Context, listIDs []string) ([]string, er
 	if len(listIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	titles, err := queryStrings(ctx, s.db, `
 SELECT DISTINCT COALESCE(fields->'title'->>'value','') FROM entities
 WHERE type='task' AND list_id = ANY($1::uuid[])
   AND COALESCE((fields->'deleted'->>'value')::boolean, false) = false
@@ -101,18 +102,7 @@ LIMIT 5000`, pq.Array(listIDs))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
-			return nil, err
-		}
-		if t != "" {
-			out = append(out, t)
-		}
-	}
-	return out, rows.Err()
+	return slices.DeleteFunc(titles, func(t string) bool { return t == "" }), nil
 }
 
 // edgePosition is the smallest position among the live tasks under a parent (or at the top of a list), or the largest
@@ -127,22 +117,17 @@ WHERE type='task' AND list_id=$1 AND COALESCE((fields->'deleted'->>'value')::boo
 		q += `fields->'parent_id'->>'value' = $2`
 		args = append(args, parentID)
 	}
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	positions, err := queryStrings(ctx, s.db, q, args...)
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
 	edge := ""
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return "", err
-		}
+	for _, p := range positions {
 		if p != "" && (edge == "" || (p > edge) == last) { // plain string order, as the clients use
 			edge = p
 		}
 	}
-	return edge, rows.Err()
+	return edge, nil
 }
 
 // firstPosition is where the top of the tasks under a parent is.

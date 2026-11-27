@@ -456,7 +456,7 @@ describe('the details of a nested task', () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/t/${t.other}`);
     await ui.click(ui.$('.trash-btn'));
-    expect(ui.$('.toast span')!.textContent).toBe('Task deleted');
+    expect(ui.$('.toast span')!.textContent).toMatch(/^Deleted “.+”$/);
   });
 
   it('moves a whole branch to another list, from the task in the list itself', async () => {
@@ -464,8 +464,9 @@ describe('the details of a nested task', () => {
     ui.app.engine!.createList('Elsewhere');
     await ui.go(`#/l/${t.list}/t/${t.party}`);
     await ui.click(ui.$('.move-btn'));
-    await ui.click(ui.$('.action-list[aria-label="Move to"] button'));
-    await ui.click(ui.find('.action-list button', 'Top of Elsewhere'));
+    await ui.click(ui.find('button', 'Change list'));
+    await ui.click(ui.find('.action-list[aria-label="Move to"] button', 'Elsewhere'));
+    await ui.click(ui.$('.place-first'));
     expect(ui.$('.toast')!.textContent).toContain('Moved to Elsewhere');
     expect(top()).toEqual(['Other']);
   });

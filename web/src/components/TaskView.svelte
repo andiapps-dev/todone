@@ -4,10 +4,10 @@
   import SelectBar from './SelectBar.svelte';
   import SearchButton from './SearchButton.svelte';
   import Bell from './Bell.svelte';
-  import PickDate from './PickDate.svelte';
+  import DateMenu from './DateMenu.svelte';
   import HoldTip from './HoldTip.svelte';
   import { onViewKey } from '../lib/viewkeys';
-  import { describeDay, describeDayLong, duePresets } from '../lib/when';
+  import { describeDayLong } from '../lib/when';
   import { doneTodayItems, importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
   import type { SearchItem } from '../lib/search';
   import { badgesFor, belongs, effectiveWhose, getWhose, peopleOf, type Whose } from '../lib/whose';
@@ -149,10 +149,7 @@
       <Menu label="Reschedule overdue tasks" icon="Reschedule" triggerClass="text-menu">
         {#snippet children(close)}
           <div class="menu-label">Move all {overdue.length} to</div>
-          {#each duePresets(today) as p (p.id)}
-            <button role="menuitem" onclick={() => { close(); rescheduleOverdue(p.date, p.label.toLowerCase()); }}>{p.label}</button>
-          {/each}
-          <PickDate kind="menu-pick" label="Move overdue tasks to a date" onpick={(d) => { close(); rescheduleOverdue(d, describeDay(d, today)); }} />
+          <DateMenu {close} inputLabel="Move overdue tasks to a date" onpick={(d, said) => rescheduleOverdue(d!, said)} />
         {/snippet}
       </Menu>
     </div>

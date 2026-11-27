@@ -122,10 +122,10 @@ describe('the bar for picking several tasks', () => {
     expect(date.classList.contains('up')).toBe(true);
     expect(date.classList.contains('left')).toBe(true); // a button on the left edge must not send its menu off the left of the screen
     await ui.click(ui.$('.select-bar button[aria-label="Schedule the selected tasks"]')); // close it
-    await ui.click(ui.$('.select-bar button[aria-label="Move the selected tasks to another list"]'));
-    const move = ui.$('.select-bar .menu')!;
-    expect(move.classList.contains('up')).toBe(true);
-    expect(move.classList.contains('left')).toBe(false);
+    // Move is not a menu: it opens the same screen as moving one task does (see movepicker.test.ts).
+    await ui.click(ui.$('.select-bar button[aria-label="Move the selected tasks"]'));
+    expect(ui.$('.select-bar .menu')).toBeNull();
+    expect(ui.$('.sheet .place-list, .sheet [aria-label="Move to"]')).not.toBeNull();
   });
 
   it('has the rules that make it so: opens upwards, and the labels are a small size under the icon', () => {

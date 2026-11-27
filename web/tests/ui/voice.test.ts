@@ -237,6 +237,11 @@ describe('when listening goes wrong', () => {
     expect(ui.$('.say-status')!.textContent).toBe('Listening…');
   });
 
+  // The browser suite shortens these two (e2e/voice.go, which looks for exactly these values), so they are pinned here.
+  it('waits 8 seconds for any sign of life and 20 for speech', () => {
+    expect([NO_SIGN_OF_LIFE_MS, NO_SPEECH_EVER_MS]).toEqual([8_000, 20_000]);
+  });
+
   it('gives up on a microphone that never responds, so a tap tries a fresh one', async () => {
     ui = await boot();
     await ui.click(ui.$('button[aria-label="Add by voice"]'));

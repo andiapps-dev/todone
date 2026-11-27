@@ -6,13 +6,15 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { usingKeyboard } from '../lib/focusmode';
+  import { WIDE_QUERY } from '../lib/wide';
 
   // `dock`: on a wide screen the sheet sits beside the page, on the right, instead of covering it (the list stays
   // visible and usable). On a phone, or when not docked, it is the usual bottom sheet over a dimmed page.
   // `at`: the thing this was opened from. On a wide screen the sheet then sits beside it, as a menu.
-  let { title = '', onclose, children, dock = false, at }: { title?: string; onclose: () => void; children: Snippet; dock?: boolean; at?: DOMRect } = $props();
+  // `roomy`: what is in it needs more width than a menu does (choosing where to move something).
+  let { title = '', onclose, children, dock = false, at, roomy = false }: { title?: string; onclose: () => void; children: Snippet; dock?: boolean; at?: DOMRect; roomy?: boolean } = $props();
 
-  const query = typeof matchMedia === 'function' ? matchMedia('(min-width: 960px)') : null;
+  const query = typeof matchMedia === 'function' ? matchMedia(WIDE_QUERY) : null;
   let wide = $state(query?.matches ?? false);
   $effect(() => {
     if (!query) return;
@@ -29,7 +31,8 @@
     const settle = (): void => {
       const w = box!.offsetWidth;
       const h = box!.offsetHeight;
-      place = { top: Math.max(8, Math.min(at.top, window.innerHeight - h - 8)), left: Math.max(8, Math.min(at.right - w - 40, window.innerWidth - w - 8)) };
+      const highest = document.documentElement.dataset.env === 'dev' ? 24 : 8; // below the dev band
+      place = { top: Math.max(highest, Math.min(at.top, window.innerHeight - h - 8)), left: Math.max(8, Math.min(at.right - w - 40, window.innerWidth - w - 8)) };
     };
     settle();
     if (typeof ResizeObserver !== 'function') return;
@@ -72,7 +75,7 @@
 <svelte:window onkeydown={key} />
 
 {#if !docked}<div class="sheet-backdrop" class:clear={popover} onclick={onclose} role="presentation"></div>{/if}
-<div bind:this={box} class="sheet" class:docked class:popover style:top={popover ? `${place.top}px` : undefined} style:left={popover ? `${place.left}px` : undefined} role="dialog" aria-modal={docked ? undefined : 'true'} aria-label={title || 'Details'}>
+<div bind:this={box} class="sheet" class:docked class:popover class:roomy style:top={popover ? `${place.top}px` : undefined} style:left={popover ? `${place.left}px` : undefined} role="dialog" aria-modal={docked ? undefined : 'true'} aria-label={title || 'Details'}>
   <div class="sheet-grab" aria-hidden="true"></div>
   <button class="sheet-close" aria-label="Close" onclick={onclose}>✕</button>
   <div class="sheet-body">

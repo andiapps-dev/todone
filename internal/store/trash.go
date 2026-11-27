@@ -24,25 +24,12 @@ const TrashDays = 30
 func (s *Store) PurgeTrash(ctx context.Context) (int, error) {
 	cutoff := s.now().Add(-TrashDays * 24 * time.Hour)
 	// Candidates: marked deleted and trashed, and not already emptied (a task keeps its title until then).
-	rows, err := s.db.QueryContext(ctx, `
+	lists, err := queryStrings(ctx, s.db, `
 SELECT DISTINCT list_id FROM entities
 WHERE type IN ('task','list')
   AND fields->'deleted'->'value' = 'true'::jsonb AND fields->'trashed'->'value' = 'true'::jsonb
   AND (fields ? 'title' OR fields ? 'name')`)
 	if err != nil {
-		return 0, err
-	}
-	var lists []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		lists = append(lists, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return 0, err
 	}
 	total := 0

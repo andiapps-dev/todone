@@ -2,8 +2,9 @@
 // against the TypeScript port. Failures here mean a device and the server would
 // disagree about who won an edit.
 process.env.TZ = 'America/New_York'; // the Go vectors are New York wall-clock times
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import vectors from '../testdata/vectors.json';
+import { vectors } from './vectors';
 import * as hlc from '../src/lib/hlc';
 import * as frac from '../src/lib/fracindex';
 import { apply, ChangeError, validate } from '../src/lib/merge';
@@ -12,6 +13,43 @@ import { HELPER_TASK_FIELDS, SCHEMAS } from '../src/lib/schema';
 import { extract } from '../src/lib/spoken';
 import { listPrefId, reminderId, uuid5 } from '../src/lib/uuid5';
 import type { Change, Row } from '../src/lib/types';
+
+describe('the cases themselves', () => {
+  // Most tests below loop over a section and pass if it is empty, and the file is not type-checked: so check that every
+  // section is there with something in it.
+  it('are all present', () => {
+    const sections = {
+      'hlc.compare': vectors.hlc.compare,
+      'hlc.validate': vectors.hlc.validate,
+      'hlc.clocks': vectors.hlc.clocks,
+      'fracindex.between': vectors.fracindex.between,
+      'fracindex.valid': vectors.fracindex.valid,
+      validation: vectors.validation,
+      dueRepeat: vectors.dueRepeat,
+      spoken: vectors.spoken,
+      merge: vectors.merge,
+      reminderIds: vectors.reminderIds,
+      listPrefIds: vectors.listPrefIds,
+      'helper.allowed': vectors.helper.allowed,
+      'helper.denied': vectors.helper.denied,
+    };
+    for (const [name, cases] of Object.entries(sections)) expect(cases?.length ?? 0, name).toBeGreaterThan(0);
+    expect(vectors.meta.baseMs).toBeGreaterThan(0);
+  });
+
+  // Importing the file (or another this size) is what made the type check take a minute.
+  it('are not imported by any test, nor is any other large data file', () => {
+    const walk = (dir: URL): URL[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? walk(new URL(`${f.name}/`, dir)) : [new URL(f.name, dir)]));
+    const large: string[] = [];
+    for (const file of walk(new URL('./', import.meta.url)).filter((u) => u.pathname.endsWith('.ts'))) {
+      for (const m of readFileSync(file, 'utf8').matchAll(/^import [^;]*? from '([^']+\.json)';/gm)) {
+        const bytes = statSync(new URL(m[1], file)).size;
+        if (bytes > 200_000) large.push(`${file.pathname.split('/tests/')[1]} imports ${m[1]} (${bytes} bytes)`);
+      }
+    }
+    expect(large).toEqual([]);
+  });
+});
 
 describe('hlc', () => {
   it('compares stamps exactly as Go does', () => {

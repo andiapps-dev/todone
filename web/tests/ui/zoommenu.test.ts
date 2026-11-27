@@ -70,7 +70,8 @@ describe('the list menu inside a task says what it acts on', () => {
     await choose('Duplicate');
     expect(t.e.tasks(t.list, null)).toHaveLength(before + 1);
     await choose('Move…');
-    expect(ui.find('.action-list button', 'Tech Projects')).not.toBeNull(); // straight to where to
+    expect(ui.$('.place-top')!.textContent).toContain('Tech Projects'); // straight to where it is
+    expect(ui.$('.place-list')).not.toBeNull();
   });
 
   it('Delete steps back to the list, and Undo brings it back', async () => {

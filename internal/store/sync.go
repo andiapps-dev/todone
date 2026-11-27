@@ -382,7 +382,7 @@ func (s *Store) checkCreate(ctx context.Context, tx *sql.Tx, userID, listID stri
 		// Reminder ids derive from (person, task), so anyone on the list can work
 		// out someone else's. Creating a row under it first would stop that person
 		// ever setting a reminder on this task: refuse the id for everyone but them.
-		aud, err := audienceTx(ctx, tx, listID)
+		aud, err := audienceOf(ctx, tx, listID)
 		if err != nil {
 			return "", err
 		}
@@ -393,26 +393,6 @@ func (s *Store) checkCreate(ctx context.Context, tx *sql.Tx, userID, listID stri
 		}
 	}
 	return "", nil
-}
-
-// audienceTx lists everyone who can see a list, inside a transaction.
-func audienceTx(ctx context.Context, tx *sql.Tx, listID string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `
-SELECT owner_id::text FROM lists WHERE id=$1
-UNION SELECT user_id::text FROM list_members WHERE list_id=$1`, listID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 func mustString(v json.RawMessage) string {

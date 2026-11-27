@@ -58,6 +58,20 @@ func (s *Server) shareSettingsPut(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, in)
 }
 
+// answerAdded replies to something that adds tasks: 201, or 200 when it had been added already.
+func answerAdded(w http.ResponseWriter, res any, duplicate bool, err error) {
+	switch {
+	case errors.Is(err, store.ErrBadRequest):
+		writeErr(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		storeErr(w, err)
+	case duplicate:
+		writeJSON(w, http.StatusOK, res)
+	default:
+		writeJSON(w, http.StatusCreated, res)
+	}
+}
+
 // capture saves one link as a task at the top of a list (see store.Capture).
 func (s *Server) capture(w http.ResponseWriter, r *http.Request) {
 	var req store.CaptureReq
@@ -65,19 +79,7 @@ func (s *Server) capture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.store.Capture(r.Context(), auth.User(r.Context()).ID, req)
-	if err != nil {
-		if errors.Is(err, store.ErrBadRequest) {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		storeErr(w, err)
-		return
-	}
-	code := http.StatusCreated
-	if res.Duplicate {
-		code = http.StatusOK
-	}
-	writeJSON(w, code, res)
+	answerAdded(w, res, res.Duplicate, err)
 }
 
 // say adds what a sentence asks for: "Add milk, eggs and bread to shoprite groceries" (see store.CaptureSay).
@@ -87,19 +89,7 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.store.CaptureSay(r.Context(), auth.User(r.Context()).ID, req)
-	if err != nil {
-		if errors.Is(err, store.ErrBadRequest) {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		storeErr(w, err)
-		return
-	}
-	code := http.StatusCreated
-	if res.Duplicate {
-		code = http.StatusOK
-	}
-	writeJSON(w, code, res)
+	answerAdded(w, res, res.Duplicate, err)
 }
 
 // sayUndo takes back what a spoken sentence added (for when it was heard wrong).
