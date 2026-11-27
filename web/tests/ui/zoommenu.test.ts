@@ -40,7 +40,7 @@ describe('the list menu inside a task says what it acts on', () => {
     const task = m.indexOf('# This task: “ToDone”');
     const subs = m.indexOf('# Subtasks of “ToDone”');
     expect(task).toBe(0);
-    expect(m.slice(task + 1, subs)).toEqual(['Mark done', 'Mark as important', 'Move…', 'Duplicate', 'Pin as shortcut', 'Delete task', ...(m[subs - 1] === '—' ? ['—'] : [])]);
+    expect(m.slice(task + 1, subs)).toEqual(['Mark done', 'Mark as important', 'Move…', 'Duplicate', 'Pin as shortcut', 'Delete', ...(m[subs - 1] === '—' ? ['—'] : [])]);
     const level = m.slice(subs);
     for (const x of ['Add several…', 'Import here…', 'Clear done (2)']) expect(level).toContain(x); // the two done subtasks of ToDone, not the list's three
     const options = ui.$<HTMLDetailsElement>('.menu > details.menu-sub')!;
@@ -73,10 +73,10 @@ describe('the list menu inside a task says what it acts on', () => {
     expect(ui.find('.action-list button', 'Tech Projects')).not.toBeNull(); // straight to where to
   });
 
-  it('Delete task steps back to the list, and Undo brings it back', async () => {
+  it('Delete steps back to the list, and Undo brings it back', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.todone}`);
-    await choose('Delete task');
+    await choose('Delete');
     expect(t.e.task(t.todone)!.deleted).toBe(true);
     expect(location.hash).toBe(`#/l/${t.list}`);
     await ui.clickText('.toast button', 'Undo');

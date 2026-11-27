@@ -143,6 +143,8 @@ class App {
   }
   /** Edits of mine that someone else's edit replaced, waiting for me to review. */
   conflicts: ConflictItem[] = $state([]);
+  /** On a wide screen: the task whose details sit beside a page across lists (Today, Search, ...). */
+  peek: string | null = $state(null);
   route: Route = $state(parseRoute(typeof location === 'undefined' ? '' : location.hash));
 
   /** Wall-clock time, refreshed every 30 s, so "due now" updates while the app is open. */
@@ -471,6 +473,10 @@ class App {
 
   /** Open a task's details. It is a real history entry, so the Back button closes it. The zoom level stays. */
   openTask(listId: string, taskId: string): void {
+    if (this.peek !== null && this.route.name !== 'list') {
+      this.peek = taskId; // moving around inside the details beside a page across lists
+      return;
+    }
     const hash = listHash(listId, { zoom: this.zoomHere(listId), task: taskId });
     // On a wide screen the details sit beside the list, so another task can be clicked while they are open. That is
     // changing what the one panel shows, not opening a second: it takes the place of the last in the history, so one
@@ -493,6 +499,18 @@ class App {
     const t = e.task(taskId);
     if (!t || e.tasks(listId, taskId).length > 0) return;
     ev.preventDefault();
+    this.openDetailsFromView(listId, taskId);
+  }
+
+  /** A task's details, from a page across lists: its list opens at the level the task is on. */
+  openDetailsFromView(listId: string, taskId: string): void {
+    const e = this.engine!;
+    const t = e.task(taskId);
+    if (!t) return;
+    if (isWide() && this.route.name !== 'list') {
+      this.peek = taskId; // beside the page, so the person keeps their place
+      return;
+    }
     if (e.canEdit(listId)) this.tapToEdit(taskId);
     this.sheetDepth++;
     location.hash = listHash(listId, { zoom: t.parentId, task: taskId });

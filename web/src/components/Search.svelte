@@ -1,4 +1,8 @@
 <script lang="ts">
+  import SelectBar from './SelectBar.svelte';
+  import Bell from './Bell.svelte';
+  import { onViewKey } from '../lib/viewkeys';
+  import TaskRow from './TaskRow.svelte';
   import { app, listHash } from '../app.svelte';
   import { DEFAULT_FILTERS, hasActiveFilters, search, type DueFilter, type Filters, type KindFilter, type StatusFilter } from '../lib/search';
   import { describeDay } from '../lib/when';
@@ -36,7 +40,7 @@
 </script>
 
 <TopBar title={listId ? `Search ${scopeName}` : 'Search'} back={listId ? `#/l/${listId}` : '#/'}>
-  {#snippet actions()}<SyncStatus />{/snippet}
+  {#snippet actions()}<Bell /><SyncStatus />{/snippet}
 </TopBar>
 
 <div class="search-box">
@@ -66,25 +70,28 @@
 {#if idle}
   <div class="empty-state slim"><p class="empty-title">{listId ? `Search ${scopeName}` : 'Search all your lists'}</p><p class="dim">Type a word, or use Filters to find overdue or dated tasks.</p></div>
 {:else}
-<p class="dim small result-count" aria-live="polite">{results.length} {results.length === 1 ? 'task' : 'tasks'} match</p>
+<div class="count-line">
+  <p class="dim small result-count" aria-live="polite">{results.length} {results.length === 1 ? 'task' : 'tasks'} match</p>
+  {#if results.length > 1 && !app.selecting}<button type="button" class="link-btn small pick-several" onclick={() => app.startSelect()}>Select</button>{/if}
+</div>
 
 {#if results.length === 0}
   <div class="empty-state slim"><p class="empty-title">Nothing found</p><p class="dim">{f.query.trim() || active ? 'Try a different word or clear the filters.' : 'There are no tasks yet.'}</p></div>
 {:else}
-  <ul class="tasks results">
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <ul class="tasks results" onkeydown={onViewKey}>
     {#each results as it (it.id)}
-      <li class="task" class:done={it.completed}>
-        <input class="check" type="checkbox" checked={it.completed} disabled={!app.engine!.canWork(it.listId)} aria-label={`Mark “${it.title}” ${it.completed ? 'not done' : 'done'}`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-        <a class="task-main" href={listHash(it.listId, { zoom: it.id })} onclick={(ev) => app.openFromView(ev, it.listId, it.id)}>
-          <span class="title">{it.title}</span>
-          <span class="chips">
-            <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
-            {#if it.due}<span class="chip-s" class:bad={!it.completed && it.due < today}>{describeDay(it.due, today)}</span>{/if}
-            {#if it.shared}<span class="chip-s">shared</span>{/if}
-          </span>
-        </a>
-      </li>
+      {@const task = (app.version, app.engine!.task(it.id))}
+      {#snippet shared()}<span class="chip-s">shared</span>{/snippet}
+      {#if task}
+        <TaskRow {task} canEdit={app.engine!.canEdit(it.listId)} canWork={app.engine!.canWork(it.listId)} draggable={false} from={`${it.listName}${it.path ? ` › ${it.path}` : ''}`} extra={it.shared ? shared : undefined} />
+      {/if}
     {/each}
   </ul>
 {/if}
+{/if}
+
+{#if app.selecting}
+  <div class="select-space"></div>
+  <SelectBar all={results.filter((i) => app.engine!.canEdit(i.listId)).map((i) => i.id)} />
 {/if}

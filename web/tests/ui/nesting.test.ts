@@ -484,7 +484,7 @@ describe('finding nested tasks elsewhere', () => {
     await ui.go('#/today');
     expect(ui.$('ul.results .chip-s.path')!.textContent).toContain('Plans › Party › Day of › At home');
     await ui.go('#/reminders');
-    expect(ui.$('.reminder.due .what')!.textContent).toContain('Plans › Party › Day of › At home');
+    expect(ui.$('.reminder.due .chip-s.path')!.textContent).toContain('Plans › Party › Day of › At home');
   });
 
   it('search finds a task by a word in the tasks above it', async () => {

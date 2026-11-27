@@ -189,7 +189,7 @@ ul.tasks > li:not(.dragging) { transition: transform 0.12s; }
 .check { appearance: none; -webkit-appearance: none; flex: none; width: 26px; height: 26px; margin: 0; border-radius: 50%; border: 2px solid var(--line-strong); background-color: transparent; cursor: pointer; transition: background-color 0.12s, border-color 0.12s; }
 .check:checked { background-color: var(--accent); border-color: var(--accent); background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5l4.5 4.5L19 7.5'/></svg>"); background-size: 78%; background-position: center; background-repeat: no-repeat; }
 .check:disabled { opacity: 0.5; cursor: default; }
-.task-main { flex: 1; min-width: 0; display: grid; gap: 3px; padding: 8px 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.task-main { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 8px 0; border: 0; background: none; text-align: left; cursor: pointer; }
 .task-main .title { font-size: 1.04rem; overflow-wrap: anywhere; }
 li.task.done .title { color: var(--dim); text-decoration: line-through; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8rem; color: var(--dim); }
@@ -533,7 +533,7 @@ li.task.parent > .task-line .title { font-weight: 600; }
 .crumb { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 2.5em; max-width: 12em; min-height: 36px; font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb-sep { color: var(--line-strong); }
 /* The list and the tasks above, in a search result or reminder: one line, cut with an ellipsis (full text on hold). */
-.chip-s.path { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-s.path { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* After saving a shared link straight to the default list (components/ShareTarget.svelte). */
 .share-done { min-height: 60vh; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px 16px; text-align: center; }
@@ -602,8 +602,6 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
   .shell.with-sidebar { max-width: var(--main); margin-left: calc(var(--side) + max(0px, (100vw - var(--side) - var(--panel) - var(--main)) / 2)); margin-right: var(--panel); }
   .composer { left: calc(var(--side) + (100% - var(--side) - var(--panel)) / 2); width: min(var(--main), calc(100% - var(--side) - var(--panel))); }
   /* The task's details become a column on the right, not a sheet over the list. */
-  /* The sidebar replaces the way back to the home page. */
-  .shell[data-route='list'] a.back-btn, .shell[data-route='today'] a.back-btn, .shell[data-route='upcoming'] a.back-btn, .shell[data-route='important'] a.back-btn { display: none; }
   .sheet.docked { top: 0; right: 0; bottom: 0; left: auto; transform: none; width: var(--panel); max-height: none; border-radius: 0; box-shadow: none; border-left: 1px solid var(--line); animation: none; }
   .sheet.docked .sheet-grab { display: none; }
   .sheet.docked .sheet-body { padding-top: 22px; }
@@ -779,3 +777,24 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 
 /* Holds an iPhone's keyboard up for the moment between a tap and the box it is for (lib/primekeyboard.ts). */
 .keyboard-holder { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; font-size: 16px; }
+
+/* The sidebar's links to search, reminders, settings and help. */
+.side-more { margin-top: auto; padding-top: 12px; }
+.side-more + .side-trash { margin-top: 0; }
+.sync-btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 0.8rem; cursor: pointer; }
+/* "Pick date…" as a menu row: the date field lies over the words, so a tap opens its picker. */
+.menu-pick { display: flex; align-items: center; min-height: 44px; padding: 0 12px; cursor: pointer; position: relative; }
+.menu-pick input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+/* Quick actions beside the row, on a wide screen. */
+.sheet-backdrop.clear { background: transparent; animation: none; }
+.sheet.popover { transform: none; bottom: auto; width: 340px; max-height: calc(100vh - 16px); border-radius: 14px; border: 1px solid var(--line-strong); animation: none; }
+.sheet.popover .sheet-grab { display: none; }
+.rem-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 10px 54px; }
+.pick-several { margin-left: auto; margin-right: 8px; }
+.hold-tip { margin: 4px 4px 8px; }
+.select-space { height: 140px; }
+/* On a touch screen the row has no ⋯, so close up the space between the star and the › after it. */
+@media (hover: none) {
+  li.task.tree > .task-line { gap: 8px; padding-right: 8px; }
+  .zoom-go, .zoom-gap { width: 24px; }
+}

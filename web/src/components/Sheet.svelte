@@ -9,7 +9,8 @@
 
   // `dock`: on a wide screen the sheet sits beside the page, on the right, instead of covering it (the list stays
   // visible and usable). On a phone, or when not docked, it is the usual bottom sheet over a dimmed page.
-  let { title = '', onclose, children, dock = false }: { title?: string; onclose: () => void; children: Snippet; dock?: boolean } = $props();
+  // `at`: the thing this was opened from. On a wide screen the sheet then sits beside it, as a menu.
+  let { title = '', onclose, children, dock = false, at }: { title?: string; onclose: () => void; children: Snippet; dock?: boolean; at?: DOMRect } = $props();
 
   const query = typeof matchMedia === 'function' ? matchMedia('(min-width: 960px)') : null;
   let wide = $state(query?.matches ?? false);
@@ -20,6 +21,22 @@
     return () => query.removeEventListener('change', on);
   });
   const docked = $derived(dock && wide);
+  const popover = $derived(!!at && wide);
+  let box: HTMLElement | undefined = $state();
+  let place = $state({ top: 8, left: 8 });
+  $effect(() => {
+    if (!popover || !box || !at) return;
+    const settle = (): void => {
+      const w = box!.offsetWidth;
+      const h = box!.offsetHeight;
+      place = { top: Math.max(8, Math.min(at.top, window.innerHeight - h - 8)), left: Math.max(8, Math.min(at.right - w - 40, window.innerWidth - w - 8)) };
+    };
+    settle();
+    if (typeof ResizeObserver !== 'function') return;
+    const watch = new ResizeObserver(settle); // choosing "Move…" makes it taller
+    watch.observe(box);
+    return () => watch.disconnect();
+  });
 
   // Keep the page behind from scrolling while a modal sheet is open; a docked one leaves the page alone but tells
   // the layout to make room for it.
@@ -54,8 +71,8 @@
 
 <svelte:window onkeydown={key} />
 
-{#if !docked}<div class="sheet-backdrop" onclick={onclose} role="presentation"></div>{/if}
-<div class="sheet" class:docked role="dialog" aria-modal={docked ? undefined : 'true'} aria-label={title || 'Details'}>
+{#if !docked}<div class="sheet-backdrop" class:clear={popover} onclick={onclose} role="presentation"></div>{/if}
+<div bind:this={box} class="sheet" class:docked class:popover style:top={popover ? `${place.top}px` : undefined} style:left={popover ? `${place.left}px` : undefined} role="dialog" aria-modal={docked ? undefined : 'true'} aria-label={title || 'Details'}>
   <div class="sheet-grab" aria-hidden="true"></div>
   <button class="sheet-close" aria-label="Close" onclick={onclose}>✕</button>
   <div class="sheet-body">

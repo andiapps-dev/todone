@@ -5,6 +5,22 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.15.0] — 2026-11-26 — One task row everywhere
+
+- **Tasks look the same everywhere.** Today, Upcoming, Important, Search and Reminders show the same row as a list:
+  the ring for subtasks, labels and the star, with the list it is in underneath.
+- **Reminders are tasks.** Tick them to finish them (with Undo) instead of a "Done" button. A task with open subtasks
+  shows its ring, so it cannot be finished by accident.
+- **Pick any date** from the press-and-hold menu, when changing several tasks, and when rescheduling overdue ones.
+- **Select several** on Today, Upcoming, Important and Search, not only in a list.
+- **Easier to get around.** Search and the bell are on more pages. On a computer the side bar also has Search,
+  Reminders, Settings and Help.
+- **On a computer,** details open beside Today, Search and the other pages instead of jumping to the list; close them
+  with ✕ or Escape. The task menu opens next to the row, and the list's keyboard shortcuts work on Today, Upcoming,
+  Important and Search.
+- **Small things:** multi-select says "Important" instead of "Star"; a one-time tip about pressing and holding on touch
+  screens; tapping the sync dot says what it means.
+
 ## [1.14.0] — 2026-11-25 — Sort follows you, and a quieter watch
 
 - **How you sort a list now follows you** to all your devices. Others on a shared list keep their own, and "My order"
