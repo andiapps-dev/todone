@@ -44,12 +44,12 @@ describe('the microphone lives in the add bar', () => {
     expect(panel!.closest('.composer')).toBeNull();
   });
 
-  it('leaves the top bar to the title: only search, the bell, the sync dot and the menu are left', async () => {
+  it('leaves the top bar to the title: only home, search, the bell, the sync dot and the menu are left', async () => {
     await listWith('A');
     const bar = ui.$('.topbar .bar-actions')!;
     expect(bar.querySelector('[aria-label="Search"], [aria-label^="Search"]')).not.toBeNull();
     expect(bar.querySelector('[aria-label="List options"]')).not.toBeNull();
-    expect(bar.querySelectorAll('button, a').length).toBeLessThanOrEqual(4);
+    expect(bar.querySelectorAll('button, a').length).toBeLessThanOrEqual(5); // the sync dot can be tapped
   });
 });
 
@@ -90,20 +90,20 @@ describe('the bar for picking several tasks', () => {
 
   it('gives every action a word as well as an icon, in two rows with the count on top', async () => {
     await picking();
-    expect(labels()).toEqual(['Done', 'Date', 'Star', 'Move', 'Delete']);
+    expect(labels()).toEqual(['Done', 'Date', 'Important', 'Move', 'Delete']);
     expect(ui.$$('.select-bar .sb-btn svg.icon')).toHaveLength(5); // drawn icons, one style
     expect(ui.$('.select-bar .sb-top .count')!.textContent).toBe('1 selected');
     expect(ui.$('.select-bar .sb-top button[aria-label="Cancel selecting"]')).not.toBeNull();
   });
 
-  it('offers Unstar when everything picked is starred, and still offers Move (within the one list there is)', async () => {
+  it('offers Not important when everything picked is important, and still offers Move (within the one list there is)', async () => {
     await listWith('A');
     const id = ui.app.engine!.listIds()[0];
     const t = ui.app.engine!.tasks(id, null)[0].id;
     ui.app.engine!.setImportant(t, true);
     ui.app.startSelect(t);
     await ui.settle();
-    expect(labels()).toEqual(['Done', 'Date', 'Unstar', 'Move', 'Delete']);
+    expect(labels()).toEqual(['Done', 'Date', 'Not important', 'Move', 'Delete']);
   });
 
   it('shows no stars on the rows while picking, but keeps their place so nothing shifts', async () => {

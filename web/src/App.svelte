@@ -1,4 +1,6 @@
 <script lang="ts">
+  import TaskActions from './components/TaskActions.svelte';
+  import TaskSheet from './components/TaskSheet.svelte';
   import { app } from './app.svelte';
   import Conflicts from './components/Conflicts.svelte';
   import Connect from './components/Connect.svelte';
@@ -65,6 +67,25 @@
         break;
     }
   }
+
+  // Quick actions on pages across lists. A list shows its own (see ListView). Leaving the page closes them.
+  const routeName = $derived(app.route.name);
+  const viewActions = $derived(['today', 'upcoming', 'important', 'search', 'reminders'].includes(routeName));
+  $effect(() => {
+    routeName;
+    return () => {
+      app.actionsFor = null;
+      app.peek = null;
+      app.endSelect();
+    };
+  });
+  const peeked = $derived.by(() => {
+    app.version;
+    if (!viewActions || !app.peek) return null;
+    const e = app.engine!;
+    const t = e.task(app.peek);
+    return t && !t.deleted ? { task: t, subs: e.tasks(t.listId, t.id) } : null;
+  });
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -136,6 +157,12 @@
     <SayPanel defaultList={app.voiceList} autoStart onclose={() => (app.voiceLaunch = false)} />
   {/if}
 
+  {#if app.phase === 'ready' && peeked}
+    {#key peeked.task.id}<TaskSheet task={peeked.task} subs={peeked.subs} canEdit={app.engine!.canEdit(peeked.task.listId)} canWork={app.engine!.canWork(peeked.task.listId)} onclose={() => (app.peek = null)} />{/key}
+  {/if}
+  {#if app.phase === 'ready' && viewActions && app.actionsFor}
+    <TaskActions taskId={app.actionsFor} onclose={() => (app.actionsFor = null)} />
+  {/if}
   <InstallHelp />
   {#if help}
     <Sheet title="Keyboard shortcuts" onclose={() => (help = false)}>

@@ -5,11 +5,13 @@
   import { duePresets } from '../lib/when';
   import { describeCompletion } from '../lib/completion';
   import Icon from './Icon.svelte';
+  import PickDate from './PickDate.svelte';
   import Menu from './Menu.svelte';
   import Sheet from './Sheet.svelte';
 
   /** While the list is filtered, the only tasks "Select all" may pick. */
-  let { showing }: { showing?: string[] } = $props();
+  // `all`: on a page across lists, what "Select all" picks (in a list it is the level the first pick is on).
+  let { showing, all }: { showing?: string[]; all?: string[] } = $props();
 
   const e = () => app.engine!;
   const tasks = $derived.by(() => {
@@ -21,7 +23,7 @@
   const lists = $derived.by(() => {
     app.version;
     if (tasks.length === 0) return [];
-    return e().moveTargets(tasks[0]!.listId, true).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon, here: id === tasks[0]!.listId }));
+    return e().moveTargets(tasks[0]!.listId, true).map((id) => ({ id, name: e().listName(id), icon: e().prefs(id).icon, here: tasks.every((t) => t!.listId === id) }));
   });
   const allStarred = $derived(tasks.length > 0 && tasks.every((t) => t!.important));
   const plural = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
@@ -63,7 +65,7 @@
     act(() => {
       const changed = tasks.filter((t) => t!.important !== want).map((t) => t!.id);
       for (const id of changed) e().setImportant(id, want);
-      return changed.length === 0 ? null : { message: `${want ? 'Starred' : 'Unstarred'} ${plural(changed.length, 'task', 'tasks')}`, undo: () => changed.forEach((id) => e().setImportant(id, !want)) };
+      return changed.length === 0 ? null : { message: want ? `Marked ${plural(changed.length, 'task', 'tasks')} important` : `Removed ${plural(changed.length, 'task', 'tasks')} from Important`, undo: () => changed.forEach((id) => e().setImportant(id, !want)) };
     });
   }
   /** The ids in the order they have on the page they were picked from (as given when they do not share a level). */
@@ -91,12 +93,12 @@
   });
   const destName = $derived(dest ? e().listName(dest) : '');
   /** Moving within the list the tasks are already in (up a level, under another task, or to the top level). */
-  const sameList = $derived(!!dest && tasks.length > 0 && dest === tasks[0]!.listId);
+  const sameList = $derived(!!dest && tasks.length > 0 && tasks.every((t) => t!.listId === dest));
   /** Whether going to the top of the list would change anything: not if every picked task is already there. */
   const topUseful = $derived(!sameList || roots().some((id) => e().task(id)?.parentId !== null));
   function move(listId: string, name: string, parent: string | null = null, parentTitle = ''): void {
     dest = null;
-    const here = tasks[0]!.listId === listId; // read now: once they have moved, nothing is picked in this list any more
+    const here = tasks.every((t) => t!.listId === listId); // read now: once they have moved, nothing is picked in this list any more
     act(() => {
       // Each task lands on top, so move them last-first and they arrive in the order they had here.
       const inPlace = (id: string) => e().task(id)!.listId === listId && e().task(id)!.parentId === parent;
@@ -109,6 +111,10 @@
   }
   /** Pick every task on the level of the first one picked (its list, or the task it is under), of those showing. */
   function selectAll(): void {
+    if (all) {
+      app.selected = [...all];
+      return;
+    }
     const first = tasks[0];
     if (!first) return;
     app.selected = e()
@@ -134,7 +140,7 @@
   <div class="sb-top">
     <button type="button" class="icon-btn" aria-label="Cancel selecting" onclick={() => app.endSelect()}><Icon name="x" /></button>
     <span class="count" aria-live="polite">{n === 0 ? 'Pick tasks' : `${n} selected`}</span>
-    <button type="button" class="link-btn" disabled={n === 0} onclick={selectAll}>Select all</button>
+    <button type="button" class="link-btn" disabled={n === 0 && !all?.length} onclick={selectAll}>Select all</button>
   </div>
   <div class="sb-actions">
     <button type="button" class="sb-btn" disabled={n === 0} aria-label="Mark the selected done" title="Mark done" onclick={done}><Icon name="check" /><span>Done</span></button>
@@ -142,11 +148,12 @@
       {#snippet trigger()}<Icon name="calendar" /><span>Date</span>{/snippet}
       {#snippet children(close)}
         {#each choices as c (c.id)}<button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(c.date); }}>{c.label}</button>{/each}
+        <PickDate kind="menu-pick" disabled={n === 0} onpick={(d) => { close(); schedule(d); }} />
         <hr />
         <button role="menuitem" disabled={n === 0} onclick={() => { close(); schedule(null); }}>No date</button>
       {/snippet}
     </Menu>
-    <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Remove the selected from Important' : 'Mark the selected as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Unstar' : 'Star'}</span></button>
+    <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Remove the selected from Important' : 'Mark the selected as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Not important' : 'Important'}</span></button>
     {#if lists.length > 0}
       <Menu label="Move the selected tasks to another list" triggerClass="sb-btn" up>
         {#snippet trigger()}<Icon name="move" /><span>Move</span>{/snippet}

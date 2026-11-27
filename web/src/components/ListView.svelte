@@ -26,6 +26,7 @@
   import Sheet from './Sheet.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TaskRow from './TaskRow.svelte';
+  import HoldTip from './HoldTip.svelte';
   import TaskSheet from './TaskSheet.svelte';
   import { LevelScroll } from '../lib/levelscroll';
   import { listAsText } from '../lib/listtext';
@@ -559,7 +560,7 @@
               <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id, 'list'); }}>Move…</button>
               <button role="menuitem" onclick={() => { close(); duplicateZoomed(); }}>Duplicate</button>
               <button role="menuitem" onclick={() => { close(); toggleZoomPin(); }}>{zoomPinned ? 'Remove shortcut' : 'Pin as shortcut'}</button>
-              <button role="menuitem" class="danger" onclick={() => { close(); deleteZoomed(); }}>Delete task</button>
+              <button role="menuitem" class="danger" onclick={() => { close(); deleteZoomed(); }}>Delete</button>
             {/if}
             {#if view.canWork || view.doneCount > 0 || hideDone}
               <div class="menu-label scope">Subtasks of “{zoom.title}”</div>
@@ -626,6 +627,7 @@
   {/if}
 
   {#if shown.length > 0}
+    {#if view.canEdit && shown.length > 0}<HoldTip />{/if}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <!-- The keys are pressed on the focusable controls inside the rows and bubble up to here, one handler for the whole list. -->
     <ul class="tasks" onkeydown={onRowKey} use:dragSort={{ enabled: reorderable && !app.selecting, onDrop: dropped }}>

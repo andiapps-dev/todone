@@ -117,13 +117,12 @@ describe('going into a task from another place: Today, Search, a reminder', () =
     return { list, t };
   }
 
-  it('on a wide screen, a task with no subtasks opens with its details beside it', async () => {
-    const { list, t } = await fromToday(true);
-    expect(location.hash).toContain(`/t/${t}`);
-    expect(detailsOpen()).toBe(true);
+  it('on a wide screen, a task with no subtasks shows its details beside Today, without leaving it', async () => {
+    const { t } = await fromToday(true);
+    expect(location.hash).toBe('#/today');
+    expect(ui.app.peek).toBe(t);
     expect(ui.$('.sheet.docked')).not.toBeNull();
     expect(ui.$('.sheet')!.getAttribute('aria-label')).toBe("Press Alex's clothes");
-    expect(list).toBeTruthy();
   });
 
   it('a task with subtasks just shows them', async () => {
@@ -142,12 +141,14 @@ describe('going into a task from another place: Today, Search, a reminder', () =
     expect(location.hash).toBe('#/today');
   });
 
-  it('Back out of the details lands on the task\'s page, and they stay closed', async () => {
-    const { list, t } = await fromToday(true);
+  it('closing those details stays on Today, and leaving Today closes them', async () => {
+    await fromToday(true);
+    await ui.click(ui.$('.sheet-close'));
+    expect(detailsOpen()).toBe(false);
+    expect(location.hash).toBe('#/today');
+    await ui.click(ui.find('a.task-main', "Press Alex's clothes"));
     expect(detailsOpen()).toBe(true);
-    ui.app.closeTask(list, t);
-    await ui.settle();
-    await ui.settle();
+    await ui.go('#/important');
     expect(detailsOpen()).toBe(false);
   });
 });

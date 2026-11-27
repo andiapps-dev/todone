@@ -26,6 +26,11 @@
     return app.engine!.trash(app.nowMs).length;
   });
 
+  const dueNow = $derived.by(() => {
+    app.version;
+    return app.engine!.dueCount(app.nowMs);
+  });
+
   const lists = $derived.by(() => {
     app.version;
     const e = app.engine!;
@@ -145,6 +150,13 @@
       {#each completed.filter((l) => completedOpen || l.id === here) as l (l.id)}{@render entry(l)}{/each}
     </ul>
   {/if}
+  <!-- Everything the home page's top bar and account menu lead to, so it is reachable from any page. -->
+  <ul class="side-list side-more">
+    <li><a href="#/search" aria-current={here === 'search' ? 'page' : undefined}><span aria-hidden="true">🔍</span><span class="side-name">Search</span></a></li>
+    <li><a href="#/reminders" aria-current={here === 'reminders' ? 'page' : undefined}><span aria-hidden="true">🔔</span><span class="side-name">Reminders</span><span class="side-count bad">{dueNow || ''}</span></a></li>
+    <li><a href="#/settings" aria-current={here === 'settings' ? 'page' : undefined}><span aria-hidden="true">⚙️</span><span class="side-name">Settings</span></a></li>
+    <li><a href="#/help" aria-current={here === 'help' ? 'page' : undefined}><span aria-hidden="true">❔</span><span class="side-name">Help</span></a></li>
+  </ul>
   <a class="side-trash" href="#/trash" aria-current={here === 'trash' ? 'page' : undefined}><Icon name="trash" size={18} /><span class="side-name">Trash</span><span class="side-count">{trashCount || ''}</span></a>
 </nav>
 <!-- A focusable separator is a window splitter (WAI-ARIA), which is interactive; Svelte cannot tell. -->

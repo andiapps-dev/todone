@@ -5,11 +5,19 @@
   import { duePresets } from '../lib/when';
   import { describeCompletion } from '../lib/completion';
   import Icon from './Icon.svelte';
+  import PickDate from './PickDate.svelte';
+  import { isWide } from '../lib/wide';
   import Sheet from './Sheet.svelte';
 
   let { taskId, onclose }: { taskId: string; onclose: () => void } = $props();
 
   const e = () => app.engine!;
+  // Opened from a page across lists (Today, Search, ...): there is no list on screen to reorder.
+  const inList = $derived(app.route.name === 'list');
+  const canSelect = $derived(['list', 'today', 'upcoming', 'important', 'search'].includes(app.route.name));
+  // With a mouse on a wide screen the menu opens beside the task's row, not as a sheet across the page.
+  // svelte-ignore state_referenced_locally
+  const at = isWide() && !app.actionsFromDetails ? document.querySelector(`li.task[data-id="${taskId}"] .task-line`)?.getBoundingClientRect() : undefined;
   const task = $derived.by(() => {
     app.version;
     const t = e().task(taskId);
@@ -127,11 +135,12 @@
   function open(): void {
     const t = task!;
     onclose();
-    app.openTask(t.listId, t.id);
+    if (inList) app.openTask(t.listId, t.id);
+    else app.openDetailsFromView(t.listId, t.id);
   }
 </script>
 
-<Sheet title="Task actions" {onclose}>
+<Sheet title="Task actions" {onclose} {at}>
   {#if task}
     <div class="actions">
       <h2 class="actions-title">{task.title}</h2>
@@ -141,18 +150,19 @@
             {#each dueChoices as c (c.id)}
               <button type="button" class="chip-btn" class:on={task.due === c.date} onclick={() => setDue(c.date)}>{c.label}</button>
             {/each}
+            <PickDate onpick={setDue} />
             {#if task.due}<button type="button" class="chip-btn" onclick={() => setDue(null)}>No date</button>{/if}
           </div>
           <div class="action-list">
             <button type="button" onclick={done}><Icon name={task.completed ? 'undo' : 'check'} /><span>{task.completed ? 'Mark not done' : 'Mark done'}</span></button>
             <button type="button" onclick={star}><Icon name="star" /><span>{task.important ? 'Remove from Important' : 'Mark as important'}</span></button>
             <hr class="action-sep" />
-            {#if place !== null}<button type="button" onclick={toTop}><Icon name="top" /><span>Move to top</span></button>{/if}
+            {#if inList && place !== null}<button type="button" onclick={toTop}><Icon name="top" /><span>Move to top</span></button>{/if}
             {#if lists.length > 0}<button type="button" onclick={() => (view = 'list')}><Icon name="move" /><span>Move…</span></button>{/if}
             <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
             <button type="button" onclick={pin}><Icon name="pin" /><span>{pinned ? 'Remove shortcut' : 'Pin as shortcut'}</span></button>
             <hr class="action-sep" />
-            <button type="button" onclick={select}><Icon name="checksquare" /><span>Select several</span></button>
+            {#if canSelect}<button type="button" onclick={select}><Icon name="checksquare" /><span>Select several</span></button>{/if}
             {#if !app.actionsFromDetails}<button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>{/if}
             <hr class="action-sep" />
             <button type="button" class="danger" onclick={remove}><Icon name="trash" /><span>Delete</span></button>

@@ -1,6 +1,13 @@
 <script lang="ts">
   import { app, listHash } from '../app.svelte';
-  import { describeDay, describeDayLong, describeWhen, duePresets } from '../lib/when';
+  import TaskRow from './TaskRow.svelte';
+  import SelectBar from './SelectBar.svelte';
+  import SearchButton from './SearchButton.svelte';
+  import Bell from './Bell.svelte';
+  import PickDate from './PickDate.svelte';
+  import HoldTip from './HoldTip.svelte';
+  import { onViewKey } from '../lib/viewkeys';
+  import { describeDay, describeDayLong, duePresets } from '../lib/when';
   import { doneTodayItems, importantItems, overdueItems, todayItems, upcomingGroups } from '../lib/views';
   import type { SearchItem } from '../lib/search';
   import { badgesFor, belongs, effectiveWhose, getWhose, peopleOf, type Whose } from '../lib/whose';
@@ -21,6 +28,7 @@
   function chooseWhose(v: Whose): void {
     who = v;
     app.chooseWhose(v);
+    app.endSelect(); // what was picked may no longer be on screen
   }
 
   const today = $derived(app.today());
@@ -63,11 +71,15 @@
   function toggle(id: string, done: boolean): void {
     app.toggleDone(id, done);
   }
+  const where = (it: SearchItem): string => `${it.listName}${it.path ? ` › ${it.path}` : ''}`;
+  const taskOf = (id: string) => {
+    app.version;
+    return app.engine!.task(id);
+  };
+  /** What can be picked here: the open tasks on the page that may be changed. */
+  const pickable = $derived([...items, ...overdue, ...groups.flatMap((g) => g.items)].filter((i) => app.engine!.canEdit(i.listId)).map((i) => i.id));
   function clock(ms: number): string {
     return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  }
-  function timeOf(ms: number | undefined): string {
-    return ms === undefined ? '' : describeWhen(new Date(ms).toISOString(), app.nowMs);
   }
   /** Move everything overdue to a day at once, with Undo. */
   function rescheduleOverdue(date: string, label: string): void {
@@ -78,63 +90,57 @@
   }
 </script>
 
+<!-- The same row as in the list, saying which list the task is in. A repeating task that was done is open again, so it
+     has its own row here: it must not look like something still to do. -->
 {#snippet doneRow(it: SearchItem)}
-  {@const canEdit = app.engine!.canWork(it.listId)}
-  <li class="task done">
-    {#if it.repeated}
+  {@const task = taskOf(it.id)}
+  {#snippet when()}<span class="chip-s">{clock(it.doneMs!)}{it.shared || !it.doneByMe ? ` · ${it.doneBy}` : ''}</span>{/snippet}
+  {#if it.repeated}
+    <li class="task done">
       <span class="check repeat-done" role="img" aria-label="Done, and repeating" title="Done; it repeats, so it is open again for next time">↻</span>
-    {:else}
-      <input class="check" type="checkbox" checked disabled={!canEdit} aria-label={`“${it.title}” is done. Untick to reopen`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-    {/if}
-    <a class="task-main" href={listHash(it.listId, { zoom: it.id })} onclick={(ev) => app.openFromView(ev, it.listId, it.id)}>
-      <span class="title">{it.title}</span>
-      <span class="chips">
-        <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
-        <span class="chip-s">{clock(it.doneMs!)}{it.shared || !it.doneByMe ? ` · ${it.doneBy}` : ''}</span>
-        {#if it.assignedToOther}<WhoChip id={it.assignee} name={it.assigneeName ?? 'Someone'} {badges} />{/if}
-      </span>
-    </a>
-  </li>
+      <a class="task-main" href={listHash(it.listId, { zoom: it.id })} onclick={(ev) => app.openFromView(ev, it.listId, it.id)}>
+        <span class="title">{it.title}</span>
+        <span class="chips">
+          <span class="chip-s path" title={where(it)}>{where(it)}</span>
+          {@render when()}
+          {#if it.assignedToOther}<WhoChip id={it.assignee} name={it.assigneeName ?? 'Someone'} {badges} />{/if}
+        </span>
+      </a>
+    </li>
+  {:else if task}
+    <TaskRow {task} canEdit={app.engine!.canEdit(it.listId)} canWork={app.engine!.canWork(it.listId)} draggable={false} {badges} from={where(it)} extra={when} />
+  {/if}
 {/snippet}
 
-{#snippet row(it: SearchItem)}
-  {@const canEdit = app.engine!.canEdit(it.listId)}
-  {@const canWork = app.engine!.canWork(it.listId)}
-  <li class="task">
-    <input class="check" type="checkbox" checked={false} disabled={!canWork} aria-label={`Mark “${it.title}” done`} onchange={(ev) => toggle(it.id, ev.currentTarget.checked)} />
-    <a class="task-main" href={listHash(it.listId, { zoom: it.id })} onclick={(ev) => app.openFromView(ev, it.listId, it.id)}>
-      <span class="title">{it.title}</span>
-      <span class="chips">
-        <span class="chip-s path" title={`${it.listName}${it.path ? ` › ${it.path}` : ''}`}>{it.listName}{it.path ? ` › ${it.path}` : ''}</span>
-        {#if it.assignedToOther}<WhoChip id={it.assignee} name={it.assigneeName ?? 'Someone'} {badges} />{/if}
-        {#if it.due && kind !== 'upcoming' && !(kind === 'today' && it.due === today)}<span class="chip-s" class:bad={it.due < today}>{describeDay(it.due, today)}</span>{/if}
-        {#if kind === 'today' && it.remindMs !== undefined && (it.remindDays ?? []).includes(today)}<span class="chip-s">🔔 {timeOf(it.remindMs)}</span>{/if}
-        {#if kind === 'today' && it.important}<span class="chip-s">★</span>{/if}
-      </span>
-    </a>
-    {#if kind === 'important'}
-      <button class="star-btn on small" disabled={!canEdit} aria-label="Important. Tap to remove" onclick={() => app.run(() => app.engine!.setImportant(it.id, false))}>★</button>
-    {/if}
-  </li>
+{#snippet row(it: SearchItem, headingDay: string | undefined)}
+  {@const task = taskOf(it.id)}
+  {#if task}
+    <TaskRow {task} canEdit={app.engine!.canEdit(it.listId)} canWork={app.engine!.canWork(it.listId)} draggable={false} {badges} from={where(it)} {headingDay} />
+  {/if}
 {/snippet}
 
 <TopBar {title} back="#/">
-  {#snippet actions()}<SyncStatus />{/snippet}
+  {#snippet actions()}<SearchButton /><Bell /><SyncStatus />{/snippet}
 </TopBar>
 
 <div class="count-line">
   <p class="dim small result-count" aria-live="polite">{total === 0 ? '' : `${total} ${total === 1 ? 'task' : 'tasks'}`}</p>
+  {#if pickable.length > 1 && !app.selecting}<button type="button" class="link-btn small pick-several" onclick={() => app.startSelect()}>Select</button>{/if}
   {#if othersOnPage}<WhoseFilter {people} value={filter} onchange={chooseWhose} />{/if}
 </div>
+{#if total > 0}<HoldTip />{/if}
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div onkeydown={onViewKey}>
 
 {#if total === 0}
   <div class="empty-state slim"><p class="empty-title">{empty[0]}</p><p class="dim">{empty[1]}</p></div>
 {:else}
   {#if kind === 'today' && items.length > 0}
     {#if overdue.length > 0 || everyoneDone.length > 0}<h2 class="section">Today <span class="count">{items.length}</span></h2>{/if}
-    <ul class="tasks results">{#each items as it (it.id)}{@render row(it)}{/each}</ul>
+    <ul class="tasks results">{#each items as it (it.id)}{@render row(it, today)}{/each}</ul>
   {:else if kind === 'important'}
-    <ul class="tasks results">{#each items as it (it.id)}{@render row(it)}{/each}</ul>
+    <ul class="tasks results">{#each items as it (it.id)}{@render row(it, undefined)}{/each}</ul>
   {/if}
 
   {#if overdue.length > 0}
@@ -146,15 +152,16 @@
           {#each duePresets(today) as p (p.id)}
             <button role="menuitem" onclick={() => { close(); rescheduleOverdue(p.date, p.label.toLowerCase()); }}>{p.label}</button>
           {/each}
+          <PickDate kind="menu-pick" label="Move overdue tasks to a date" onpick={(d) => { close(); rescheduleOverdue(d, describeDay(d, today)); }} />
         {/snippet}
       </Menu>
     </div>
-    <ul class="tasks results overdue-list">{#each overdue as it (it.id)}{@render row(it)}{/each}</ul>
+    <ul class="tasks results overdue-list">{#each overdue as it (it.id)}{@render row(it, undefined)}{/each}</ul>
   {/if}
 
   {#each groups as g (g.date)}
     <h2 class="section">{describeDayLong(g.date, today)} <span class="count">{g.items.length}</span></h2>
-    <ul class="tasks results">{#each g.items as it (it.id)}{@render row(it)}{/each}</ul>
+    <ul class="tasks results">{#each g.items as it (it.id)}{@render row(it, g.date)}{/each}</ul>
   {/each}
 {/if}
 
@@ -163,4 +170,10 @@
     <summary><h2 class="section">Done <span class="count">{done.length}</span></h2></summary>
     <ul class="tasks results done-list">{#each done as it (it.id)}{@render doneRow(it)}{/each}</ul>
   </details>
+{/if}
+</div>
+
+{#if app.selecting}
+  <div class="select-space"></div>
+  <SelectBar all={pickable} />
 {/if}

@@ -10,6 +10,7 @@
   import { clockLabel, lastMorning, loadMorning } from '../lib/morning';
   import { onMount } from 'svelte';
   import Sheet from './Sheet.svelte';
+  import { openPicker } from '../lib/openpicker';
   import { isWebLink, linkLabel, normalizeLink } from '../lib/share';
   import { describeTaskRepeat, type TaskRepeat } from '../lib/recurtask';
   const today = $derived(app.today());
@@ -114,13 +115,6 @@
    * The date input is laid invisibly over the chip. In desktop Chrome a click on a date field's text only picks a
    * segment (just its tiny calendar icon opens the calendar), so the chip looked dead. Ask for the calendar outright.
    */
-  function openPicker(ev: Event): void {
-    try {
-      (ev.currentTarget as HTMLInputElement).showPicker?.();
-    } catch {
-      /* not allowed here (no user gesture, or an old browser): the field still works by typing */
-    }
-  }
   function pickDate(ev: Event): void {
     const v = (ev.currentTarget as HTMLInputElement).value;
     app.run(() => e().setDue(task.id, v || null));

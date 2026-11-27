@@ -41,7 +41,10 @@
 </script>
 
 {#if calm}
-  <span class="sync-dot" role="status" aria-label={s.pending > 0 ? 'Saving' : 'Up to date'} title={s.pending > 0 ? 'Saving' : 'Up to date'} data-pending={s.pending}></span>
+  <!-- No words while all is well, on any screen. A tap says what the dot means. -->
+  <button type="button" class="sync-btn" aria-label="Sync status" onclick={() => app.say(s.pending > 0 ? 'Saving your changes' : 'Everything is saved and up to date')}>
+    <span class="sync-dot" role="status" aria-label={s.pending > 0 ? 'Saving' : 'Up to date'} title={s.pending > 0 ? 'Saving' : 'Up to date'} data-pending={s.pending}></span>
+  </button>
 {:else}
   <span class="pill {s.state}" role="status" aria-live="polite" title={s.error ?? ''}><i class="dot"></i>{label}</span>
   {#if s.state === 'signedOut'}<a class="btn small primary" href="/auth/login?return=/">Sign in</a>{/if}

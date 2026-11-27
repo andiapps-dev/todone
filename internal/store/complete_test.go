@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"todone-web-api/internal/hlc"
 	"todone-web-api/internal/merge"
 )
 
@@ -130,10 +131,20 @@ type tickFixture struct {
 func newTickFixture(t *testing.T, now time.Time) *tickFixture {
 	t.Helper()
 	s := requireDB(t)
-	f := &tickFixture{t: t, s: s, u: mkUser(t, s, "sam"), d: newDev(t, "phone"), list: newID()}
-	old := s.now
-	s.now = func() time.Time { return now }
-	t.Cleanup(func() { s.now = old })
+	// The clocks that stamp changes are pinned too, the phone's a little behind the server's. On the real clock their
+	// stamps are rejected as "too far in the future" once the pinned day is far enough in the past.
+	phone, err := hlc.NewWithNow("phone", func() time.Time { return now.Add(-time.Hour) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &tickFixture{t: t, s: s, u: mkUser(t, s, "sam"), d: &dev{clock: phone}, list: newID()}
+	srv, err := hlc.NewWithNow("srv", func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, oldSrv := s.now, s.srv
+	s.now, s.srv = func() time.Time { return now }, srv
+	t.Cleanup(func() { s.now, s.srv = old, oldSrv })
 	mustOK(t, push(t, s, f.u, f.d.list(f.list, "L")))
 	f.zone("UTC")
 	return f

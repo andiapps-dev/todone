@@ -189,11 +189,11 @@ describe('Reminders', () => {
     expect(ui.text()).toContain('Nothing due');
   });
 
-  it('Done finishes the task, with Undo', async () => {
+  it('ticking finishes the task, with Undo', async () => {
     const s = await seeded();
     s.e.addReminder(s.milk, iso(Date.now() - 60_000));
     await ui.go('#/reminders');
-    await ui.clickText('.reminder.due .btn', 'Done');
+    await ui.click(ui.$('.reminder.due input.check'));
     expect(ui.$$('.reminder.due')).toHaveLength(0);
     expect(ui.$('.toast')!.textContent).toContain('Marked done');
     await ui.click(ui.$('.toast .link'));
@@ -229,7 +229,7 @@ describe('Reminders', () => {
     await ui.go('#/reminders/upcoming');
     expect(ui.$$('h2.section').length).toBeGreaterThanOrEqual(1);
     expect(ui.$$('.reminder')).toHaveLength(2);
-    await ui.clickText('.reminder .btn', 'Done');
+    await ui.click(ui.$('.reminder input.check'));
     expect(ui.$$('.reminder')).toHaveLength(1);
   });
 

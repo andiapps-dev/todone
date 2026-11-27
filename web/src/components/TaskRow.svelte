@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Badge } from '../lib/whose';
   import WhoChip from './WhoChip.svelte';
-  import { app } from '../app.svelte';
+  import { app, listHash } from '../app.svelte';
+  import type { Snippet } from 'svelte';
   import type { Task } from '../lib/engine';
   import { MAX_TASK_DEPTH } from '../lib/schema';
   import { describeDay, describeWhen } from '../lib/when';
@@ -13,6 +14,9 @@
    * One task in a list, or in the level of a task that has been zoomed into (see ListView). A task with things under
    * it shows how much of that is done, and tapping it goes into it; tapping one without opens its details. The › at
    * the end goes to the task's page either way, which is where subtasks are added.
+   *
+   * Pages that show tasks from many lists (Today, Search, ...) use this same row and pass `from`, which says where the
+   * task lives. There its name is a real link, and it is never dragged.
    */
   let {
     task,
@@ -20,6 +24,13 @@
     canWork = canEdit,
     draggable,
     badges = null,
+    from,
+    headingDay,
+    extra,
+    below,
+    rowClass = '',
+    ontick,
+    noReminder = false,
   }: {
     task: Task;
     /** Everything: owner and editors. */
@@ -29,6 +40,19 @@
     draggable: boolean;
     /** Initials to show instead of names, when many people have tasks on this list. */
     badges?: Map<string, Badge> | null;
+    /** On a page across lists: the list (and parent tasks) the task is in. */
+    from?: string;
+    /** The day the page or its heading already says, so a one-off task due then does not repeat it. */
+    headingDay?: string;
+    /** More labels, after the task's own. */
+    extra?: Snippet;
+    /** Buttons under the row (a reminder's). */
+    below?: Snippet;
+    rowClass?: string;
+    /** Instead of the usual ticking, for a page that offers more (Undo, where the row goes away). */
+    ontick?: (done: boolean) => void;
+    /** The page says which reminder this row is for, so the row leaves its own out. */
+    noReminder?: boolean;
   } = $props();
 
   const today = $derived(app.today());
@@ -61,7 +85,9 @@
   const reminderDue = $derived(remindAt !== null && !task.completed && Date.parse(remindAt) <= app.nowMs);
   const assignee = $derived.by(() => {
     app.version;
-    return task.assignee ? app.engine!.personLabel(task.assignee) : '';
+    // Across lists, only someone else is worth naming; in a list, mine is marked too.
+    if (!task.assignee || (from !== undefined && task.assignee === app.engine!.userId)) return '';
+    return app.engine!.personLabel(task.assignee);
   });
   /**
    * A task that still has open subtasks shows a ring of how much is done instead of a checkbox: it is finished by
@@ -69,11 +95,24 @@
    * Once it is done it is an ordinary checked box again, so a tap reopens it.
    */
   const ring = $derived(kidCount > 0 && !task.completed);
-  const hasMeta = $derived(assignee !== '' || task.due !== null || remindAt !== null || task.url !== null);
+  const showDue = $derived(task.due !== null && (task.due !== headingDay || !!task.repeat));
+  const hasMeta = $derived(from !== undefined || !!extra || assignee !== '' || showDue || remindAt !== null || task.url !== null);
   const site = $derived(task.url ? linkLabel(task.url) : '');
+  const label = $derived(
+    (selecting ? `Select “${task.title}”` : kidCount > 0 ? `Go into “${task.title}”, ${kidCount} ${kidCount === 1 ? 'subtask' : 'subtasks'}, ${progress.done} of ${progress.total} done` : `Open “${task.title}”`) +
+      (from === undefined ? '' : `, in ${from}`),
+  );
 
   function toggle(done: boolean): void {
-    app.toggleDone(task.id, done);
+    if (ontick) ontick(done);
+    else app.toggleDone(task.id, done);
+  }
+
+  function follow(ev: MouseEvent): void {
+    if (selecting) {
+      ev.preventDefault();
+      app.toggleSelect(task.id);
+    } else app.openFromView(ev, task.listId, task.id);
   }
 
   /**
@@ -90,7 +129,7 @@
   }
 </script>
 
-<li class="task tree" class:selectable={selecting} class:selected={selecting && selected} class:done={task.completed} class:parent={kidCount > 0} data-id={task.id}>
+<li class="task tree {rowClass}" class:selectable={selecting} class:selected={selecting && selected} class:done={task.completed} class:parent={kidCount > 0} data-id={task.id}>
   <div class="task-line" use:longpress={{ enabled: canEdit && !app.selecting, onpress: () => app.openActions(task.id) }}>
     {#if draggable && !selecting}
       <span class="handle" data-handle aria-label="Drag to reorder" title="Drag to reorder">⠿</span>
@@ -110,17 +149,24 @@
         onchange={(ev) => toggle(ev.currentTarget.checked)}
       />
     {/if}
-    <button class="task-main" onclick={activate} aria-label={selecting ? `Select “${task.title}”` : kidCount > 0 ? `Go into “${task.title}”, ${kidCount} ${kidCount === 1 ? 'subtask' : 'subtasks'}, ${progress.done} of ${progress.total} done` : `Open “${task.title}”`}>
+    {#snippet body()}
       <span class="title">{task.title}</span>
       {#if hasMeta}
         <span class="chips">
+          {#if from !== undefined}<span class="chip-s path" title={from}>{from}</span>{/if}
           {#if assignee}<WhoChip id={task.assignee} name={assignee} {badges} mine={task.assignee === app.engine!.userId} />{/if}
           {#if task.url}<span class="chip-s">🔗 {site}</span>{/if}
-          {#if task.due}<span class="chip-s" class:bad={overdue}>{task.repeat ? '↻ ' : ''}{describeDay(task.due, today)}</span>{/if}
-          {#if remindAt}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}{remindExtra > 0 ? ` +${remindExtra}` : ''}</span>{/if}
+          {#if showDue}<span class="chip-s" class:bad={overdue}>{task.repeat ? '↻ ' : ''}{describeDay(task.due!, today)}</span>{/if}
+          {#if remindAt && !noReminder}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}{remindExtra > 0 ? ` +${remindExtra}` : ''}</span>{/if}
+          {@render extra?.()}
         </span>
       {/if}
-    </button>
+    {/snippet}
+    {#if from === undefined}
+      <button class="task-main" onclick={activate} aria-label={label}>{@render body()}</button>
+    {:else}
+      <a class="task-main" href={listHash(task.listId, { zoom: task.id })} onclick={follow} aria-label={label}>{@render body()}</a>
+    {/if}
     {#if task.url}
       <a class="open-link" href={task.url} target={isWebLink(task.url) ? '_blank' : undefined} rel="noopener noreferrer" aria-label={`Open the link for “${task.title}”`} title={task.url}>↗</a>
     {/if}
@@ -148,4 +194,5 @@
       <span class="zoom-gap" aria-hidden="true"></span>
     {/if}
   </div>
+  {@render below?.()}
 </li>
