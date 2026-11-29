@@ -81,20 +81,15 @@ select option { background-color: var(--surface); color: var(--fg); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- top bar ---------- */
-.topbar { position: sticky; top: var(--env-strip); z-index: 10; display: flex; align-items: center; gap: 4px; min-height: 60px; padding: 6px 0; background: var(--bg); }
+.topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 4px; min-height: 60px; padding: 6px 0; background: var(--bg); }
 .brand { font-weight: 800; font-size: 1.5rem; letter-spacing: -0.03em; text-decoration: none; }
 .brand span { color: var(--accent); }
 .brand.big { font-size: 2.2rem; }
 /* The dev instance (todone-dev) is marked by the server with data-env="dev": a red "Done", so it is never mistaken for the real one. */
 [data-env='dev'] .brand span { color: #ef4444; }
-/* And on every screen, however far down: a red band across the top that says so. Nothing is hidden under it: the page,
-   and whatever is pinned to the top, starts below it (--env-strip, which is nothing on the real one). It takes in the
-   phone's own top inset, so its word sits below a notch, and it never catches a tap. */
-:root { --env-strip: 0px; }
-:root[data-env='dev'] { --env-strip: calc(env(safe-area-inset-top, 0px) + 16px); }
-[data-env='dev'] body { padding-top: 16px; }
-[data-env='dev'] body::after { content: 'DEV'; position: fixed; top: 0; left: 0; right: 0; height: var(--env-strip); z-index: 2000; display: flex; align-items: flex-end; justify-content: center; background: #dc2626; color: #fff; font: 700 11px/16px system-ui, sans-serif; letter-spacing: 0.3em; pointer-events: none; }
-[data-env='dev'] .sheet:not(.docked):not(.popover) { max-height: calc(92dvh - var(--env-strip)); }
+/* And on every screen, however far down: a thin red line across the top. It lies over the page's top padding, so
+   nothing moves for it, and it never catches a tap. Below the phone's own top inset, so a notch does not hide it. */
+[data-env='dev'] body::after { content: ''; position: fixed; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 2px; z-index: 2000; background: #dc2626; pointer-events: none; }
 .bar-title { flex: 1; min-width: 0; font-size: 1.25rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 /* A long name wraps onto a second line (at a slightly smaller size) instead of being cut to "50th Pa…". */
 .bar-icon { margin-right: 8px; }
@@ -584,7 +579,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
 @media (min-width: 960px) {
   :root { --side: 264px; --panel: 0px; --main: 720px; }
   body.docked { --panel: 392px; }
-  .sidebar { display: flex; flex-direction: column; gap: 6px; position: fixed; z-index: 20; top: var(--env-strip); bottom: 0; left: 0; width: var(--side); padding: calc(env(safe-area-inset-top) + 16px) 10px 16px calc(env(safe-area-inset-left) + 10px); background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; }
+  .sidebar { display: flex; flex-direction: column; gap: 6px; position: fixed; z-index: 20; top: 0; bottom: 0; left: 0; width: var(--side); padding: calc(env(safe-area-inset-top) + 16px) 10px 16px calc(env(safe-area-inset-left) + 10px); background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; }
   .sidebar-brand { font-size: 1.4rem; font-weight: 800; padding: 0 10px 10px; text-decoration: none; }
   .side-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 2px; }
   .side-list a, .side-trash { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 10px; text-decoration: none; }
@@ -602,7 +597,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
   .side-trash { margin-top: auto; }
   .side-trash { color: var(--dim); }
   .side-trash[aria-current='page'] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; color: var(--fg); }
-  .side-resize { display: block; position: fixed; top: var(--env-strip); bottom: 0; left: calc(var(--side) - 3px); width: 7px; cursor: col-resize; touch-action: none; z-index: 21; }
+  .side-resize { display: block; position: fixed; top: 0; bottom: 0; left: calc(var(--side) - 3px); width: 7px; cursor: col-resize; touch-action: none; z-index: 21; }
   .side-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; border-radius: 2px; background: transparent; transition: background 0.12s; }
   .side-resize:hover::after, .side-resize:focus-visible::after { background: var(--accent); }
 
@@ -610,7 +605,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
   .shell.with-sidebar { max-width: var(--main); margin-left: calc(var(--side) + max(0px, (100vw - var(--side) - var(--panel) - var(--main)) / 2)); margin-right: var(--panel); }
   .composer { left: calc(var(--side) + (100% - var(--side) - var(--panel)) / 2); width: min(var(--main), calc(100% - var(--side) - var(--panel))); }
   /* The task's details become a column on the right, not a sheet over the list. */
-  .sheet.docked { top: var(--env-strip); right: 0; bottom: 0; left: auto; transform: none; width: var(--panel); max-height: none; border-radius: 0; box-shadow: none; border-left: 1px solid var(--line); animation: none; }
+  .sheet.docked { top: 0; right: 0; bottom: 0; left: auto; transform: none; width: var(--panel); max-height: none; border-radius: 0; box-shadow: none; border-left: 1px solid var(--line); animation: none; }
   .sheet.docked .sheet-grab { display: none; }
   .sheet.docked .sheet-body { padding-top: 22px; }
 }

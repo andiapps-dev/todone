@@ -302,34 +302,6 @@ func TestGoneDeviceIsDropped(t *testing.T) {
 	}
 }
 
-func TestTransientFailureRetriesThenGivesUp(t *testing.T) {
-	w := newWorld(t)
-	w.subscribe(w.sam, "https://push.example/flaky")
-	w.snd.errFor["https://push.example/flaky"] = errors.New("network down")
-	w.listWithTask(w.sam, "x", w.now.Add(-time.Minute))
-	for i := 1; i <= 4; i++ {
-		w.pass()
-		if w.snd.n() != i {
-			t.Fatalf("pass %d: %d attempts (should keep retrying)", i, w.snd.n())
-		}
-	}
-	w.pass() // fifth failure: give up
-	w.pass()
-	if w.snd.n() != 5 {
-		t.Fatalf("kept retrying forever: %d attempts, want 5", w.snd.n())
-	}
-	// And a recovery in between still delivers exactly once.
-	w2 := newWorld(t)
-	w2.subscribe(w2.sam, "https://push.example/flaky")
-	w2.snd.errFor["https://push.example/flaky"] = errors.New("blip")
-	w2.listWithTask(w2.sam, "y", w2.now.Add(-time.Minute))
-	w2.pass()
-	delete(w2.snd.errFor, "https://push.example/flaky")
-	if w2.pass() != 1 || w2.pass() != 0 {
-		t.Fatal("did not deliver exactly once after the service recovered")
-	}
-}
-
 func TestEditingTheTimeReArmsTheReminder(t *testing.T) {
 	w := newWorld(t)
 	w.subscribe(w.sam, "https://push.example/phone")

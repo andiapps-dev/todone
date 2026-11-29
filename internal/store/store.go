@@ -115,6 +115,9 @@ func Open(dsn string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+// Ping reports whether the database answers (the readiness check).
+func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
+
 // openRaw opens a bare connection pool (no migrations); used by tests to reset
 // a disposable database.
 func openRaw(dsn string) (*sql.DB, error) { return sql.Open("postgres", dsn) }

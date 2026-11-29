@@ -130,8 +130,11 @@ describe('replaced edits', () => {
     e.setTitle(task, 'Theirs');
     await ui.clickText('.conflicts .btn', 'Use mine');
     expect(e.task(task)!.title).toBe('Mine');
-    expect(ui.$('.toast')!.textContent).toContain('Your version is back');
-    expect(ui.text()).toContain('No replaced edits');
+    // Telling the server takes as long as it takes.
+    await vi.waitFor(() => {
+      expect(ui.$('.toast')!.textContent).toContain('Your version is back');
+      expect(ui.text()).toContain('No replaced edits');
+    });
   });
 
   it('cannot put mine back for something that no longer exists', async () => {

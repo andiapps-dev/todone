@@ -390,9 +390,11 @@ describe('sharing with a helper, as the owner', () => {
     sel.dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
     ui.$<HTMLInputElement>('input[aria-label="Username to share with"]')!.form!.requestSubmit();
-    await ui.settle();
-    const put = ui.server.calls.find((c) => c.method === 'PUT' && c.path === `/api/lists/${LIST}/members/orla`);
-    expect(put?.body).toEqual({ role: 'helper' });
+    // It syncs first (the list must be on the server), which takes as long as it takes.
+    await vi.waitFor(() => {
+      const put = ui.server.calls.find((c) => c.method === 'PUT' && c.path === `/api/lists/${LIST}/members/orla`);
+      expect(put?.body).toEqual({ role: 'helper' });
+    });
   });
 
   it('can change an existing person to helper, and back', async () => {

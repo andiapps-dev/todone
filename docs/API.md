@@ -50,7 +50,8 @@ they have signed in once.
 | `PUT /api/settings/zone` | `{tz}` an IANA zone name → `{changed}`. The app sends its device's zone; a change re-times the caller's following reminders and moves quiet hours. Unknown zone is 400. |
 | `POST /api/reminders/{id}/snooze` | `{minutes?}` (1-1440, default 10; body optional) → 204. Used by the notification's Snooze button |
 | `POST /api/reminders/{id}/done` | → 204. Ticks the reminder's task as the app would: everything under it too, parents whose subtasks are all done, and a repeating task moves to its next date (with the caller's reminders) instead of finishing. Pressing it again the same day does not move a repeating task twice. 403 for a view-only member (a helper may). Used by the Done button |
-| `GET /healthz` | `ok` |
+| `GET /healthz` | `ok`: the process is up (Kubernetes restarts the pod on this) |
+| `GET /readyz` | `ready`, or `503` `not ready: database, reminders, push` naming the parts that are not working: the database does not answer, no reminder pass has succeeded for 5 minutes, or sends have been failing for 5 minutes with none succeeding. Monitoring watches this one |
 | `GET /signin` | A small page to sign in and run an end-to-end sync check (public; no session needed to load it) |
 
 A `Change` is `{type:"list"|"task"|"reminder", id, fields:{name:{value,stamp,base?}}}`.
@@ -98,7 +99,10 @@ personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `add_bottom
 `hide_done_subtasks`) and, like any change to a list, only its owner may write it. A scheduler on the server announces each reminder time
 once, by Web Push, when it falls due; a reminder set offline and synced after its
 time fires at once; ones more than seven days overdue are not announced (the
-in-app list still shows them). Snooze and Done from a notification are ordinary
+in-app list still shows them). A send that fails (no network, a busy push
+service, or one refusing the server's key) is retried further apart each time, up
+to every 15 minutes, until it succeeds or is that old (a day for a repeating one,
+which then moves on). Snooze and Done from a notification are ordinary
 later edits made by the server's own clock, so they sync to every device (snoozing
 a repeating reminder adds a one-off reminder instead). Quiet hours hold a
 notification until they end; with notifications switched off nothing is sent.

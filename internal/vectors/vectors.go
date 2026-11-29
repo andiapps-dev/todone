@@ -354,6 +354,10 @@ func genValidation() []ValidationCase {
 		jv("2026-12-01T09:00:00-05:00"), jv("2026-12-01T09:00:00+05:30"), jv("2026-12-01 09:00:00Z"),
 		jv("2026-12-01T25:00:00Z"), jv("2026-12-01T09:60:00Z"), jv("2026-12-01T09:00:60Z"), jv("2026-12-01T09:00:00"),
 		jv("2026-12-01T09:00:00+0500"), jv("2026-02-30T09:00:00Z"), jv("2026-12-01T09:00Z"),
+		// times Go can read and the database cannot, and the edges of what is allowed
+		jv("0000-01-01T00:00:00Z"), jv("1899-12-31T23:59:59Z"), jv("1900-01-01T00:00:00Z"), jv("9999-12-31T23:59:59-14:00"),
+		jv("2026-12-01T09:00:00+23:59"), jv("9999-12-31T23:59:59-23:00"), jv("2026-12-01T09:00:00+14:00"), jv("2026-12-01T09:00:00+14:01"),
+		jv("2026-12-01T09:00:00,5Z"), jv("2026-12-01T9:00:00Z"), jv("2026-12-01T09:00:00.1234567890Z"),
 		jv([]int{}), jv([]int{1, 3, 5}), jv([]int{0, 6}), jv([]int{-1}), jv([]int{0}), jv([]int{32}), jv([]int{-2}), jv([]float64{1.5}), jv([]string{"1"}), jv([]int{1, 1}), jv(make([]int, 31)), jv(make([]int, 32)), jv("follow"), jv("fixed"), jv("auto"), jv("09:00"), jv("00:00"), jv("23:59"), jv("9:00"), jv("24:00"), jv("12:60"), jv("09:00:00"), jv("ab:cd"), jv("daily"), jv("weekly"), jv("monthly"), jv("yearly"), jv("Daily"), jv("red"), jv("blue"), jv("Red"), jv("magenta"), jv("group"), jv("bottom"), jv("hide"), jv("show"),
 		jv(2), jv(31), jv(32), jv(98), jv(99), jv(100), jv(-1), jv(1e2), jv(2.0),
 		jv(rep("a", 8)), jv(rep("a", 9)), jv(rep("😀", 8)), jv(rep("😀", 9)),

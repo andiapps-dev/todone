@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/chromedp/chromedp"
@@ -13,6 +14,34 @@ import (
 func twoWindowsScenarios() {
 	a, closeA := session(token)
 	defer closeA()
+
+	fmt.Println("two windows, both used offline")
+	typeInto(a, `input[aria-label="New list name"]`, "Two tabs")
+	must(chromedp.Run(a, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "enter the list")
+	check(waitJS(a, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "the list is on the server")
+	var url string
+	eval(a, `location.href`, &url)
+	second, closeSecond := chromedp.NewContext(a)
+	must(chromedp.Run(second, chromedp.Navigate(url), chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "the same list in a second tab")
+	offline(a, true)
+	offline(second, true)
+	typeInto(a, `input[aria-label="New task"]`, "Typed in the first tab")
+	typeInto(second, `input[aria-label="New task"]`, "Typed in the second tab")
+	both := `['Typed in the first tab', 'Typed in the second tab'].every(t => [...document.querySelectorAll('li.task .title')].some(e => e.innerText.includes(t)))`
+	check(waitJS(a, both, 4*time.Second), "the first tab shows what both added")
+	check(waitJS(second, both, 4*time.Second), "and so does the second")
+	var locked bool
+	eval(a, `!!navigator.locks`, &locked)
+	check(locked, "the browser has Web Locks")
+	offline(a, false)
+	offline(second, false)
+	eval(a, `window.dispatchEvent(new Event('online'))`, nil)
+	check(waitJS(a, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "everything is sent")
+	check(waitJS(second, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "as the second tab knows")
+	sent := strings.Join(serverTitles(), "|")
+	check(strings.Count(sent, "Typed in the first tab") == 1 && strings.Count(sent, "Typed in the second tab") == 1, "the server has each once: %s", sent)
+	closeSecond()
+	backToLists(a)
 
 	fmt.Println("two windows, one signs out")
 	// A second window of the same browser (it shares the local database with the first).

@@ -376,12 +376,20 @@ func date(v json.RawMessage) error {
 	return nil
 }
 
+// TimestampPattern is the shape of a time that may be stored: a four-digit year from 1900, and an offset no further
+// than 14 hours from UTC (the widest any place uses). Go's parser accepts more than the database can read (year 0,
+// +23:59, a comma before the fraction), and one such value would fail every query that compares times. It is written
+// so that PostgreSQL's regular expressions read it the same way: store.DueReminders skips anything that does not match.
+const TimestampPattern = `^(19|[2-9][0-9])[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-](0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)$`
+
+var timestampRE = regexp.MustCompile(TimestampPattern)
+
 func timestamp(v json.RawMessage) error {
 	s, err := asString(v)
 	if err != nil {
 		return err
 	}
-	if _, err := time.Parse(time.RFC3339, s); err != nil {
+	if _, err := time.Parse(time.RFC3339, s); err != nil || !timestampRE.MatchString(s) {
 		return errors.New("must be an RFC 3339 timestamp")
 	}
 	return nil

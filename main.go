@@ -141,7 +141,9 @@ func main() {
 		snoozeMin, _ := strconv.Atoi(env("REMINDER_SNOOZE_MINUTES", "10"))
 		sender := reminders.NewWebPush(pub, priv, env("VAPID_SUBJECT", baseURL))
 		srv.SetPush(sender, pub, time.Duration(snoozeMin)*time.Minute)
-		go (&reminders.Scheduler{Store: st, Sender: sender, SnoozeMinutes: snoozeMin}).Run(ctx)
+		health := reminders.NewHealth(time.Now())
+		srv.SetReminderHealth(health)
+		go (&reminders.Scheduler{Store: st, Sender: sender, SnoozeMinutes: snoozeMin, Health: health}).Run(ctx)
 		slog.Info("web push reminders enabled")
 	} else {
 		slog.Warn("VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY not set: push reminders are disabled")

@@ -2,9 +2,13 @@
 // transaction per operation, so a crash or lost connection can never leave a
 // row edited without its outbox entry (or the reverse): "never lose locally
 // created or modified data".
+//
+// Several windows of the app can have the same database open. It is what they share, so a write never replaces a
+// newer value another window saved (rows are merged field by field), and each write is counted so a window can tell
+// that its own copy in memory is behind (see isStale and Engine.absorb).
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Change, Row } from './types';
+import type { Change, FieldState, Row } from './types';
 import type { ListInfo } from './api';
 
 export interface StoredRow {
@@ -14,7 +18,7 @@ export interface StoredRow {
 }
 
 export interface OutboxItem {
-  seq: number; // assigned by the engine, strictly increasing
+  seq: number; // assigned by the engine: increasing in each window, and never the same in two (see Engine.nextKey)
   listId: string;
   change: Change;
 }
@@ -33,6 +37,8 @@ export type Meta = {
   view?: Record<string, string>; // per-list sort mode (local preference)
   /** Which version of the data model this device's copy was last (re)built under; see SCHEMA_EPOCH. */
   epoch?: number;
+  /** How many writes this database has had, from any window. */
+  rev?: number;
 };
 
 export interface Snapshot {
@@ -44,7 +50,10 @@ export interface Snapshot {
 
 /** One atomic batch of changes. */
 export interface Batch {
+  /** Merged into what is stored, the newer stamp winning each field. */
   putRows?: StoredRow[];
+  /** Stored exactly as given: for taking fields away (emptying the Trash). */
+  replaceRows?: StoredRow[];
   deleteRows?: string[];
   deleteListRows?: string[]; // delete every row belonging to these lists
   addOutbox?: OutboxItem[];
@@ -55,6 +64,13 @@ export interface Batch {
   meta?: Partial<Meta>;
 }
 
+/** One row from two copies of it: for each field, the one stamped later (`next` when they are the same). */
+function newest(old: Row, next: Row): Row {
+  const fields: Record<string, FieldState> = { ...old.fields };
+  for (const [name, f] of Object.entries(next.fields)) if (!(name in fields) || f.stamp >= fields[name].stamp) fields[name] = f;
+  return { ...next, fields };
+}
+
 export class Db {
   /**
    * Called when another window of the app deletes (signing out there) or upgrades this database. By then this
@@ -63,6 +79,9 @@ export class Db {
    */
   onRemoved: (() => void) | null = null;
   private gone = false;
+  /** The write count as of what this window last read or wrote. */
+  private seen = 0;
+  private behind = false;
 
   private constructor(private readonly db: IDBPDatabase<Schema>) {}
 
@@ -116,6 +135,20 @@ export class Db {
     return { rows, outbox, lists, meta: meta as Meta };
   }
 
+  /**
+   * This window now holds what `snap` read. Separate from load: what is read and then thrown away (something was
+   * saved meanwhile) has not been seen, and must be read again.
+   */
+  caughtUp(snap: Snapshot): void {
+    this.seen = snap.meta.rev ?? 0;
+    this.behind = false;
+  }
+
+  /** Has another window written since this one last read everything? */
+  async isStale(): Promise<boolean> {
+    return this.behind || (((await this.db.get('meta', 'rev')) as number | undefined) ?? 0) !== this.seen;
+  }
+
   /** Apply a batch atomically: all of it is saved, or none of it. */
   async write(b: Batch): Promise<void> {
     const tx = this.db.transaction(['rows', 'outbox', 'lists', 'meta'], 'readwrite');
@@ -130,7 +163,18 @@ export class Db {
       for (const k of keys) ops.push(rows.delete(k));
     }
     for (const k of b.deleteRows ?? []) ops.push(rows.delete(k));
-    for (const r of b.putRows ?? []) ops.push(rows.put(r));
+    // Another window may have saved something newer than our copy, so what is stored is read first (all at once, along
+    // with the write count and the clock: one wait, however much is being saved).
+    const put = b.putRows ?? [];
+    const keys = [...new Set(put.map((r) => r.key))];
+    const [stored, rev, clock] = await Promise.all([Promise.all(keys.map((k) => rows.get(k))), meta.get('rev'), meta.get('clock')]);
+    const merged = new Map(keys.map((k, i) => [k, stored[i]]));
+    for (const r of put) {
+      const old = merged.get(r.key);
+      merged.set(r.key, old ? { ...r, row: newest(old.row, r.row) } : r);
+    }
+    for (const k of keys) ops.push(rows.put(merged.get(k)!));
+    for (const r of b.replaceRows ?? []) ops.push(rows.put(r));
 
     if (b.deleteOutboxForLists?.length) {
       const drop = new Set(b.deleteOutboxForLists);
@@ -141,7 +185,18 @@ export class Db {
 
     for (const id of b.deleteLists ?? []) ops.push(lists.delete(id));
     for (const l of b.putLists ?? []) ops.push(lists.put(l));
-    for (const [k, v] of Object.entries(b.meta ?? {})) ops.push(meta.put(v, k));
+    const was = (rev as number | undefined) ?? 0;
+    if (was !== this.seen) this.behind = true;
+    this.seen = was + 1;
+    ops.push(meta.put(was + 1, 'rev'));
+    for (const [k, v] of Object.entries(b.meta ?? {})) {
+      // The clock only moves forward, whichever window saves last.
+      if (k === 'clock') {
+        const old = clock as Meta['clock'];
+        if (old && old.high > (v as NonNullable<Meta['clock']>).high) continue;
+      }
+      ops.push(meta.put(v, k));
+    }
 
     await Promise.all(ops);
     await tx.done;
