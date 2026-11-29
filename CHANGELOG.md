@@ -5,6 +5,16 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.16.1] — 2026-11-29 — Reminders and two windows, made dependable
+
+- **A reminder with an impossible time can no longer stop everyone's reminders.** The server and the app refuse such
+  times, and one already stored is skipped. A problem with reminders no longer stops the daily summary.
+- **Notifications are no longer dropped by a short outage.** A send that fails is tried again, further apart each time
+  (at most every 15 minutes), until it gets through or the reminder is a week old (a day for a repeating one).
+- **Using two windows or tabs no longer loses changes.** Each shows what the other saved, and what either added offline
+  is sent.
+- **Monitoring can tell when reminders stop**, through a new readiness check (`/readyz`).
+
 ## [1.16.0] — 2026-11-26 — Move starts where you are
 
 - **Move starts where the task is.** It opens on the list the task is in, scrolled to it, with the task and its current
@@ -14,8 +24,8 @@ versions below group the history (`git log`) into releases after the fact.
 - **The Move box is wider on a computer.** It was as narrow as the menu it opened from.
 - **Deleting a task says the same thing everywhere:** its name, and how many subtasks went with it.
 - **A task's menu shows a date of your own on its button,** as the details do, instead of just "Pick date…".
-- **The dev copy says so on every screen:** a red "DEV" band across the top, however far you scroll, and a red status
-  bar where the phone allows it. The real one is unchanged.
+- **The dev copy shows on every screen:** a thin red line across the top, however far you scroll, and a red status bar
+  where the phone allows it. The real one is unchanged.
 
 ## [1.15.0] — 2026-11-26 — One task row everywhere
 

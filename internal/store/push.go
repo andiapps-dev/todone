@@ -127,13 +127,16 @@ WHERE e.type='reminder'
   AND COALESCE((t.fields->'completed'->>'value')::boolean, false) = false
   AND COALESCE((l.fields->'deleted'->>'value')::boolean, false) = false
   -- A task is gone from view when any task above it is deleted, so its reminders must not fire either.
-`+ancestorsLive()+`  AND (e.fields->'remind_at'->>'value')::timestamptz <= $1
+`+ancestorsLive()+`  -- The cast is guarded: one stored value the database cannot read must not fail the query for everyone.
+  AND CASE WHEN e.fields->'remind_at'->>'value' ~ $2 THEN (e.fields->'remind_at'->>'value')::timestamptz <= $1 ELSE false END
   AND st.fired_for IS DISTINCT FROM (e.fields->'remind_at'->>'value')
+  -- A send that failed waits for its next try; an edited time is due at once.
+  AND (st.attempt_for IS DISTINCT FROM (e.fields->'remind_at'->>'value') OR st.retry_at IS NULL OR st.retry_at <= $1)
   AND (e.fields->'acked_for'->>'value') IS DISTINCT FROM (e.fields->'remind_at'->>'value')
   AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = e.owner_id)
        OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = e.owner_id))
-ORDER BY (e.fields->'remind_at'->>'value')::timestamptz
-LIMIT 200`, now)
+ORDER BY CASE WHEN e.fields->'remind_at'->>'value' ~ $2 THEN (e.fields->'remind_at'->>'value')::timestamptz END
+LIMIT 200`, now, merge.TimestampPattern)
 	if err != nil {
 		return nil, err
 	}
@@ -151,18 +154,21 @@ LIMIT 200`, now)
 	return out, rows.Err()
 }
 
-const maxReminderAttempts = 5
+// retryDelays is how long to wait after the first, second, ... failed send of one reminder time; the last one
+// repeats. A push service or the internet can be unreachable for hours, so the scheduler keeps trying until the
+// reminder is too old to be worth announcing (see reminders.staleAfter) rather than giving up after a few tries.
+var retryDelays = []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute}
 
-// MarkReminder records the outcome of announcing a reminder time. On success
-// (or after too many failures) that time is never announced again; on a failure
-// it is retried on the next pass.
-func (s *Store) MarkReminder(ctx context.Context, reminderID, at string, delivered bool) error {
-	if delivered {
-		_, err := s.db.ExecContext(ctx, `
+// MarkReminder records that a reminder time has been dealt with, so it is never announced again.
+func (s *Store) MarkReminder(ctx context.Context, reminderID, at string) error {
+	_, err := s.db.ExecContext(ctx, `
 INSERT INTO reminder_state(reminder_id,fired_for,fired_at,attempt_for,attempts) VALUES($1,$2,now(),$2,0)
-ON CONFLICT (reminder_id) DO UPDATE SET fired_for=$2, fired_at=now(), attempt_for=$2, attempts=0`, reminderID, at)
-		return err
-	}
+ON CONFLICT (reminder_id) DO UPDATE SET fired_for=$2, fired_at=now(), attempt_for=$2, attempts=0, retry_at=NULL`, reminderID, at)
+	return err
+}
+
+// RetryReminder records a failed send and when to try that time again.
+func (s *Store) RetryReminder(ctx context.Context, reminderID, at string, now time.Time) error {
 	var attempts int
 	err := s.db.QueryRowContext(ctx, `
 INSERT INTO reminder_state(reminder_id,attempt_for,attempts) VALUES($1,$2,1)
@@ -173,9 +179,8 @@ RETURNING attempts`, reminderID, at).Scan(&attempts)
 	if err != nil {
 		return err
 	}
-	if attempts >= maxReminderAttempts { // give up on this time; the in-app view still shows it
-		_, err = s.db.ExecContext(ctx, `UPDATE reminder_state SET fired_for=$2, fired_at=now() WHERE reminder_id=$1`, reminderID, at)
-	}
+	wait := retryDelays[min(attempts, len(retryDelays))-1]
+	_, err = s.db.ExecContext(ctx, `UPDATE reminder_state SET retry_at=$2 WHERE reminder_id=$1`, reminderID, now.Add(wait))
 	return err
 }
 

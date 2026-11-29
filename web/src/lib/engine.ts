@@ -10,7 +10,7 @@
 //   - sending is idempotent, so any failure just retries the same outbox.
 
 import { Api, AuthError, NetworkError, type ChangeResult, type ListInfo, type PullResult } from './api';
-import { Db, type Batch, type OutboxItem, type StoredRow } from './db';
+import { Db, type Batch, type OutboxItem, type StoredRow, type Snapshot } from './db';
 import * as frac from './fracindex';
 import { Clock, parse as parseStamp } from './hlc';
 import type { Person } from './whose';
@@ -138,6 +138,41 @@ function newNode(): string {
   return 'd' + [...b].map((x) => (x % 36).toString(36)).join('');
 }
 
+// Web Locks, where there are any (every current browser): they hold across the windows of one browser.
+const locks = (): LockManager | undefined => (typeof navigator === 'undefined' ? undefined : navigator.locks);
+
+/** Take a lock if no one holds it. Returns how to release it, or null. */
+function claim(name: string): Promise<(() => void) | null> {
+  const l = locks();
+  if (!l) return Promise.resolve(null);
+  return new Promise((done) => {
+    void l
+      .request(name, { ifAvailable: true }, (lock) => {
+        if (!lock) return void done(null);
+        return new Promise<void>((release) => done(release));
+      })
+      .catch(() => done(null));
+  });
+}
+
+/** How long to wait for another window's turn: a window the browser has frozen must not stop this one for ever. */
+const LOCK_WAIT_MS = 30_000;
+
+async function oneAtATime(name: string, work: () => Promise<void>): Promise<void> {
+  const l = locks();
+  if (!l) return work();
+  let started = false;
+  try {
+    await l.request(name, { signal: AbortSignal.timeout(LOCK_WAIT_MS) }, () => {
+      started = true;
+      return work();
+    });
+  } catch (e) {
+    if (started) throw e;
+    await work();
+  }
+}
+
 const val = <T>(r: Row | undefined, f: string, d: T): T => {
   const fs = r?.fields[f];
   return fs === undefined || fs.value === null || fs.value === undefined ? d : (fs.value as T);
@@ -227,7 +262,14 @@ export class Engine {
   private cursors: Record<string, number> = {};
   private views: Record<string, SortMode> = {};
   private outbox: OutboxItem[] = [];
-  private nextSeq = 1;
+  private lastKey = 0;
+  /** Bumped by every save, so absorbing another window's changes can tell this one changed meanwhile. */
+  private saves = 0;
+  private channel: BroadcastChannel | null = null;
+  private releaseNode: (() => void) | null = null;
+  private absorbTimer: ReturnType<typeof setTimeout> | undefined;
+  private closed = false;
+  private name = '';
   private dirty = new Set<string>();
   /** Bumped on every change to the data, so the task trees below are rebuilt only when something changed. */
   private seq = 0;
@@ -274,38 +316,98 @@ export class Engine {
 
   static async open(opts: EngineOptions): Promise<Engine> {
     const nowMs = opts.nowMs ?? (() => Date.now());
-    const db = await Db.open(opts.dbName ?? 'todone');
-    const snap = await db.load();
+    const name = opts.dbName ?? 'todone';
+    const db = await Db.open(name);
+    let snap = await db.load();
 
-    let node = snap.meta.device?.node;
+    // The device's id belongs to one window at a time. Others open at the same moment get their own, so two windows
+    // never produce the same stamp and the server can tell their edits apart.
+    const releaseNode = await claim(`todone-node-${name}`);
+    let node = releaseNode ? snap.meta.device?.node : undefined;
     if (!node) {
       node = newNode();
-      await db.write({ meta: { device: { node } } });
+      if (releaseNode) await db.write({ meta: { device: { node } } });
     }
     const clock = new Clock(node, nowMs);
     if (snap.meta.clock?.high) clock.restore(snap.meta.clock.high);
 
     const e = new Engine(db, opts.api, clock, nowMs, opts.userId);
+    e.name = name;
+    e.releaseNode = releaseNode;
     db.onRemoved = () => {
       e.stop();
+      e.letGo();
       e.onDatabaseRemoved?.();
     };
-    for (const s of snap.rows) {
-      e.rows.set(s.key, s.row);
-      e.listOf.set(s.key, s.listId);
-    }
-    for (const l of snap.lists) e.lists.set(l.id, l);
-    e.cursors = snap.meta.cursors ?? {};
-    e.views = (snap.meta.view as Record<string, SortMode>) ?? {};
+    e.take(snap);
     if (snap.meta.epoch !== SCHEMA_EPOCH) {
       for (const id of e.lists.keys()) e.dirty.add(id); // see SCHEMA_EPOCH
       await db.write({ meta: { epoch: SCHEMA_EPOCH } });
     }
     e.emptyExpiredTrash();
-    e.outbox = snap.outbox;
-    e.nextSeq = snap.outbox.reduce((m, o) => Math.max(m, o.seq), 0) + 1;
     e.status.pending = e.outbox.length;
+    e.listen();
     return e;
+  }
+
+  /** Make memory match what was read from the database. */
+  private take(snap: Snapshot): void {
+    this.rows = new Map(snap.rows.map((s) => [s.key, s.row]));
+    this.listOf = new Map(snap.rows.map((s) => [s.key, s.listId]));
+    this.lists = new Map(snap.lists.map((l) => [l.id, l]));
+    this.cursors = snap.meta.cursors ?? {};
+    this.views = (snap.meta.view as Record<string, SortMode>) ?? {};
+    this.outbox = snap.outbox;
+    this.db.caughtUp(snap);
+    this.lastKey = snap.outbox.reduce((m, o) => Math.max(m, o.seq), this.lastKey);
+    if (snap.meta.clock?.high) this.clock.restore(snap.meta.clock.high);
+  }
+
+  /** A key for the next unsent change: later ones sort later, and another window cannot pick the same one. */
+  private nextKey(): number {
+    this.lastKey = Math.max(this.lastKey + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000));
+    return this.lastKey;
+  }
+
+  // ----------------------------------------------------------- other windows
+
+  /** Hear when another window of the app saves something, and show it here too. */
+  private listen(): void {
+    if (typeof BroadcastChannel === 'undefined') return;
+    this.channel = new BroadcastChannel(`todone-db-${this.name}`);
+    (this.channel as unknown as { unref?: () => void }).unref?.(); // tests under Node must be able to exit
+    this.channel.onmessage = () => {
+      clearTimeout(this.absorbTimer);
+      this.absorbTimer = setTimeout(() => void this.absorb(), 50);
+    };
+  }
+
+  /** Re-read the database if another window has written to it. */
+  async absorb(): Promise<void> {
+    try {
+      for (;;) {
+        await this.chain;
+        // After a failed save memory holds what the database does not: keep it.
+        if (this.closed || this.persistFailure || !(await this.db.isStale())) return;
+        const saves = this.saves;
+        const snap = await this.db.load();
+        if (saves !== this.saves) continue; // changed here while reading: read again
+        this.take(snap);
+        this.emit();
+        return;
+      }
+    } catch {
+      /* the database is going away (signed out in another window) */
+    }
+  }
+
+  private letGo(): void {
+    this.closed = true;
+    clearTimeout(this.absorbTimer);
+    this.channel?.close();
+    this.channel = null;
+    this.releaseNode?.();
+    this.releaseNode = null;
   }
 
   // ---------------------------------------------------------------- plumbing
@@ -328,8 +430,10 @@ export class Engine {
   }
 
   private enqueue(b: Batch): Promise<void> {
+    this.saves++;
     this.chain = this.chain
       .then(() => this.db.write(b))
+      .then(() => this.channel?.postMessage('saved'))
       .catch((e) => {
         // Storage failing (full disk, evicted DB) is serious: tell the user.
         this.persistFailure = (e as Error).message || 'could not save to this device';
@@ -344,6 +448,7 @@ export class Engine {
   }
 
   close(): void {
+    this.letGo();
     this.db.close();
   }
 
@@ -820,7 +925,7 @@ export class Engine {
       this.rows.set(k, res.row);
       this.listOf.set(k, listId);
       putRows.push({ key: k, listId, row: res.row });
-      const item: OutboxItem = { seq: this.nextSeq++, listId, change: ch };
+      const item: OutboxItem = { seq: this.nextKey(), listId, change: ch };
       this.outbox.push(item);
       add.push(item);
     }
@@ -1963,10 +2068,17 @@ export class Engine {
   private async runSync(): Promise<void> {
     this.setStatus({ state: 'syncing', error: null });
     try {
-      await this.flush();
-      await this.pushAll();
-      await this.pullOnce();
-      this.carrySortsOver();
+      // One window at a time, each starting from what the others have saved. (Without Web Locks there are no turns
+      // to take, and the windows' messages to each other are what keep them up to date.)
+      const turns = !!locks();
+      await oneAtATime(`todone-sync-${this.name}`, async () => {
+        if (turns) await this.absorb();
+        await this.flush();
+        await this.pushAll();
+        await this.pullOnce();
+        this.carrySortsOver();
+        if (turns) await this.flush(); // saved before the next window's turn
+      });
       this.setStatus({ state: 'idle', lastSync: this.nowMs(), error: null });
     } catch (e) {
       if (e instanceof AuthError) this.setStatus({ state: 'signedOut', error: null });
@@ -2060,7 +2172,7 @@ export class Engine {
       this.rows.set(k, row);
       put.push({ key: k, listId: this.listOf.get(k) ?? '', row });
     }
-    if (put.length) void this.enqueue({ putRows: put });
+    if (put.length) void this.enqueue({ replaceRows: put });
   }
 
   private dropRows(listId: string): void {

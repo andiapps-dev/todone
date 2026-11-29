@@ -2,6 +2,7 @@ package reminders
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -24,6 +25,7 @@ func (s *Scheduler) digestPass(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	sent := 0
+	var failed []error
 	for _, c := range people {
 		if !c.Prefs.DigestEnabled || !c.Prefs.PushEnabled {
 			continue
@@ -56,7 +58,8 @@ func (s *Scheduler) digestPass(ctx context.Context) (int, error) {
 		}
 		tasks, err := s.Store.DigestTasks(ctx, c.UserID, day)
 		if err != nil {
-			return sent, err
+			failed = append(failed, fmt.Errorf("daily summary for %s: %w", c.UserID, err))
+			continue
 		}
 		if len(tasks) == 0 {
 			handled() // nothing due: a notification saying so would only be noise
@@ -64,7 +67,8 @@ func (s *Scheduler) digestPass(ctx context.Context) (int, error) {
 		}
 		subs, err := s.Store.Subscriptions(ctx, c.UserID)
 		if err != nil {
-			return sent, err
+			failed = append(failed, fmt.Errorf("devices for %s: %w", c.UserID, err))
+			continue
 		}
 		if len(subs) == 0 {
 			handled()
@@ -76,7 +80,7 @@ func (s *Scheduler) digestPass(ctx context.Context) (int, error) {
 			handled()
 		}
 	}
-	return sent, nil
+	return sent, errors.Join(failed...)
 }
 
 // DigestPayload words a morning summary: what is due today first, then what is overdue, a few titles and a count

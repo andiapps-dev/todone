@@ -10,7 +10,7 @@ server.
 
 | Boundary | Control |
 |---|---|
-| Internet → app | Everything under `/api` needs a session cookie; unauthenticated calls get 401. Only `/healthz`, `/auth/*`, `/signin` and the static app are open. |
+| Internet → app | Everything under `/api` needs a session cookie; unauthenticated calls get 401. Only `/healthz`, `/readyz` (says no more than which part is down), `/auth/*`, `/signin` and the static app are open. |
 | Who may sign in | Authelia (OIDC code flow + PKCE, `state` bound to the browser, one-time pending login, nonce, ID-token signature/audience checked) **and** membership of the `App-ToDone` / `App-ToDone-Admin` LDAP groups. No groups claim means nobody gets in. |
 | Session | 256-bit random token, only its hash is stored. `HttpOnly`, `Secure`, `SameSite=Lax`. Revocable server-side. |
 | Browser attacks | CSRF Origin + Fetch-Metadata check on every unsafe request; strict CSP (`script-src 'self'`, no framing, `base-uri 'none'`); no `innerHTML`/`{@html}` anywhere in the client. |

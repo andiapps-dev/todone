@@ -2,6 +2,7 @@ package reminders
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -14,12 +15,18 @@ import (
 // a notification about last week's errand would only confuse.
 const staleAfter = 7 * 24 * time.Hour
 
+// A repeating reminder that still cannot be sent after this long is given up so that the series moves on: otherwise
+// a daily reminder would stay stuck on one day's occurrence for a week.
+const repeatRetryFor = 24 * time.Hour
+
 type Scheduler struct {
 	Store         *store.Store
 	Sender        Sender
 	Now           func() time.Time
 	Interval      time.Duration
 	SnoozeMinutes int
+	// Health, when set, is told how passes and sends go (see /readyz).
+	Health *Health
 }
 
 func (s *Scheduler) now() time.Time {
@@ -56,7 +63,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		if _, err := s.RunOnce(ctx); err != nil {
+		_, err := s.RunOnce(ctx)
+		if err != nil {
 			slog.Error("reminder pass failed", "err", err)
 		}
 		select {
@@ -69,23 +77,34 @@ func (s *Scheduler) Run(ctx context.Context) {
 
 // RunOnce announces everything due right now and returns how many pushes were
 // accepted by a push service.
+// The reminders and the daily summaries are separate: a failure in one does not stop the other.
 func (s *Scheduler) RunOnce(ctx context.Context) (int, error) {
+	sent, rerr := s.reminderPass(ctx)
+	n, derr := s.digestPass(ctx)
+	err := errors.Join(rerr, derr)
+	s.Health.pass(s.now(), err)
+	return sent + n, err
+}
+
+// reminderPass announces the due reminders. A problem with one is reported at the end, after the others were tried.
+func (s *Scheduler) reminderPass(ctx context.Context) (int, error) {
 	now := s.now()
 	due, err := s.Store.DueReminders(ctx, now)
 	if err != nil {
 		return 0, err
 	}
 	sent := 0
+	var failed []error
 	// finish records that this time has been dealt with and, for a repeating
 	// reminder, moves it on to its next occurrence.
-	finish := func(d store.DueReminder, announced bool) {
-		if err := s.Store.MarkReminder(ctx, d.ID, d.At, announced); err != nil {
-			slog.Warn("could not record reminder", "id", d.ID, "err", err)
+	finish := func(d store.DueReminder) {
+		if err := s.Store.MarkReminder(ctx, d.ID, d.At); err != nil {
+			failed = append(failed, fmt.Errorf("record reminder %s: %w", d.ID, err))
 			return
 		}
-		if announced && d.Repeat != "" {
+		if d.Repeat != "" {
 			if err := s.Store.AdvanceReminder(ctx, d, now); err != nil {
-				slog.Warn("could not move repeating reminder on", "id", d.ID, "err", err)
+				failed = append(failed, fmt.Errorf("move repeating reminder %s on: %w", d.ID, err))
 			}
 		}
 	}
@@ -97,20 +116,21 @@ func (s *Scheduler) RunOnce(ctx context.Context) (int, error) {
 		}
 		at, perr := time.Parse(time.RFC3339, d.At)
 		if perr == nil && now.Sub(at) > staleAfter {
-			finish(d, true)
+			finish(d)
 			continue
 		}
 		// Notifications switched off: the reminder still shows in the app.
 		if !d.Prefs.PushEnabled {
-			finish(d, true)
+			finish(d)
 			continue
 		}
 		subs, err := s.Store.Subscriptions(ctx, d.OwnerID)
 		if err != nil {
-			return sent, err
+			failed = append(failed, fmt.Errorf("devices for reminder %s: %w", d.ID, err))
+			continue
 		}
 		if len(subs) == 0 { // nowhere to send; the in-app reminders view covers it
-			finish(d, true)
+			finish(d)
 			continue
 		}
 		body := d.ListName
@@ -128,16 +148,21 @@ func (s *Scheduler) RunOnce(ctx context.Context) (int, error) {
 
 		delivered, transient, n := s.deliver(ctx, subs, payload)
 		sent += n
-		// Announced if any device took it, or nothing is retryable (all gone or refused).
-		finish(d, delivered || !transient)
+		// Done if any device took it, or nothing is worth retrying (all gone or refused for good).
+		if delivered || !transient || (d.Repeat != "" && perr == nil && now.Sub(at) >= repeatRetryFor) {
+			finish(d)
+		} else if err := s.Store.RetryReminder(ctx, d.ID, d.At, now); err != nil {
+			failed = append(failed, fmt.Errorf("schedule retry of reminder %s: %w", d.ID, err))
+		}
 	}
-	n, err := s.digestPass(ctx)
-	return sent + n, err
+	return sent, errors.Join(failed...)
 }
 
 // deliver sends one payload to every device a person has registered (see Deliver).
 func (s *Scheduler) deliver(ctx context.Context, subs []store.Subscription, payload []byte) (delivered, transient bool, sent int) {
-	return Deliver(ctx, s.Store, s.Sender, subs, payload)
+	delivered, transient, sent = Deliver(ctx, s.Store, s.Sender, subs, payload)
+	s.Health.send(s.now(), delivered, transient)
+	return delivered, transient, sent
 }
 
 // Deliver sends one payload to every device a person has registered, and tidies up after what the push services
@@ -159,6 +184,9 @@ func Deliver(ctx context.Context, st *store.Store, sender Sender, subs []store.S
 		case status == 429 || status >= 500:
 			transient = true
 			slog.Warn("push service busy", "sub", sub.ID, "status", status)
+		case status == 401 || status == 403: // our keys are refused: the server's fault, so nothing is used up
+			transient = true
+			slog.Error("push service refused the server's key", "sub", sub.ID, "status", status)
 		default:
 			slog.Warn("push rejected", "sub", sub.ID, "status", status)
 		}

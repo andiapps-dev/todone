@@ -22,6 +22,7 @@ import (
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/devskin"
 	"todone-web-api/internal/merge"
+	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
 	"todone-web-api/internal/version"
 )
@@ -35,7 +36,10 @@ const (
 )
 
 type Server struct {
-	store  *store.Store
+	store *store.Store
+	// reminders is the scheduler's record, when reminders are sent by this server.
+	reminders *reminders.Health
+
 	auth   *auth.Auth
 	hub    *Hub
 	origin string // scheme://host of the public URL, for the CSRF check
@@ -111,7 +115,10 @@ func (s *Server) SetPingInterval(d time.Duration) { s.ping = d }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	// healthz: the process is up (Kubernetes restarts the pod when it is not). readyz: it can also do its job,
+	// which is what monitoring should watch and alert on.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /readyz", s.readyz)
 
 	mux.HandleFunc("GET /auth/login", s.auth.Login)
 	mux.HandleFunc("GET /auth/callback", s.auth.Callback)

@@ -141,16 +141,15 @@ const date = (v: unknown): string | null => {
   return mo >= 1 && mo <= 12 && d >= 1 && d <= daysIn(y, mo) ? null : 'must be a date like 2026-11-19';
 };
 
-// RFC 3339 as Go's time.Parse(time.RFC3339) accepts it: 'T', optional
-// fractional seconds, and 'Z' or a +hh:mm offset.
+// The times that may be stored, the same as the server's (merge.TimestampPattern): RFC 3339 with 'T', a year from
+// 1900, optional fractional seconds, and 'Z' or an offset no further than 14 hours from UTC.
 const timestamp = (v: unknown): string | null => {
   if (typeof v !== 'string') return 'must be a string';
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))$/.exec(v);
+  const m = /^((?:19|[2-9]\d)\d{2})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/.exec(v);
   const bad = 'must be an RFC 3339 timestamp';
   if (!m) return bad;
   const [y, mo, d, h, mi, s] = [m[1], m[2], m[3], m[4], m[5], m[6]].map(Number);
   if (mo < 1 || mo > 12 || d < 1 || d > daysIn(y, mo) || h > 23 || mi > 59 || s > 59) return bad;
-  if (m[9] !== undefined && (Number(m[9]) > 23 || Number(m[10]) > 59)) return bad;
   return null;
 };
 

@@ -31,8 +31,7 @@
     const settle = (): void => {
       const w = box!.offsetWidth;
       const h = box!.offsetHeight;
-      const highest = document.documentElement.dataset.env === 'dev' ? 24 : 8; // below the dev band
-      place = { top: Math.max(highest, Math.min(at.top, window.innerHeight - h - 8)), left: Math.max(8, Math.min(at.right - w - 40, window.innerWidth - w - 8)) };
+      place = { top: Math.max(8, Math.min(at.top, window.innerHeight - h - 8)), left: Math.max(8, Math.min(at.right - w - 40, window.innerWidth - w - 8)) };
     };
     settle();
     if (typeof ResizeObserver !== 'function') return;
