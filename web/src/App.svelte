@@ -87,6 +87,10 @@
     return t && !t.deleted ? { task: t, subs: e.tasks(t.listId, t.id) } : null;
   });
 
+  const saveFailed = $derived.by(() => {
+    app.version;
+    return app.phase === 'ready' && app.engine!.saveFailed;
+  });
   const unsaved = $derived.by(() => {
     app.version;
     return app.phase === 'ready' ? app.engine!.unsaved().length : 0;
@@ -99,6 +103,12 @@
 <div class="shell" class:with-sidebar={withSidebar} data-route={app.route.name}>
   {#if app.updateReady}
     <button class="notice update-notice" onclick={() => location.reload()}>A new version of ToDone is ready. <b>Reload</b></button>
+  {/if}
+
+  {#if saveFailed}
+    <div class="notice save-failed" role="alert">
+      ToDone can’t save on this device (it may be full). Keep this window open until the sync dot shows everything is sent, then free some space and reload.
+    </div>
   {/if}
 
   {#if unsaved > 0 && app.route.name !== 'review'}
@@ -160,6 +170,7 @@
         <h1>Something went wrong</h1>
         <p class="dim">{app.error}</p>
         <button class="btn" onclick={() => location.reload()}>Reload</button>
+        {#if app.user}<button class="btn small" onclick={() => app.resetDevice()}>Reset this device’s copy</button>{/if}
       {/if}
     </div>
   {/if}

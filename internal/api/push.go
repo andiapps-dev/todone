@@ -204,9 +204,6 @@ func (s *Server) reminderDone(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// compile-time check that the helper signatures stay in step.
-var _ = func(ctx context.Context) error { return fmt.Errorf("unused") }
-
 // ---- notification preferences ----
 
 func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) {

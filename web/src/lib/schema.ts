@@ -153,9 +153,12 @@ const timestamp = (v: unknown): string | null => {
   return null;
 };
 
+// The longest ordering key, the same as the server's (merge.MaxPositionLength).
+const MAX_POSITION_LENGTH = 2000;
+
 const position = (v: unknown): string | null => {
   if (typeof v !== 'string') return 'must be a string';
-  return validPosition(v) ? null : 'not a valid position key';
+  return v.length <= MAX_POSITION_LENGTH && validPosition(v) ? null : 'not a valid position key';
 };
 
 const nullable =

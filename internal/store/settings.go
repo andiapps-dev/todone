@@ -79,6 +79,9 @@ func (s *Store) SaveSettings(ctx context.Context, userID string, st Settings) er
 	if err := s.db.QueryRowContext(ctx, `SELECT tz FROM user_settings WHERE user_id=$1`, userID).Scan(&old); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	if st.TZ != "" && st.TZ != old && !recur.ValidZone(st.TZ) {
+		return fmt.Errorf("%w: unknown time zone", ErrBadRequest)
+	}
 	if _, err := s.db.ExecContext(ctx, `
 INSERT INTO user_settings(user_id,push_enabled,quiet_start,quiet_end,tz,snooze_minutes,digest_enabled,digest_time) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
 ON CONFLICT (user_id) DO UPDATE SET push_enabled=$2, quiet_start=$3, quiet_end=$4, tz=$5, snooze_minutes=$6, digest_enabled=$7, digest_time=$8`,
@@ -86,7 +89,7 @@ ON CONFLICT (user_id) DO UPDATE SET push_enabled=$2, quiet_start=$3, quiet_end=$
 		return err
 	}
 	// A changed zone moves reminders that follow the person to it.
-	if st.TZ != "" && st.TZ != old && recur.ValidZone(st.TZ) {
+	if st.TZ != "" && st.TZ != old {
 		return s.rebaseFollowing(ctx, userID, st.TZ, time.Now())
 	}
 	return nil

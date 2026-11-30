@@ -67,6 +67,7 @@ for name in coverage types browser; do
   fi
 done
 grep -E "total:|Total:" coverage/check-coverage.log
-grep -E "^RESULT" coverage/check-browser.log
 echo "took $((SECONDS - began))s"
+# Last, so it is what is read: the verdict on all three (each suite's log has a RESULT line of its own).
+if [ "$failed" = 0 ]; then echo "RESULT: all checks passed"; else echo "RESULT: CHECKS FAILED (see FAILED above)"; fi
 exit $failed

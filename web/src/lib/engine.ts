@@ -480,6 +480,14 @@ export class Engine {
     return this.chain;
   }
 
+  /**
+   * Whether anything has failed to save on this device since the app started. It stays true: a later save working
+   * does not put back what was missed, and the status line is overwritten by the next sync.
+   */
+  get saveFailed(): boolean {
+    return this.persistFailure !== null;
+  }
+
   /** Resolves once everything done so far is safely written to IndexedDB. */
   flush(): Promise<void> {
     return this.chain;
@@ -2192,7 +2200,8 @@ export class Engine {
     const cutoff = this.nowMs() - TRASH_DAYS * 86_400_000;
     const expired = (r: Row): boolean => {
       const d = r.fields['deleted'];
-      return !!d && d.value === true && r.fields['trashed']?.value === true && stampMs(d.stamp) > 0 && stampMs(d.stamp) < cutoff;
+      // The later of when the deleting device says and when the server heard: its clock may be badly slow.
+      return !!d && d.value === true && r.fields['trashed']?.value === true && stampMs(d.stamp) > 0 && Math.max(stampMs(d.stamp), d.at ?? 0) < cutoff;
     };
     const goneLists = new Map<string, FieldState>(); // list id -> the stamp of its deletion
     for (const r of this.rows.values()) if (r.type === TYPE_LIST && expired(r)) goneLists.set(r.id, r.fields['deleted']);

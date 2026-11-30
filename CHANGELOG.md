@@ -5,6 +5,15 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.18.0] — 2026-11-30 — Small gaps closed
+
+- **ToDone says when it can't save on your device,** and the installed app asks the browser not to clear its copy.
+- **The Trash keeps things its full 30 days** even when the deleting device's clock is wrong.
+- **Signing out also removes sentences still waiting to be sent,** and warns you about them first.
+- **The Tab key stays inside an open panel.**
+- **A damaged copy on a device can be reset** from the error screen, instead of only reloading.
+- Tidying: bad addresses answer "not found", unknown time zones and absurdly long values are refused.
+
 ## [1.17.0] — 2026-11-30 — Access that ends, nothing lost without saying
 
 - **Changes that can't be saved are shown to you** instead of vanishing: what you were doing, why, and your text to

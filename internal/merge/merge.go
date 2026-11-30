@@ -34,6 +34,11 @@ type FieldState struct {
 	// By is the user who wrote the value; set by the server, never trusted
 	// from a client.
 	By string `json:"by,omitempty"`
+	// At is when the server received a deletion (Unix milliseconds), set by the
+	// server on a `deleted` field and never trusted from a client. The stamp is the
+	// deleting device's clock, which may be badly wrong; the Trash keeps things for
+	// TrashDays from the later of the two.
+	At int64 `json:"at,omitempty"`
 }
 
 // Row is the stored state of one entity.

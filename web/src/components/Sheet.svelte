@@ -1,6 +1,8 @@
 <script lang="ts" module>
   let locks = 0;
   let before = '';
+  /** The modal sheets that are open, the one on top last: only that one holds the keyboard. */
+  const open: HTMLElement[] = [];
 </script>
 
 <script lang="ts">
@@ -66,8 +68,33 @@
     };
   });
 
+  $effect(() => {
+    if (docked || !box) return;
+    const mine = box;
+    open.push(mine);
+    return () => void open.splice(open.indexOf(mine), 1);
+  });
+
+  // Tab goes round inside a modal sheet instead of wandering off to the page behind it.
+  function trap(e: KeyboardEvent): void {
+    if (docked || !box || open.at(-1) !== box) return;
+    const stops = [...box.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
+      (el) => !el.matches(':disabled') && el.tabIndex >= 0 && !el.closest('[hidden]'),
+    );
+    if (stops.length === 0) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const at = document.activeElement as HTMLElement | null;
+    const outside = !at || !box.contains(at);
+    if (e.shiftKey ? outside || at === first : outside || at === last) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  }
+
   function key(e: KeyboardEvent): void {
     if (e.key === 'Escape') onclose();
+    else if (e.key === 'Tab') trap(e);
   }
 </script>
 

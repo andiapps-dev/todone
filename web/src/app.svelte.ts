@@ -8,7 +8,7 @@ import { Api, AuthError, NetworkError, type ConflictItem, type Me } from './lib/
 import { judgeBuild, type Mismatch } from './lib/buildcheck';
 import { MISMATCH_RELOADED } from './lib/reloadapp';
 import { Engine, localZone } from './lib/engine';
-import { disable as disablePush } from './lib/push';
+import { disable as disablePush, isStandalone } from './lib/push';
 import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
 import { parseShare, type SharePayload } from './lib/share';
 import { flushSays, SayQueue, takeVoiceResume } from './lib/say';
@@ -289,6 +289,9 @@ class App {
         this.restorePlace();
       }
       engine.start();
+      // Ask the browser not to clear this device's copy (unsent changes with it) when it is short of room. Only as an
+      // installed app, where browsers grant it without asking the person anything.
+      if (isStandalone()) void navigator.storage?.persist?.().catch(() => {});
       this.watchZone();
       // Keep this device's copy of "where shared things go" current, so a share still works with no connection.
       this.api.shareSettings().then((p) => saveSharePref(me.id, p)).catch(() => {});
@@ -619,8 +622,29 @@ class App {
     }
   }
 
+  /**
+   * Throw away this device's copy and start afresh from the server: the way out when it cannot be opened. Anything
+   * never sent goes with it, so it asks first.
+   */
+  async resetDevice(): Promise<void> {
+    const id = this.user?.id;
+    if (!id) return;
+    if (!confirm('Remove ToDone’s copy on this device and download everything again? Changes made here that never reached the server will be lost.')) return;
+    this.engine?.stop();
+    this.engine?.close();
+    this.engine = null;
+    const gone = await new Promise<boolean>((done) => {
+      const q = indexedDB.deleteDatabase(`todone-${id}`);
+      q.onsuccess = () => done(true);
+      q.onerror = q.onblocked = () => done(false);
+    });
+    if (gone) this.restart();
+    else this.error = 'The copy on this device could not be removed. Close the other ToDone windows and try again.';
+  }
+
   async signOut(): Promise<void> {
-    const pending = this.engine?.status.pending ?? 0;
+    // What would be lost: changes not sent, and sentences said while offline.
+    const pending = (this.engine?.status.pending ?? 0) + (this.user ? new SayQueue(localStorage, `todone.say.${this.user.id}`).size : 0);
     if (pending > 0 && !confirm(`${pending} change${pending === 1 ? '' : 's'} on this device have not synced yet and will be lost. Sign out anyway?`)) return;
     try {
       // Stop reminders reaching this device for the person signing out.
@@ -637,6 +661,7 @@ class App {
     if (id) indexedDB.deleteDatabase(`todone-${id}`); // nothing of theirs stays on a shared device
     localStorage.removeItem(USER_KEY);
     if (id) localStorage.removeItem(placeKey(id));
+    if (id) localStorage.removeItem(`todone.say.${id}`); // what was said, in words
     this.user = null;
     this.phase = 'signedOut';
   }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"todone-web-api/internal/merge"
 )
@@ -32,6 +33,8 @@ type fx struct {
 
 func newFx(t *testing.T) *fx {
 	s := requireDB(t)
+	// Some tests move the store's clock; the next must not start in their future.
+	s.now = time.Now
 	u := mkUser(t, s, "sam")
 	f := &fx{s: s, u: u, d: newDev(t, "dev1"), list: newID()}
 	push(t, s, u, f.d.list(f.list, "L"))

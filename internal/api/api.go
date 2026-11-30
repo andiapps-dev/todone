@@ -454,7 +454,22 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"people": ps})
 }
 
+// validIDs answers 404 for an id in the address that is not an id: nothing has that name, and the database would
+// call it an error of ours.
+func validIDs(w http.ResponseWriter, ids ...string) bool {
+	for _, id := range ids {
+		if !merge.ValidID(id) {
+			writeErr(w, http.StatusNotFound, "not found")
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) members(w http.ResponseWriter, r *http.Request) {
+	if !validIDs(w, r.PathValue("id")) {
+		return
+	}
 	ms, err := s.store.ListMembers(r.Context(), auth.User(r.Context()).ID, r.PathValue("id"))
 	if err != nil {
 		storeErr(w, err)
@@ -503,6 +518,9 @@ func (s *Server) shareWith(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) unshare(w http.ResponseWriter, r *http.Request) {
+	if !validIDs(w, r.PathValue("id"), r.PathValue("userID")) {
+		return
+	}
 	if err := s.store.RemoveMember(r.Context(), auth.User(r.Context()).ID, r.PathValue("id"), r.PathValue("userID")); err != nil {
 		storeErr(w, err)
 		return
