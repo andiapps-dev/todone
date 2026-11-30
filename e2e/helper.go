@@ -252,6 +252,19 @@ func helperScenarios() {
 	goOnline(kim, true)
 	check(waitJS(kim, `document.querySelector('.badge')?.innerText.includes('viewer') && ![...document.querySelectorAll('li.task.done')].some(li => li.innerText.includes('Added by an editor'))`, 25*time.Second), "back online she finds she is a viewer, and the tick was not kept")
 	check(serverTask("Added by an editor")["completed"] != true, "the server never took the tick")
+	check(waitJS(kim, `document.querySelector('a.unsaved-notice')?.innerText.includes("couldn't be saved")`, 8*time.Second), "and she is told it could not be saved")
+	var back string
+	eval(kim, `location.hash`, &back)
+	click(kim, `document.querySelector('a.unsaved-notice')`)
+	check(waitJS(kim, `[...document.querySelectorAll('ul.unsaved li')].some(li => li.innerText.includes('Ticking off') && li.innerText.includes('Added by an editor'))`, 5*time.Second), "with what she was doing")
+	must(chromedp.Run(kim, chromedp.Reload(), chromedp.WaitVisible(`ul.unsaved li`, chromedp.ByQuery)), "still there after reloading")
+	click(kim, `document.querySelector('ul.unsaved li .btn.primary')`)
+	gone := `!document.querySelector('ul.unsaved li') && !document.body.innerText.includes('be saved')`
+	check(waitJS(kim, gone, 5*time.Second), "until she dismisses it")
+	must(chromedp.Run(kim, chromedp.Reload(), chromedp.WaitVisible(`.shell`, chromedp.ByQuery)), "reload after dismissing")
+	time.Sleep(time.Second)
+	check(waitJS(kim, gone, 5*time.Second), "and it stays dismissed")
+	eval(kim, fmt.Sprintf(`location.hash = %q`, back), nil)
 	setSelect(sam, `select[aria-label="Access for Kim"]`, "helper")
 	check(waitJS(kim, `[...document.querySelectorAll('ul.tasks > li.task input.check')].every(c => !c.disabled)`, 20*time.Second), "made a helper again, she can tick it")
 

@@ -9,6 +9,8 @@ const BASE = process.env.TODONE_TEST_BASE ?? '';
 const USERS: Record<string, { id: string; token: string }> = process.env.TODONE_TEST_USERS ? JSON.parse(process.env.TODONE_TEST_USERS) : {};
 let n = 0;
 const live: Engine[] = [];
+// Without the server (as in build.sh's `npm test`) these are skipped, like the engine's server tests.
+const live_ = BASE ? describe : describe.skip;
 const dbName = () => `windows-${process.pid}-${Date.now()}-${n++}`;
 
 interface Win {
@@ -105,7 +107,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.each([
+live_.each([
   ['with Web Locks', true],
   ['without Web Locks', false],
 ])('two windows on one device, %s', (_, locks) => {
@@ -190,7 +192,7 @@ describe.each([
   });
 });
 
-describe('with Web Locks', () => {
+live_('with Web Locks', () => {
   it('only one window syncs at a time', async () => {
     vi.stubGlobal('navigator', { onLine: true, locks: fakeLocks() });
     const { a, b, list } = await twoWindows();

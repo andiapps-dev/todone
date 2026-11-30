@@ -21,7 +21,7 @@ The application has lists, and tasks that nest inside them up to **ten levels** 
 
 - **Lists** – top-level containers.
 - **Tasks** – items directly in a list (level 1).
-- **Subtasks** – tasks nested under another task, to three more levels (levels 2, 3 and 4).
+- **Subtasks** – tasks nested under another task, down to level 10.
 
 Example:
 
@@ -37,8 +37,9 @@ Example:
     Pick up the car (Subtask)
 ```
 
-No nesting beyond the fourth level is permitted. (Until 2026-11-21 the limit was one level of subtasks, three
-levels in all; existing data was already valid under the new limit, so nothing was migrated.)
+No nesting beyond the tenth level is permitted. (The limit was one level of subtasks until 2026-11-21, then three
+levels below a task; both smaller limits were within the new one, so nothing was migrated. An earlier brief described
+only List, Task and Subtask; ten levels is the decision.)
 
 ## 2. MUST HAVE — Core Functionality
 
@@ -76,7 +77,7 @@ Requirements for the initial release.
 - Tasks have a title and optional description.
 - Tasks can be reordered within their parent list.
 - Completed tasks should be visually distinguishable.
-- Support adding subtasks to any task, down to the fourth level.
+- Support adding subtasks to any task, down to the tenth level.
 - Tasks nest at most ten levels deep.
 - Subtasks support the same basic operations as tasks.
 - Tasks and subtasks can be independently completed.

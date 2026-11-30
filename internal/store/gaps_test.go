@@ -92,11 +92,11 @@ func TestTokensAndSessionsHousekeeping(t *testing.T) {
 	if _, err := s.SessionUser(ctx, tok, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.PurgeSessions(ctx); err != nil || n != 0 {
+	if n, err := s.PurgeSessions(ctx, 100*time.Hour); err != nil || n != 0 {
 		t.Fatalf("purge of nothing expired: %d, %v", n, err)
 	}
 	now = now.Add(48 * time.Hour)
-	if n, err := s.PurgeSessions(ctx); err != nil || n < 1 {
+	if n, err := s.PurgeSessions(ctx, 100*time.Hour); err != nil || n < 1 {
 		t.Fatalf("purge of an expired session: %d, %v", n, err)
 	}
 	if _, err := s.SessionUser(ctx, tok, time.Hour); err == nil {

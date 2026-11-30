@@ -27,8 +27,8 @@ func (s *Store) CreateSession(ctx context.Context, userID, userAgent string, ttl
 		userAgent = userAgent[:300]
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO sessions(token_hash,user_id,expires_at,user_agent) VALUES($1,$2,$3,$4)`,
-		hashToken(token), userID, s.now().Add(ttl), userAgent)
+		`INSERT INTO sessions(token_hash,user_id,expires_at,user_agent,last_seen) VALUES($1,$2,$3,$4,$5)`,
+		hashToken(token), userID, s.now().Add(ttl), userAgent, s.now())
 	return token, err
 }
 
@@ -37,8 +37,9 @@ func (s *Store) CreateSession(ctx context.Context, userID, userAgent string, ttl
 const slideAfter = time.Hour
 
 // SessionUser resolves a cookie token to its user, sliding the expiry forward
-// (to now+ttl) so an actively used session never expires. ErrNotFound covers
-// unknown, expired and tampered tokens alike.
+// (to now+ttl) so a session in use does not run out; one not used for ttl is
+// over (up to the hard limit, SetSessionMaxAge). ErrNotFound covers unknown,
+// expired and tampered tokens alike.
 func (s *Store) SessionUser(ctx context.Context, token string, ttl time.Duration) (User, error) {
 	var u User
 	var created, expires, seen time.Time
@@ -65,11 +66,12 @@ WHERE se.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.Display
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=$1`, hashToken(token))
 		return User{}, ErrNotFound
 	}
-	if !expires.After(now) {
+	// last_seen as well as the stored expiry: sessions made when the idle limit was longer end by today's.
+	if !expires.After(now) || now.Sub(seen) > ttl {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=$1`, hashToken(token))
 		return User{}, ErrNotFound
 	}
-	// Group membership is only checked at sign-in, and a session can last a year.
+	// Group membership is only checked at sign-in, and a session in use can last indefinitely.
 	// So admin power is believed only for a while after that check: an admin
 	// demoted in LDAP loses it within adminFresh, not when the session expires.
 	if u.IsAdmin && s.adminFresh > 0 && now.Sub(created) > s.adminFresh {
@@ -86,9 +88,10 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	return err
 }
 
-// PurgeSessions removes expired sessions; call it occasionally.
-func (s *Store) PurgeSessions(ctx context.Context) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < $1`, s.now())
+// PurgeSessions removes sessions that have run out, by their expiry or by not
+// having been used for idle; call it occasionally.
+func (s *Store) PurgeSessions(ctx context.Context, idle time.Duration) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < $1 OR last_seen < $2`, s.now(), s.now().Add(-idle))
 	if err != nil {
 		return 0, err
 	}

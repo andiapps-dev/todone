@@ -10,6 +10,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Change, FieldState, Row } from './types';
 import type { ListInfo } from './api';
+import { combine, UNSAVED_MAX, type Unsaved } from './unsaved';
 
 export interface StoredRow {
   key: string; // "type/id"
@@ -37,6 +38,8 @@ export type Meta = {
   view?: Record<string, string>; // per-list sort mode (local preference)
   /** Which version of the data model this device's copy was last (re)built under; see SCHEMA_EPOCH. */
   epoch?: number;
+  /** Changes that will never be sent, waiting for the person to see them (see unsaved.ts). */
+  unsaved?: Unsaved[];
   /** How many writes this database has had, from any window. */
   rev?: number;
 };
@@ -61,6 +64,8 @@ export interface Batch {
   deleteOutboxForLists?: string[];
   putLists?: ListInfo[];
   deleteLists?: string[];
+  addUnsaved?: Unsaved[];
+  removeUnsaved?: string[];
   meta?: Partial<Meta>;
 }
 
@@ -189,6 +194,13 @@ export class Db {
     if (was !== this.seen) this.behind = true;
     this.seen = was + 1;
     ops.push(meta.put(was + 1, 'rev'));
+    // Added to and removed from what is stored, never replaced: two windows each keep the other's.
+    if (b.addUnsaved?.length || b.removeUnsaved?.length) {
+      const byId = new Map((((await meta.get('unsaved')) as Unsaved[] | undefined) ?? []).map((u) => [u.id, u]));
+      for (const id of b.removeUnsaved ?? []) byId.delete(id);
+      for (const u of b.addUnsaved ?? []) byId.set(u.id, combine(byId.get(u.id), u));
+      ops.push(meta.put([...byId.values()].sort((x, y) => x.at - y.at).slice(-UNSAVED_MAX), 'unsaved'));
+    }
     for (const [k, v] of Object.entries(b.meta ?? {})) {
       // The clock only moves forward, whichever window saves last.
       if (k === 'clock') {

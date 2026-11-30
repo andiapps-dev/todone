@@ -37,6 +37,8 @@ const (
 
 type Server struct {
 	store *store.Store
+	// writes holds each person's request allowance (ratelimit.go).
+	writes *limiter
 	// reminders is the scheduler's record, when reminders are sent by this server.
 	reminders *reminders.Health
 
@@ -61,12 +63,20 @@ func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
 	if err != nil || u.Host == "" {
 		return nil, fmt.Errorf("bad base URL %q", baseURL)
 	}
-	s := &Server{store: st, auth: a, hub: NewHub(), origin: u.Scheme + "://" + u.Host, ping: pingInterval, httpsSite: u.Scheme == "https"}
+	s := &Server{writes: newLimiter(writeBurst, writesPerSecond), store: st, auth: a, hub: NewHub(), origin: u.Scheme + "://" + u.Host, ping: pingInterval, httpsSite: u.Scheme == "https"}
 	st.SetNotifier(func(e store.Event) { go s.fanout(e) })
 	return s, nil
 }
 
 func (s *Server) Hub() *Hub { return s.hub }
+
+// SetWriteLimit changes each person's allowance (tests).
+func (s *Server) SetWriteLimit(burst int, perSecond float64, now func() time.Time) {
+	s.writes = newLimiter(burst, perSecond)
+	if now != nil {
+		s.writes.now = now
+	}
+}
 
 // SetDev serves the app as the dev instance: its own name and a red tick in the icons, so it is never mistaken
 // for the real one. Everything else about it is identical.
@@ -139,7 +149,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/{path...}", s.serveApp)
 	}
 
-	api := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(h)) }
+	api := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(s.limit(h))) }
 	api("GET /api/me", s.me)
 	api("GET /api/version", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
@@ -163,7 +173,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/reminders/{id}/snooze", s.reminderSnooze)
 	api("POST /api/reminders/{id}/done", s.reminderDone)
 	// Capture: save a link to a list. The one place a personal token works.
-	capture := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.RequireOrToken(h)) }
+	capture := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.RequireOrToken(s.limit(h))) }
 	capture("GET /api/capture/targets", s.captureTargets)
 	capture("POST /api/capture", s.capture)
 	capture("POST /api/capture/say", s.say)
@@ -381,7 +391,9 @@ func storeErr(w http.ResponseWriter, err error) {
 
 // ---- handlers ----
 
+// me is what the app asks first each time it starts, so it also renews the cookie.
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	s.auth.Renew(w, r)
 	writeJSON(w, http.StatusOK, auth.User(r.Context()))
 }
 

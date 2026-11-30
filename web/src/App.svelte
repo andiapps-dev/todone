@@ -86,6 +86,11 @@
     const t = e.task(app.peek);
     return t && !t.deleted ? { task: t, subs: e.tasks(t.listId, t.id) } : null;
   });
+
+  const unsaved = $derived.by(() => {
+    app.version;
+    return app.phase === 'ready' ? app.engine!.unsaved().length : 0;
+  });
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -94,6 +99,12 @@
 <div class="shell" class:with-sidebar={withSidebar} data-route={app.route.name}>
   {#if app.updateReady}
     <button class="notice update-notice" onclick={() => location.reload()}>A new version of ToDone is ready. <b>Reload</b></button>
+  {/if}
+
+  {#if unsaved > 0 && app.route.name !== 'review'}
+    <a class="notice unsaved-notice" href="#/review">
+      {unsaved === 1 ? "1 of your changes couldn't be saved." : `${unsaved} of your changes couldn't be saved.`} <b>See them</b>
+    </a>
   {/if}
 
   {#if app.phase === 'ready' && app.conflicts.length > 0 && app.route.name !== 'review'}

@@ -92,13 +92,21 @@ func main() {
 		slog.Info("structure audit", "summary", a.String())
 	}
 
-	days, _ := strconv.Atoi(env("SESSION_DAYS", "365"))
+	// A sign-in not used for SESSION_DAYS is over; using the app keeps it.
+	days, _ := strconv.Atoi(env("SESSION_DAYS", "60"))
+	idle := time.Duration(days) * 24 * time.Hour
+	if idle <= 0 {
+		idle = auth.DefaultSessionTTL
+	}
+	// A connection code (extension, phone, watch) not used for this long stops working (0 = never).
+	tokenDays, _ := strconv.Atoi(env("TOKEN_IDLE_DAYS", "90"))
+	st.SetTokenIdle(time.Duration(tokenDays) * 24 * time.Hour)
 	// A sign-in lasts at most this long however active the person is; then they
-	// pass through Authelia again (and their group is re-checked). One year:
-	// people sign in once a year, not every month.
+	// pass through Authelia again (and their group is re-checked). 0 = no limit,
+	// which is what the deployments set: removing someone then takes Revoke.
 	maxDays, _ := strconv.Atoi(env("SESSION_MAX_DAYS", "365"))
 	st.SetSessionMaxAge(time.Duration(maxDays) * 24 * time.Hour)
-	// A year-long session must not keep admin power for a year: it is believed
+	// A long-lived session must not keep admin power as long: it is believed
 	// only for this many hours after the sign-in that checked the LDAP group.
 	adminHours, _ := strconv.Atoi(env("ADMIN_FRESH_HOURS", "24"))
 	st.SetAdminFresh(time.Duration(adminHours) * time.Hour)
@@ -108,7 +116,7 @@ func main() {
 		ClientID:     env("OIDC_CLIENT_ID", "todone"),
 		ClientSecret: need("OIDC_CLIENT_SECRET"),
 		BaseURL:      baseURL,
-		SessionTTL:   time.Duration(days) * 24 * time.Hour,
+		SessionTTL:   idle,
 		// Only members of these LDAP groups (through Authelia) may sign in.
 		UserGroup:  env("ACCESS_GROUP", "App-ToDone"),
 		AdminGroup: env("ADMIN_GROUP", "App-ToDone-Admin"),
@@ -152,8 +160,11 @@ func main() {
 		t := time.NewTicker(24 * time.Hour)
 		defer t.Stop()
 		tidy := func() {
-			if n, err := st.PurgeSessions(ctx); err == nil && n > 0 {
+			if n, err := st.PurgeSessions(ctx, idle); err == nil && n > 0 {
 				slog.Info("purged expired sessions", "count", n)
+			}
+			if n, err := st.PurgeTokens(ctx); err == nil && n > 0 {
+				slog.Info("removed unused connection codes", "count", n)
 			}
 			if n, err := st.PurgeTrash(ctx); err != nil {
 				slog.Error("purging the trash failed", "err", err)

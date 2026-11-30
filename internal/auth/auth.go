@@ -91,12 +91,33 @@ func New(cfg Config, users Users) (*Auth, error) {
 		cfg.MaxPendingLogins = 5000
 	}
 	if cfg.SessionTTL <= 0 {
-		cfg.SessionTTL = 365 * 24 * time.Hour
+		cfg.SessionTTL = DefaultSessionTTL
 	}
 	return &Auth{cfg: cfg, users: users, secure: u.Scheme == "https", pending: map[string]pending{}}, nil
 }
 
 func (a *Auth) ttl() time.Duration { return a.cfg.SessionTTL }
+
+// DefaultSessionTTL is how long a sign-in lasts without being used.
+const DefaultSessionTTL = 60 * 24 * time.Hour
+
+// cookieAge is how long the browser is asked to keep the session cookie: the
+// longest browsers allow. It is not what ends a session (the server does), and it
+// is set again each time the app starts (Renew), so using the app keeps it.
+const cookieAge = 400 * 24 * time.Hour
+
+func (a *Auth) setSession(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: token, Path: "/", MaxAge: int(cookieAge.Seconds()),
+		HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode})
+}
+
+// Renew sends the request's session cookie again, with a fresh lifetime. Call it
+// only behind Require.
+func (a *Auth) Renew(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
+		a.setSession(w, c.Value)
+	}
+}
 
 func (a *Auth) ctx(r *http.Request) context.Context {
 	ctx := r.Context()
@@ -144,9 +165,11 @@ func safeReturn(s string) string {
 	return s
 }
 
-// putPending records a started sign-in. It reports false when the table is
-// full of unexpired logins (see Config.MaxPendingLogins).
-func (a *Auth) putPending(state string, p pending) bool {
+// putPending records a started sign-in. When the table is full (see
+// Config.MaxPendingLogins) the oldest unfinished one makes way: refusing new ones
+// instead would let anyone on the internet stop everybody signing in by starting
+// sign-ins and leaving them.
+func (a *Auth) putPending(state string, p pending) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.pending) >= a.cfg.MaxPendingLogins { // only sweep when we would refuse
@@ -156,12 +179,24 @@ func (a *Auth) putPending(state string, p pending) bool {
 				delete(a.pending, k)
 			}
 		}
-		if len(a.pending) >= a.cfg.MaxPendingLogins {
-			return false
+		for len(a.pending) >= a.cfg.MaxPendingLogins {
+			oldest := ""
+			for k, v := range a.pending {
+				if oldest == "" || v.expires.Before(a.pending[oldest].expires) {
+					oldest = k
+				}
+			}
+			delete(a.pending, oldest)
 		}
 	}
 	a.pending[state] = p
-	return true
+}
+
+// PendingLogins is how many sign-ins have been started and not finished.
+func (a *Auth) PendingLogins() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.pending)
 }
 
 func (a *Auth) takePending(state string) (pending, bool) {
@@ -184,12 +219,7 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, nonce, verifier := random(24), random(24), oauth2.GenerateVerifier()
-	if !a.putPending(state, pending{nonce: nonce, verifier: verifier, returnTo: safeReturn(r.URL.Query().Get("return")), expires: time.Now().Add(loginTTL)}) {
-		slog.Warn("too many sign-ins in progress; refusing new ones")
-		w.Header().Set("Retry-After", "60")
-		http.Error(w, "Too many people are signing in right now. Try again in a minute.", http.StatusTooManyRequests)
-		return
-	}
+	a.putPending(state, pending{nonce: nonce, verifier: verifier, returnTo: safeReturn(r.URL.Query().Get("return")), expires: time.Now().Add(loginTTL)})
 
 	// Bind the flow to this browser: otherwise an attacker could start a login
 	// and trick a victim's browser into completing it (login CSRF).
@@ -338,8 +368,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "Could not start your session.")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: token, Path: "/", MaxAge: int(a.ttl().Seconds()),
-		HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode})
+	a.setSession(w, token)
 	http.Redirect(w, r, p.returnTo, http.StatusFound)
 }
 

@@ -73,6 +73,7 @@
   </ol>
 
   <h2 class="connect-h">Then make a connection code</h2>
+  <p class="dim small">A code that is not used for 90 days stops working; make a new one then.</p>
   <form class="inline-add" onsubmit={create}>
     <input bind:value={label} placeholder="Name, e.g. Chrome on my laptop" aria-label="Name for the connection code" maxlength="60" autocomplete="off" />
     <button class="btn small primary" type="submit" disabled={!label.trim()}>Create</button>
