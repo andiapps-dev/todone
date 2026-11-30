@@ -18,6 +18,21 @@
     }));
   });
 
+  /** Changes that never reached the server. */
+  const unsaved = $derived.by(() => {
+    app.version;
+    return [...app.engine!.unsaved()].reverse(); // newest first
+  });
+
+  async function copy(text: string[]): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text.join('\n'));
+      app.say('Copied.');
+    } catch {
+      app.say('Could not copy. Select the text and copy it yourself.');
+    }
+  }
+
   let busy = $state(false);
 
   async function dismiss(c: ConflictItem): Promise<boolean> {
@@ -53,13 +68,36 @@
   }
 </script>
 
-<TopBar title="Replaced edits" back="#/">
+<TopBar title={unsaved.length > 0 ? 'Not saved or replaced' : 'Replaced edits'} back="#/">
   {#snippet actions()}<SyncStatus />{/snippet}
 </TopBar>
-<p class="dim small">Someone else changed these at the same time as you, and their change was kept. You can keep theirs or put yours back.</p>
+{#if unsaved.length > 0}
+  <h2 class="connect-h">Couldn’t be saved</h2>
+  <p class="dim small">These changes of yours were not saved and nobody else has them. Copy anything you want to keep.</p>
+  <ul class="conflicts unsaved">
+    {#each unsaved as u (u.id)}
+      <li class="card">
+        <p class="what">{u.what}{u.list ? ` in “${u.list}”` : ''}</p>
+        <p class="dim small">{u.why}</p>
+        {#each u.text as t (t)}<p class="typed">{t}</p>{/each}
+        <div class="actions">
+          {#if u.text.length > 0}<button class="btn" onclick={() => copy(u.text)}>Copy text</button>{/if}
+          <button class="btn primary" onclick={() => app.engine!.dismissUnsaved([u.id])}>Dismiss</button>
+        </div>
+      </li>
+    {/each}
+  </ul>
+  {#if unsaved.length > 1}
+    <p class="center"><button class="btn small" onclick={() => app.engine!.dismissUnsaved(unsaved.map((u) => u.id))}>Dismiss all</button></p>
+  {/if}
+  {#if items.length > 0}<h2 class="connect-h">Replaced by someone else</h2>{/if}
+{/if}
+{#if items.length > 0 || unsaved.length === 0}
+  <p class="dim small">Someone else changed these at the same time as you, and their change was kept. You can keep theirs or put yours back.</p>
+{/if}
 
 {#if items.length === 0}
-  <p class="center dim empty">No replaced edits.</p>
+  {#if unsaved.length === 0}<p class="center dim empty">No replaced edits.</p>{/if}
 {:else}
   <ul class="conflicts">
     {#each items as it (it.c.id)}

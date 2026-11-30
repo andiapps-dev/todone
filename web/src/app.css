@@ -269,6 +269,7 @@ ul.conflicts dt { color: var(--dim); font-size: 0.85rem; }
 ul.conflicts dd { margin: 0; overflow-wrap: anywhere; }
 ul.conflicts dd.mine { font-weight: 700; }
 ul.conflicts .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+ul.conflicts .typed { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 p.dim.small a { color: var(--accent); }
 
 /* ---------- toast ---------- */

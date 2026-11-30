@@ -71,16 +71,26 @@ func TestTheOAuthErrorIsNotEchoedBackIntoThePage(t *testing.T) {
 	}
 }
 
-func TestAnonymousSignInStartsCannotFillTheServersMemory(t *testing.T) {
+// A flood of sign-ins that are started and left must neither grow the table without end nor stop a real person.
+func TestAFloodOfSignInStartsDoesNotKeepAnyoneOut(t *testing.T) {
 	idp := newFakeIDP(t)
+	idp.groups = []string{"App-ToDone"}
 	e := newEnv(t, envOpts{auth: func(c *auth.Config) { c.Issuer = idp.srv.URL; c.MaxPendingLogins = 3 }})
-	for i := 0; i < 3; i++ {
+	first := e.raw("", "GET", "/auth/login", nil)
+	for i := 0; i < 10; i++ {
 		if r := e.raw("", "GET", "/auth/login", nil); r.code != http.StatusFound {
 			t.Fatalf("start %d: %d", i, r.code)
 		}
 	}
-	if r := e.raw("", "GET", "/auth/login", nil); r.code != http.StatusTooManyRequests {
-		t.Fatalf("the cap was not enforced: %d (an anonymous caller could grow the pending-login table without bound)", r.code)
+	if first.code != http.StatusFound {
+		t.Fatalf("first: %d", first.code)
+	}
+	if n := e.auth.PendingLogins(); n > 3 {
+		t.Fatalf("%d unfinished sign-ins are held, limit 3", n)
+	}
+	b := newBrowser()
+	if cb, dest := b.signIn(t, e.base, ""); cb.StatusCode != 302 || dest != "/" {
+		t.Fatalf("a real sign-in during the flood: %d -> %q", cb.StatusCode, dest)
 	}
 }
 

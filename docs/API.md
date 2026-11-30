@@ -52,6 +52,7 @@ they have signed in once.
 | `POST /api/reminders/{id}/done` | → 204. Ticks the reminder's task as the app would: everything under it too, parents whose subtasks are all done, and a repeating task moves to its next date (with the caller's reminders) instead of finishing. Pressing it again the same day does not move a repeating task twice. 403 for a view-only member (a helper may). Used by the Done button |
 | `GET /healthz` | `ok`: the process is up (Kubernetes restarts the pod on this) |
 | `GET /readyz` | `ready`, or `503` `not ready: database, reminders, push` naming the parts that are not working: the database does not answer, no reminder pass has succeeded for 5 minutes, or sends have been failing for 5 minutes with none succeeding. Monitoring watches this one |
+| (any writing request) | `429` with `Retry-After` when one person has made more than 300 at once (then 5 a second). Treat it as "try again later", never as a refusal |
 | `GET /signin` | A small page to sign in and run an end-to-end sync check (public; no session needed to load it) |
 
 A `Change` is `{type:"list"|"task"|"reminder", id, fields:{name:{value,stamp,base?}}}`.

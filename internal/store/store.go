@@ -47,6 +47,7 @@ type Store struct {
 	srv *hlc.Clock
 	// maxSessionAge caps a sign-in's lifetime even when sliding expiry would extend it.
 	maxSessionAge time.Duration
+	tokenIdle     time.Duration // see SetTokenIdle
 	// adminFresh limits how long a session is believed to belong to an admin.
 	adminFresh time.Duration
 	// speechClock, if set, is what spoken dates are read against (tests).

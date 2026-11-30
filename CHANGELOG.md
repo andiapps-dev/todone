@@ -5,6 +5,16 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.17.0] — 2026-11-30 — Access that ends, nothing lost without saying
+
+- **Changes that can't be saved are shown to you** instead of vanishing: what you were doing, why, and your text to
+  copy. They stay until you dismiss them.
+- **If you use the app, you stay signed in.** The once-a-year sign-in is gone; a sign-in not used for 60 days ends.
+- **A connection code that isn't used for 90 days stops working** (browser extension, phone and watch apps).
+- **A runaway app or a stolen password can't flood the server,** and a flood of sign-in attempts no longer stops
+  anyone else signing in. "Busy, try later" never throws away what you typed or said.
+- **Built with Go 1.27.4,** which fixes known weaknesses in the web server part of Go's own library.
+
 ## [1.16.1] — 2026-11-29 — Reminders and two windows, made dependable
 
 - **A reminder with an impossible time can no longer stop everyone's reminders.** The server and the app refuse such

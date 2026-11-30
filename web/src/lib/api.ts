@@ -184,6 +184,8 @@ export class Api {
       } catch {
         /* not JSON */
       }
+      // "Too many requests" (and a timeout) mean later, not no: what was sent must be kept and tried again.
+      if (res.status === 429 || res.status === 408) throw new NetworkError(`server busy (${res.status})`);
       // A 5xx is the server being unwell, not a refusal: treat it like being offline.
       if (res.status >= 500 || res.status === 502 || res.status === 503 || res.status === 504) throw new NetworkError(`server error ${res.status}`);
       throw new HttpError(res.status, msg);

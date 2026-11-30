@@ -51,9 +51,26 @@ func (s *Store) CreateToken(ctx context.Context, userID, label string) (string, 
 	return token, t, err
 }
 
+// SetTokenIdle sets how long a connection code may go unused before it stops
+// working (0 = for ever). Without it a code outlives the phone it was typed into.
+func (s *Store) SetTokenIdle(d time.Duration) { s.tokenIdle = d }
+
+// PurgeTokens removes codes that have gone unused too long, so they leave the
+// person's list and make room; call it occasionally.
+func (s *Store) PurgeTokens(ctx context.Context) (int64, error) {
+	if s.tokenIdle <= 0 {
+		return 0, nil
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM api_tokens WHERE COALESCE(last_used_at, created_at) < $1`, s.now().Add(-s.tokenIdle))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // TokenUser resolves a capture token to its owner. ErrNotFound covers unknown
-// tokens and tokens of a person an admin has blocked. A token never makes
-// anyone an admin.
+// tokens, tokens unused for too long and tokens of a person an admin has
+// blocked. A token never makes anyone an admin.
 func (s *Store) TokenUser(ctx context.Context, token string) (User, error) {
 	if !strings.HasPrefix(token, TokenPrefix) {
 		return User{}, ErrNotFound
@@ -61,10 +78,11 @@ func (s *Store) TokenUser(ctx context.Context, token string) (User, error) {
 	var u User
 	var id int64
 	var last *time.Time
+	var made time.Time
 	err := s.db.QueryRowContext(ctx, `
-SELECT u.id, u.username, u.display_name, u.disabled, t.id, t.last_used_at
+SELECT u.id, u.username, u.display_name, u.disabled, t.id, t.last_used_at, t.created_at
 FROM api_tokens t JOIN users u ON u.id = t.user_id
-WHERE t.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Disabled, &id, &last)
+WHERE t.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Disabled, &id, &last, &made)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -74,7 +92,16 @@ WHERE t.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.DisplayN
 	if u.Disabled {
 		return User{}, ErrNotFound
 	}
-	if now := s.now(); last == nil || now.Sub(*last) > slideAfter { // not a write per request
+	now := s.now()
+	used := made
+	if last != nil {
+		used = *last
+	}
+	if s.tokenIdle > 0 && now.Sub(used) > s.tokenIdle {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM api_tokens WHERE id=$1`, id)
+		return User{}, ErrNotFound
+	}
+	if last == nil || now.Sub(*last) > slideAfter { // not a write per request
 		_, _ = s.db.ExecContext(ctx, `UPDATE api_tokens SET last_used_at=$2 WHERE id=$1`, id, now)
 	}
 	return u, nil

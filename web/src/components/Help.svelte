@@ -108,5 +108,6 @@
     <ShortcutList />
   </details>
 
-  <p class="dim small">ToDone works offline. What you change is sent when you're back on a connection.</p>
+  <p class="dim small">ToDone works offline. What you change is sent when you're back on a connection. If something can't be saved (for example, you were removed from a list), ToDone says so and keeps your text until you dismiss it.</p>
+  <p class="dim small">Using the app keeps you signed in. After 60 days without using it you sign in again, and a connection code not used for 90 days stops working.</p>
 </div>

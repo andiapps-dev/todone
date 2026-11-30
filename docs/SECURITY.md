@@ -73,7 +73,7 @@ Added later (see API.md). A connection code lets the browser extension add tasks
   an admin. Codes are made, listed and deleted from the signed-in app only.
 - **Storage.** 256 random bits, shown once; only a SHA-256 is kept (like sessions).
   At most 10 per person. Deleting one, blocking the person, or losing the LDAP group
-  at sign-in ends them at once.
+  at sign-in ends them at once; one unused for 90 days ends by itself.
 - **CSRF.** A bearer request on a capture route skips the same-origin check (the
   extension's origin is `chrome-extension://…`). That is safe because a web page cannot
   attach an `Authorization` header cross-site without a CORS preflight, which the
@@ -103,17 +103,22 @@ Added later (see API.md). A connection code lets the browser extension add tasks
 ## Residual risks and decisions for the owner
 
 1. **Removed from the LDAP group ≠ signed out.** Group membership is checked only
-   at sign-in, so a removed member keeps ordinary access until their session ends
-   (up to a year) unless an admin presses **Revoke**. Closing this properly means
-   re-checking groups in the background (an Authelia refresh token); not built.
+   at sign-in, so a removed member who keeps using the app keeps ordinary access
+   for as long as they keep using it (the deployments set no hard limit,
+   `SESSION_MAX_DAYS=0`, by choice: nobody who uses the app has to sign in again), and
+   keeps their connection codes, unless an admin presses **Revoke**: removing someone is both steps (DEPLOY.md). Sessions
+   unused for 60 days and codes unused for 90 end by themselves. Closing it properly
+   means re-checking groups in the background (an Authelia refresh token); not built.
 2. **Single-factor.** The Authelia policy is `one_factor`. A stolen family password
    is enough to reach lists from the internet. `two_factor` for the client is a
    one-line change in `configuration.yml` once everyone has enrolled TOTP.
-3. **No rate limiting in the app.** Brute force against tokens is infeasible (256
-   bits) and passwords are Authelia's to defend, but a signed-in person can write
-   as much as they like (5000 changes per request, no cap on requests or rows) and
-   `/api/people` enumerates everyone who has signed in. Acceptable for a family;
-   per-user quotas or Traefik/Pangolin rate limits would bound it.
+3. **Rate limits are per person only.** Each signed-in person (their connection codes with them) may make 300
+   writing requests at once and then 5 a second; past that the answer is 429, which the apps treat as "later". A
+   flood of unfinished sign-ins drops the oldest instead of blocking new ones. There is no limit by address (behind
+   the proxies a household can look like one), so unauthenticated floods are for Pangolin or Traefik to stop. There
+   are no quotas on how much one person stores (5000 changes per request, no cap on rows), and `/api/people` lists
+   everyone who has signed in. Acceptable for a family. Brute force against tokens is infeasible (256 bits) and
+   passwords are Authelia's to defend.
 4. **Sharing needs no consent.** An owner can add any signed-in person to a list; it
    simply appears for them. They can leave it.
 5. **Cookie name.** `__Host-` prefixing would add a little defence against subdomain

@@ -11,6 +11,7 @@
 
 import { Api, AuthError, NetworkError, type ChangeResult, type ListInfo, type PullResult } from './api';
 import { Db, type Batch, type OutboxItem, type StoredRow, type Snapshot } from './db';
+import { combine, describe, LOST_ACCESS, plainReason, UNSAVED_MAX, type Unsaved } from './unsaved';
 import * as frac from './fracindex';
 import { Clock, parse as parseStamp } from './hlc';
 import type { Person } from './whose';
@@ -306,6 +307,42 @@ export class Engine {
 
   status: Status = { state: 'idle', pending: 0, lastSync: null, error: null };
 
+  private lost: Unsaved[] = [];
+
+  /** Changes that will never reach the server, oldest first, until dismissed. */
+  unsaved(): Unsaved[] {
+    return this.lost;
+  }
+
+  dismissUnsaved(ids: string[]): void {
+    const gone = new Set(ids);
+    this.lost = this.lost.filter((u) => !gone.has(u.id));
+    void this.enqueue({ removeUnsaved: ids });
+    this.emit();
+  }
+
+  /** Put refused changes into words, while the rows that name them are still here. Returns what to store. */
+  private keepUnsaved(refused: { item: OutboxItem; why: string }[]): Unsaved[] {
+    const added: Unsaved[] = [];
+    for (const { item, why } of refused) {
+      const c = item.change;
+      const row = this.rows.get(key(c.type, c.id));
+      const d = describe(
+        c,
+        (f) => row?.fields[f]?.value,
+        (id) => val<string>(this.rows.get(key(TYPE_TASK, id)), 'title', ''),
+      );
+      if (!d) continue;
+      const list = val<string>(this.rows.get(key(TYPE_LIST, item.listId)), 'name', '');
+      const u: Unsaved = { id: key(c.type, c.id), at: this.nowMs(), what: d.what, list, why, text: d.text };
+      const i = this.lost.findIndex((x) => x.id === u.id);
+      const merged = combine(this.lost[i], u);
+      this.lost = [...this.lost.filter((x) => x.id !== u.id), merged].slice(-UNSAVED_MAX);
+      added.push(u);
+    }
+    return added;
+  }
+
   private constructor(
     private readonly db: Db,
     readonly api: Api,
@@ -358,6 +395,7 @@ export class Engine {
     this.cursors = snap.meta.cursors ?? {};
     this.views = (snap.meta.view as Record<string, SortMode>) ?? {};
     this.outbox = snap.outbox;
+    this.lost = snap.meta.unsaved ?? [];
     this.db.caughtUp(snap);
     this.lastKey = snap.outbox.reduce((m, o) => Math.max(m, o.seq), this.lastKey);
     if (snap.meta.clock?.high) this.clock.restore(snap.meta.clock.high);
@@ -2092,17 +2130,20 @@ export class Engine {
       const batch = this.outbox.slice(0, PUSH_CHUNK);
       const results: ChangeResult[] = await this.api.push(batch.map((b) => b.change));
       if (results.length !== batch.length) throw new Error(`push returned ${results.length} results for ${batch.length} changes`);
+      const refused: { item: OutboxItem; why: string }[] = [];
       batch.forEach((item, i) => {
         if (results[i].ok) return;
         // Refused. A legitimate edit should not be (that is a bug or lost access),
-        // so keep it visible; then rebuild the list from the server.
+        // so tell the person; then rebuild the list from the server.
+        refused.push({ item, why: plainReason(results[i].error ?? 'rejected') });
         this.rejections.push({ change: item.change, error: results[i].error ?? 'rejected', at: this.nowMs() });
         if (this.rejections.length > 50) this.rejections.shift();
         if (item.listId) this.dirty.add(item.listId);
       });
       const seqs = new Set(batch.map((b) => b.seq));
       this.outbox = this.outbox.filter((o) => !seqs.has(o.seq));
-      await this.enqueue({ deleteOutbox: [...seqs] });
+      // Dropped from the queue and kept for the person in one write.
+      await this.enqueue({ deleteOutbox: [...seqs], addUnsaved: this.keepUnsaved(refused) });
       this.emit();
     }
   }
@@ -2185,7 +2226,7 @@ export class Engine {
   }
 
   private ingest(pr: PullResult): void {
-    const batch: Batch = { putRows: [], putLists: [], deleteLists: [], deleteListRows: [], deleteOutboxForLists: [] };
+    const batch: Batch = { putRows: [], putLists: [], deleteLists: [], deleteListRows: [], deleteOutboxForLists: [], addUnsaved: [] };
     const othersDone: OthersDone[] = [];
     const givenToMe: OthersDone[] = [];
     for (const e of pr.entities) {
@@ -2227,6 +2268,9 @@ export class Engine {
       batch.putLists!.push(l);
     }
     for (const id of pr.removed) {
+      // Made after the last push and before hearing the list is gone: they cannot be sent now.
+      const stranded = this.outbox.filter((o) => o.listId === id).map((item) => ({ item, why: LOST_ACCESS }));
+      batch.addUnsaved!.push(...this.keepUnsaved(stranded));
       this.dropRows(id);
       this.lists.delete(id);
       delete this.cursors[id];
