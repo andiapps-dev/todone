@@ -80,6 +80,7 @@ export async function boot(opts: { user?: { id: string; username: string; displa
   sv = await import('svelte');
   const { mount } = sv;
   const [{ app }, { default: App }, { install }] = await Promise.all([import('../../src/app.svelte'), import('../../src/App.svelte'), import('../../src/lib/install.svelte')]);
+  syncing = () => app.engine?.status.state === 'syncing';
   const component = mount(App, { target: document.getElementById('app')! });
   install.init();
   opts.configure?.(app);
@@ -149,10 +150,23 @@ export async function boot(opts: { user?: { id: string; username: string; displa
   return ui;
 }
 
-/** Let promises, timers of zero and Svelte's own flush run, so the page reflects what just happened. */
+/** Whether the app under test is in the middle of a sync (set by boot). */
+let syncing = (): boolean => false;
+
+/**
+ * Let promises, timers of zero and Svelte's own flush run, so the page reflects what just happened. A sync takes as
+ * many turns as it takes (more on a busy machine), and much of the app syncs before it acts, so a fixed number of
+ * turns was not enough now and then: wait for any sync to finish too.
+ */
 export async function settle(rounds = 4): Promise<void> {
-  for (let i = 0; i < rounds; i++) {
+  const turn = async () => {
     await new Promise((r) => setTimeout(r, 0));
     sv.flushSync();
+  };
+  for (let i = 0; i < rounds; i++) await turn();
+  // Bounded, for the tests that leave a sync hanging on purpose.
+  for (let i = 0; i < 200 && syncing(); i++) {
+    await turn();
+    if (!syncing()) for (let j = 0; j < rounds; j++) await turn(); // what was waiting for it, which may sync again
   }
 }

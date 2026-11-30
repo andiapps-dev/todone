@@ -10,6 +10,8 @@ export interface FieldState {
   base?: Stamp;
   /** The user who wrote the value; set by the server, ignored from clients. */
   by?: string;
+  /** When the server received a deletion (ms); set by the server on `deleted`, ignored from clients. */
+  at?: number;
 }
 
 export interface Row {

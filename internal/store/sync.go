@@ -261,6 +261,10 @@ UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role IN ('edit
 		tagged := merge.Change{Type: c.Type, ID: c.ID, Fields: make(map[string]merge.FieldState, len(c.Fields))}
 		for k, f := range c.Fields {
 			f.By = userID
+			f.At = 0
+			if k == "deleted" && isTrue(f) {
+				f.At = s.now().UnixMilli()
+			}
 			tagged.Fields[k] = f
 		}
 		prevAssignee := ""

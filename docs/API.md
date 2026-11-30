@@ -55,6 +55,9 @@ they have signed in once.
 | (any writing request) | `429` with `Retry-After` when one person has made more than 300 at once (then 5 a second). Treat it as "try again later", never as a refusal |
 | `GET /signin` | A small page to sign in and run an end-to-end sync check (public; no session needed to load it) |
 
+A stored `deleted` field also carries `at` (Unix milliseconds), set by the server when it received the deletion;
+the Trash is emptied 30 days after the later of that and the stamp. Anything a client sends as `at` is ignored.
+
 A `Change` is `{type:"list"|"task"|"reminder", id, fields:{name:{value,stamp,base?}}}`.
 `base` is the stamp of the value the user was looking at when they edited
 (omit if the field had none). See [DESIGN.md](DESIGN.md).

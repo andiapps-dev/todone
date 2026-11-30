@@ -43,10 +43,12 @@ WHERE type IN ('task','list')
 	return total, nil
 }
 
-// expired reports whether a field's stamp says it was written before the cutoff.
+// expired reports whether a field was written before the cutoff: by its stamp,
+// and, where the server noted when it received it, by that too (a device with a
+// slow clock must not empty the Trash early).
 func expired(f merge.FieldState, cutoff time.Time) bool {
 	ms, _, _, err := hlc.Parse(f.Stamp)
-	return err == nil && time.UnixMilli(ms).Before(cutoff)
+	return err == nil && time.UnixMilli(max(ms, f.At)).Before(cutoff)
 }
 
 func isTrue(f merge.FieldState) bool {

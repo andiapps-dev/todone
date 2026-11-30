@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 )
 
 // evalAsync runs a script that returns a promise and waits for it, so a test can send a request from inside a person's
@@ -272,6 +273,13 @@ func helperScenarios() {
 	// The button is off while the role change above is still being saved on Sam's side, which can outlast Kim hearing of
 	// it; a click then does nothing (this failed now and then, on a busy machine).
 	check(waitJS(sam, `document.querySelector('button[aria-label="Remove Kim"]')?.disabled === false`, 20*time.Second), "once the change is saved, she can be removed")
+	// The Tab key stays in the open panel however often it is pressed (a real browser has a real tab order).
+	inside := true
+	for i := 0; i < 30 && inside; i++ {
+		must(chromedp.Run(sam, chromedp.KeyEvent(kb.Tab)), "press Tab")
+		eval(sam, `!!document.activeElement && !!document.activeElement.closest('[role="dialog"]')`, &inside)
+	}
+	check(inside, "Tab goes round inside the share panel")
 	click(sam, `document.querySelector('button[aria-label="Remove Kim"]')`)
 	click(sam, `document.querySelector('.sheet-close')`)
 	check(waitJS(kim, `document.body.innerText.includes("isn't available")`, 20*time.Second), "removing the helper takes the list away from her")

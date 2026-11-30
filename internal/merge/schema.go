@@ -395,12 +395,16 @@ func timestamp(v json.RawMessage) error {
 	return nil
 }
 
+// MaxPositionLength bounds an ordering key. Keys grow slowly (a character for every few items put in the same
+// place), so this is many thousands of such inserts; without it one request could store megabytes in a key.
+const MaxPositionLength = 2000
+
 func position(v json.RawMessage) error {
 	s, err := asString(v)
 	if err != nil {
 		return err
 	}
-	if !fracindex.Valid(s) {
+	if len(s) > MaxPositionLength || !fracindex.Valid(s) {
 		return errors.New("not a valid position key")
 	}
 	return nil

@@ -76,6 +76,8 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    // Screen tests start the whole app; under coverage, beside the browser suite, the first in a file can pass 5s.
+    testTimeout: 15_000,
     server: { deps: { inline: [/svelte/] } },
     // Only used by `./coverage.sh` (vitest run --coverage); plain test runs are unaffected.
     coverage: {
