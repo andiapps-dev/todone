@@ -88,7 +88,7 @@ describe('a task looks the same on a page across lists as in its list', () => {
     await ui.click(row(milk).querySelector('.row-more'));
     const sheet = ui.$('.sheet')!;
     expect(sheet.textContent).toContain('Mark done');
-    expect(sheet.textContent).toContain('Select several');
+    expect(sheet.textContent).toContain('Select tasks');
     expect(sheet.textContent).not.toContain('Move to top');
   });
 

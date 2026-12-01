@@ -146,7 +146,7 @@ describe('picking several tasks', () => {
   async function selecting(titles: string[], pick: string[]) {
     const ctx = await list(titles);
     await rightClick(pick[0]);
-    await ui.click(action('Select several'));
+    await ui.click(action('Select tasks'));
     for (const t of pick.slice(1)) await ui.click(rowOf(t).querySelector('.task-main'));
     return ctx;
   }

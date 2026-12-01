@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.18.2] — 2026-11-30 — Select tasks in the list menu
+
+- **"Select several" is now "Select tasks", and it is in the list's ⋯ menu too,** not only on a single task.
+- **"Select all" picks only what is showing.** In a list with done tasks hidden, it used to pick those as well.
+- **The x key no longer ticks a task that still has open subtasks** on a list page, matching the other pages.
+- **"Uncheck all" under a finished task reopens it** and the tasks above it.
+
 ## [1.18.1] — 2026-11-30 — Parents finish when nothing is left under them
 
 - **A task is now finished when you delete or move away its last open subtask,** or use "Check all" under it. Before,

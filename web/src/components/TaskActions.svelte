@@ -122,7 +122,7 @@
             <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
             <button type="button" onclick={pin}><Icon name="pin" /><span>{pinned ? 'Remove shortcut' : 'Pin as shortcut'}</span></button>
             <hr class="action-sep" />
-            {#if canSelect}<button type="button" onclick={select}><Icon name="checksquare" /><span>Select several</span></button>{/if}
+            {#if canSelect}<button type="button" onclick={select}><Icon name="checksquare" /><span>Select tasks</span></button>{/if}
             {#if !app.actionsFromDetails}<button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>{/if}
             <hr class="action-sep" />
             <button type="button" class="danger" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
