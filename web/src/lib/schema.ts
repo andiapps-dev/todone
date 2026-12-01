@@ -194,6 +194,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     description: { validate: str(0, 10000) },
     completed: { validate: boolean },
     important: { validate: boolean }, // starred; shared by everyone on the list
+    on_top: { validate: boolean }, // kept above the others at its level while open; shared by everyone on the list
     url: { validate: nullable(linkUrl) }, // a saved link (Review/Watch later), web or into another app; null = none
     due_date: { validate: nullable(date) },
     assignee: { validate: nullable(uuid) }, // who it is for (a list member's user id); null = nobody

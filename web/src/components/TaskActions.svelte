@@ -36,8 +36,8 @@
     app.version;
     if (!task || e().sortMode(task.listId) !== 'manual') return null; // only a list in its own order has a top
     const sibs = e().tasks(task.listId, task.parentId, 'manual');
-    const i = sibs.findIndex((s) => s.id === task.id);
-    return i > 0 ? i : null;
+    // Offered when something in its own group is above it; the number is its row, for Undo.
+    return e().placeInGroup(task.id) > 0 ? sibs.findIndex((s) => s.id === task.id) : null;
   });
   /** Do something to the task, then close; `say` is the message (with Undo when there is one). */
   function act(fn: () => { undo?: () => void; message?: string } | void): void {
@@ -82,6 +82,7 @@
     what(id);
   }
   const pin = (): void => andClose((id) => app.togglePinned(id));
+  const keep = (): void => andClose((id) => app.toggleOnTop(id));
   const copy = (): void => andClose((id) => app.duplicateTask(id));
   const remove = (): void => andClose((id) => app.deleteTask(id));
   function toTop(): void {
@@ -117,6 +118,7 @@
             <button type="button" onclick={done}><Icon name={task.completed ? 'undo' : 'check'} /><span>{task.completed ? 'Mark not done' : 'Mark done'}</span></button>
             <button type="button" onclick={star}><Icon name="star" /><span>{task.important ? 'Remove from Important' : 'Mark as important'}</span></button>
             <hr class="action-sep" />
+            {#if !task.completed}<button type="button" onclick={keep}><Icon name="keeptop" /><span>{task.onTop ? 'Stop keeping on top' : 'Keep on top'}</span></button>{/if}
             {#if inList && place !== null}<button type="button" onclick={toTop}><Icon name="top" /><span>Move to top</span></button>{/if}
             {#if canMove}<button type="button" onclick={() => (view = 'move')}><Icon name="move" /><span>Move…</span></button>{/if}
             <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>

@@ -62,6 +62,8 @@ export interface Task {
   description: string;
   completed: boolean;
   important: boolean;
+  /** Asked to be kept above the others at its level; it is, for as long as it is open (see keptOnTop). */
+  onTop: boolean;
   /** A saved link (Review / Watch later), or null. */
   url: string | null;
   due: string | null; // YYYY-MM-DD
@@ -121,8 +123,12 @@ const key = (type: string, id: string): string => `${type}/${id}`;
  * On the first start under a new epoch the app therefore re-fetches every list it
  * holds (the one safe way to do that; edits not yet sent are kept and re-applied).
  *   1: before 2026-11-20.  2: tasks gained `important` and `url`.  3: tasks and lists gained `trashed` (the Trash).
+ *   4: tasks gained `on_top`.
  */
-export const SCHEMA_EPOCH = 3;
+export const SCHEMA_EPOCH = 4;
+
+/** Whether a task is in the group at the top of its level. A finished one drops out until it is open again. */
+export const keptOnTop = (t: Task): boolean => t.onTop && !t.completed;
 
 /** What makes two saved links "the same page": the address without its #fragment. */
 export function linkKey(url: string): string {
@@ -552,6 +558,7 @@ export class Engine {
       description: val(r, 'description', ''),
       completed: val(r, 'completed', false),
       important: val(r, 'important', false),
+      onTop: val(r, 'on_top', false),
       url: val<string | null>(r, 'url', null),
       due: val<string | null>(r, 'due_date', null),
       assignee: val<string | null>(r, 'assignee', null),
@@ -714,16 +721,23 @@ export class Engine {
 
   private sortTasks(live: Task[], sort: SortMode): Task[] {
     const manual = (a: Task, b: Task) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    // Whatever the order, what is kept on top comes first, in that same order among itself.
+    const first = (by: (a: Task, b: Task) => number) => live.sort((a, b) => Number(keptOnTop(b)) - Number(keptOnTop(a)) || by(a, b));
     switch (sort) {
       case 'alpha':
-        return live.sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || manual(a, b));
+        return first((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || manual(a, b));
       case 'due':
-        return live.sort((a, b) => (a.due === b.due ? 0 : a.due === null ? 1 : b.due === null ? -1 : a.due < b.due ? -1 : 1) || manual(a, b));
+        return first((a, b) => (a.due === b.due ? 0 : a.due === null ? 1 : b.due === null ? -1 : a.due < b.due ? -1 : 1) || manual(a, b));
       case 'status':
-        return live.sort((a, b) => Number(a.completed) - Number(b.completed) || manual(a, b));
+        return first((a, b) => Number(a.completed) - Number(b.completed) || manual(a, b));
       default:
-        return live.sort(manual);
+        return first(manual);
     }
+  }
+
+  /** The siblings by their position keys alone: what a new position is worked out between. */
+  private byPosition(listId: string, parent: string | null): Task[] {
+    return [...(this.tree(listId).kids.get(parent ?? '') ?? [])].sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : 1));
   }
 
   /**
@@ -1101,7 +1115,7 @@ export class Engine {
 
   /** The position key that places something at `idx` among siblings (excluding `exclude`). */
   private positionAt(listId: string, parent: string | null, idx: number, exclude?: string): string | null {
-    const sib = this.tasks(listId, parent, 'manual').filter((t) => t.id !== exclude);
+    const sib = this.byPosition(listId, parent).filter((t) => t.id !== exclude);
     const i = idx < 0 || idx > sib.length ? sib.length : idx;
     try {
       if (i === 0 && sib.length > 0) return frac.before(sib[0].position); // the top: the slow-growing way (see before)
@@ -1153,6 +1167,7 @@ export class Engine {
         const id = this.addTask(made, t.title, { parent: to, index: -1, url: t.url, description: t.description });
         if (!id) continue;
         if (t.important) this.setImportant(id, true);
+        if (t.onTop) this.setOnTop(id, true);
         copy(t.id, id);
       }
     };
@@ -1425,6 +1440,7 @@ export class Engine {
       // Everything about the task has to come along: it is a copy into the other place, not a move of the row.
       if (t.url) kv.push(['url', t.url]);
       if (t.important) kv.push(['important', true]);
+      if (t.onTop) kv.push(['on_top', true]);
       if (t.repeat) {
         kv.push(['repeat', t.repeat], ['repeat_every', t.repeatEvery]);
         if (t.repeatDays.length) kv.push(['repeat_days', t.repeatDays]);
@@ -1436,7 +1452,7 @@ export class Engine {
       return id;
     };
     let index = 0; // the top of where it is going...
-    if (mode === 'copy') index = this.tasks(src.listId, src.parentId, 'manual').findIndex((t) => t.id === src.id) + 1; // ...or right after the original
+    if (mode === 'copy') index = this.byPosition(src.listId, src.parentId).findIndex((t) => t.id === src.id) + 1; // ...or right after the original
     const pos = this.positionAt(toListId, toParent, index);
     if (pos === null) throw new Error("Couldn't place the task there; try again.");
     const newId = copy(src, toParent, pos);
@@ -1720,6 +1736,15 @@ export class Engine {
   setAssignee = (id: string, userId: string | null) => this.edit(id, [['assignee', userId]]);
 
   setImportant = (id: string, on: boolean) => this.edit(id, [['important', on]]);
+  /** Keep a task above the others at its level, for everyone on the list. Its own place is remembered. */
+  setOnTop = (id: string, on: boolean) => this.edit(id, [['on_top', on]]);
+
+  /** Where a task comes within its own group (kept on top, or the rest), in the list's own order. */
+  placeInGroup(taskId: string): number {
+    const t = this.task(taskId);
+    if (!t) return -1;
+    return this.tasks(t.listId, t.parentId, 'manual').filter((s) => keptOnTop(s) === keptOnTop(t)).findIndex((s) => s.id === taskId);
+  }
   setUrl = (id: string, url: string | null) => this.edit(id, [['url', url]]);
   /** Set or clear the due date. Reminders set for "the due day" follow it (and wait, without a time, while there is no date). */
   setDue(id: string, due: string | null): void {
@@ -1814,7 +1839,15 @@ export class Engine {
     const t = this.task(taskId);
     if (!t) return false;
     this.requireEditable(t.listId);
-    const pos = this.positionAt(t.listId, t.parentId, index, taskId);
+    // `index` counts the rows as shown. A task is ordered within its own group: one dropped past the other group goes
+    // to the near end of its own.
+    const shown = this.tasks(t.listId, t.parentId, 'manual').filter((s) => s.id !== taskId);
+    const group = shown.filter((s) => keptOnTop(s) === keptOnTop(t));
+    if (group.length === 0) return true; // alone in its group: there is nothing to order
+    const i = Math.max(0, Math.min(group.length, keptOnTop(t) ? index : index - (shown.length - group.length)));
+    const places = this.byPosition(t.listId, t.parentId).filter((s) => s.id !== taskId);
+    const at = i < group.length ? places.findIndex((s) => s.id === group[i].id) : places.findIndex((s) => s.id === group[group.length - 1].id) + 1;
+    const pos = this.positionAt(t.listId, t.parentId, at, taskId);
     if (pos === null) return false;
     this.edit(taskId, [['position', pos]]);
     return true;

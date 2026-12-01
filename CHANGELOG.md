@@ -5,6 +5,11 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.19.0] — 2026-12-01 — Keep on top
+
+- **Keep on top:** hold any open task or subtask above the others in its list, several at once, for everyone who
+  shares it. Drag to order them; new tasks go below. An icon marks them.
+
 ## [1.18.3] — 2026-12-01 — Easier to read, and tested in Safari
 
 - **Easier to read in light mode:** the green and the grey are a shade darker, including on the sign-in page and in

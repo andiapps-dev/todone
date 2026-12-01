@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import type { Badge } from '../lib/whose';
   import WhoChip from './WhoChip.svelte';
   import { app, listHash } from '../app.svelte';
@@ -167,6 +168,9 @@
       <button class="task-main" onclick={activate} aria-label={label}>{@render body()}</button>
     {:else}
       <a class="task-main" href={listHash(task.listId, { zoom: task.id })} onclick={follow} aria-label={label}>{@render body()}</a>
+    {/if}
+    {#if from === undefined && task.onTop && !task.completed}
+      <span class="kept" role="img" aria-label="Kept on top" title="Kept on top"><Icon name="keeptop" size={16} /></span>
     {/if}
     {#if task.url}
       <a class="open-link" href={task.url} target={isWebLink(task.url) ? '_blank' : undefined} rel="noopener noreferrer" aria-label={`Open the link for “${task.title}”`} title={task.url}>↗</a>

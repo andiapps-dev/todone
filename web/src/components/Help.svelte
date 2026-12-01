@@ -54,6 +54,7 @@
       <li>Press and hold a task (on a computer, right-click or <b>⋯</b>) to date, move, duplicate or delete it.</li>
       <li>To change several at once, choose <b>Select tasks</b> in the list's ⋯ menu, or press and hold a task and choose it there.</li>
       <li><b>☆</b> marks a task Important.</li>
+      <li><b>Keep on top</b>, in a task's ⋯ menu, holds it above the others in its list, for everyone who shares it.</li>
       <li><b>⋯ → Sort</b> changes how you see a list, on all your devices; others on a shared list keep their own. Dragging in <b>My order</b> moves tasks for everyone.</li>
       <li>Use something a lot? Press and hold it and choose <b>Pin as shortcut</b>: it appears on the home screen (and at the left on a computer), on all your devices.</li>
       <li>Using a list again? When everything is done, <b>Start again</b> unticks it all. <b>⋯ → Duplicate list…</b> makes a fresh copy.</li>

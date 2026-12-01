@@ -79,7 +79,7 @@ describe('the quick actions are grouped, with a rule between groups', () => {
     }
     expect(parts).toEqual([
       ['Mark done', 'Mark as important'],
-      ['Move to top', 'Move…', 'Duplicate', 'Pin as shortcut'],
+      ['Keep on top', 'Move to top', 'Move…', 'Duplicate', 'Pin as shortcut'],
       ['Select tasks', 'Open details'],
       ['Delete'],
     ]);

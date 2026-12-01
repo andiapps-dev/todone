@@ -94,6 +94,10 @@ Requirements for the initial release.
 - **Done** (a collapsed section of the Today view, after Today and Overdue): what was ticked off since midnight, newest first, from the data each device already holds; unticking reopens a task.
 - **Quick actions** on any task without opening it: press and hold (touch) or right-click / the ⋯ button (desktop)
   to schedule, star, tick, duplicate, move (to any list, including the one it is in: to the top, or under any task), or delete.
+- **Keep on top**: any open task or subtask can be kept above the others at its level, several at once, from its quick
+  actions, the "This task" menu or Select tasks. It is the same for everyone on a shared list (editors set it). The kept
+  ones are ordered among themselves by dragging, come first under every sort, and new tasks go below them. A finished
+  one drops out until it is open again; a repeating one stays. Marked by an icon only.
 - **Picking several tasks** ("Select tasks", in a list's ⋯ menu and each task's quick actions): tap to pick, then tick, schedule, star, move (up a level, under another task, or to another list) or delete
   them all at once, with **Select all** for everything showing. Every action has an Undo; Escape or ✕ cancels.
 - **Repeating tasks**: a task can repeat every N days, weeks (on chosen weekdays), months (on chosen days) or years.
