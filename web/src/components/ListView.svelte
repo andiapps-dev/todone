@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { alsoDone } from '../lib/completion';
+  import { alsoDone, describeCompletion } from '../lib/completion';
   import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
   import { badgesFor, effectiveWhose, getWhose, type Whose } from '../lib/whose';
@@ -194,7 +194,7 @@
         app.goUp();
         break;
       case 'tick':
-        if (!view?.canWork) break;
+        if (!view?.canWork || (!t.completed && e.hasOpenBelow(taskId))) break; // open subtasks: a ring, nothing to tick
         app.toggleDone(taskId, !t.completed);
         app.announce(`${t.title}: ${t.completed ? 'not done' : 'done'}`);
         void focusTask(taskId);
@@ -281,6 +281,8 @@
   });
 
   const shown = $derived(view ? (hideDone ? view.rows.filter((r) => !r.task.completed) : view.rows) : []);
+  /** What "Select all" picks: what is on screen, less parents shown only to reach the filtered person's tasks. */
+  const pickable = $derived(shown.map((r) => r.task.id).filter((t) => !view?.matching || view.matching.includes(t)));
 
   const look = $derived.by(() => {
     app.version;
@@ -389,8 +391,9 @@
 
   function uncheckAll(): void {
     app.run(() => {
-      const { count, undo } = app.engine!.uncheckAll(id, zoom?.id ?? null);
-      if (count > 0) app.say(`Unchecked ${count} ${count === 1 ? 'item' : 'items'}`, () => app.run(undo));
+      const { count, reopened, undo } = app.engine!.uncheckAll(id, zoom?.id ?? null);
+      const above = describeCompletion({ next: null, also: [], reopened }, app.today());
+      if (count > 0) app.say(`Unchecked ${count} ${count === 1 ? 'item' : 'items'}${above ? `. ${above}` : ''}`, () => app.run(undo));
     });
   }
 
@@ -498,6 +501,7 @@
               {#if !zoom}<hr />{/if}
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '', bottom: addBottom }; }}>Add several…</button>{/if}
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}>{zoom ? 'Import here…' : 'Import a checklist…'}</button>{/if}
+              {#if pickable.length > 1 && !app.selecting}<button role="menuitem" onclick={() => { close(); app.startSelect(); }}>Select tasks</button>{/if}
             {/if}
             <!-- Check all, Uncheck all and Move done reach every task here, so they wait for everything to be showing. -->
             {#if view.canWork && zoom && openBelow > 0 && view.filter === 'all'}
@@ -626,7 +630,7 @@
   {/if}
 
   {#if view.canEdit && app.selecting}
-    <SelectBar showing={view.matching} />
+    <SelectBar all={pickable} />
   {:else if view.canEdit}
     {#if canAddHere}
       <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : view.addFor ? `Add a task for ${view.filter === 'me' ? 'you' : (view.people.find((p) => p.id === view.addFor)?.name ?? 'them')}` : 'Add a task'} smart voice={view.name} bottom={addBottom} onflip={view.sort === 'manual' ? flipAddBottom : undefined} onsubmit={add} onpastelist={(t) => (bulk = { text: t, bottom: addBottom })} />

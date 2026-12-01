@@ -9,9 +9,8 @@
   import MovePicker from './MovePicker.svelte';
   import Sheet from './Sheet.svelte';
 
-  /** While the list is filtered, the only tasks "Select all" may pick. */
-  // `all`: on a page across lists, what "Select all" picks (in a list it is the level the first pick is on).
-  let { showing, all }: { showing?: string[]; all?: string[] } = $props();
+  // `all`: what "Select all" picks, which is every task on screen that can be picked.
+  let { all }: { all: string[] } = $props();
 
   const e = () => app.engine!;
   const tasks = $derived.by(() => {
@@ -68,18 +67,8 @@
       return changed.length === 0 ? null : { message: want ? `Marked ${plural(changed.length, 'task', 'tasks')} important` : `Removed ${plural(changed.length, 'task', 'tasks')} from Important`, undo: () => changed.forEach((id) => e().setImportant(id, !want)) };
     });
   }
-  /** Pick every task on the level of the first one picked (its list, or the task it is under), of those showing. */
   function selectAll(): void {
-    if (all) {
-      app.selected = [...all];
-      return;
-    }
-    const first = tasks[0];
-    if (!first) return;
-    app.selected = e()
-      .tasks(first.listId, first.parentId, 'manual')
-      .map((t) => t.id)
-      .filter((id) => !showing || showing.includes(id));
+    app.selected = [...all];
   }
   function remove(): void {
     act(() => {
@@ -99,7 +88,7 @@
   <div class="sb-top">
     <button type="button" class="icon-btn" aria-label="Cancel selecting" onclick={() => app.endSelect()}><Icon name="x" /></button>
     <span class="count" aria-live="polite">{n === 0 ? 'Pick tasks' : `${n} selected`}</span>
-    <button type="button" class="link-btn" disabled={n === 0 && !all?.length} onclick={selectAll}>Select all</button>
+    <button type="button" class="link-btn" disabled={all.length === 0} onclick={selectAll}>Select all</button>
   </div>
   <div class="sb-actions">
     <button type="button" class="sb-btn" disabled={n === 0} aria-label="Mark the selected done" title="Mark done" onclick={done}><Icon name="check" /><span>Done</span></button>

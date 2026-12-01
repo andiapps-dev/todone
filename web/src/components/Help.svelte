@@ -52,7 +52,7 @@
       <li>A task with subtasks opens its own page instead; <b>Details</b> is at the top of it.</li>
       <li>To add subtasks, tap the <b>›</b> at the end of a task and type.</li>
       <li>Press and hold a task (on a computer, right-click or <b>⋯</b>) to date, move, duplicate or delete it.</li>
-      <li>To change several, press and hold one and choose <b>Select several</b>.</li>
+      <li>To change several at once, choose <b>Select tasks</b> in the list's ⋯ menu, or press and hold a task and choose it there.</li>
       <li><b>☆</b> marks a task Important.</li>
       <li><b>⋯ → Sort</b> changes how you see a list, on all your devices; others on a shared list keep their own. Dragging in <b>My order</b> moves tasks for everyone.</li>
       <li>Use something a lot? Press and hold it and choose <b>Pin as shortcut</b>: it appears on the home screen (and at the left on a computer), on all your devices.</li>

@@ -1512,9 +1512,10 @@ export class Engine {
 
   /**
    * Untick every finished task and subtask in a list (or, with `parent`, in that task and under it): a shopping list is
-   * ready to use again. Returns how many were unticked, and an undo.
+   * ready to use again. Returns how many were unticked (`reopened` names the finished tasks above `parent` that had
+   * to be reopened too), and an undo.
    */
-  uncheckAll(listId: string, parent: string | null = null): { count: number; undo: () => void } {
+  uncheckAll(listId: string, parent: string | null = null): { count: number; reopened: string[]; undo: () => void } {
     this.requireWork(listId);
     let ids: string[];
     if (parent) {
@@ -1524,12 +1525,16 @@ export class Engine {
       const tree = this.tree(listId);
       ids = [...tree.byId.values()].filter((t) => t.completed && tree.visible.get(t.id)).map((t) => t.id);
     }
-    if (ids.length === 0) return { count: 0, undo: () => {} };
-    this.commit(ids.map((id) => this.mk(TYPE_TASK, id, [['completed', false]])), listId);
+    if (ids.length === 0) return { count: 0, reopened: [], undo: () => {} };
+    // Something under a finished task is open again, so that task is not finished, and so on up.
+    const above = parent ? this.ancestors(parent).filter((a) => a.completed) : [];
+    const all = [...ids, ...above.map((a) => a.id)];
+    this.commit(all.map((id) => this.mk(TYPE_TASK, id, [['completed', false]])), listId);
     return {
       count: ids.length,
+      reopened: above.map((a) => a.title),
       undo: () => {
-        const back = ids.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, [['completed', true]]));
+        const back = all.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, [['completed', true]]));
         if (back.length) this.commit(back, listId);
       },
     };

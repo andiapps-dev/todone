@@ -105,7 +105,7 @@ describe('ticking a task on screen', () => {
     expect(ui.$('.toast')!.textContent).toContain('4 subtasks also done');
   });
 
-  it('works from Select several', async () => {
+  it('works from Select tasks', async () => {
     const t = await party();
     ui.app.startSelect(t.party);
     await ui.settle();

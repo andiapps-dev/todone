@@ -141,7 +141,7 @@ Principle: the main screens are quiet, and everything else is one tap away.
 - **Adding is at the bottom of the screen**, where a thumb reaches, and stays focused for rapid entry The microphone sits in the add bar beside the send button (its panel is rendered after the bar, because the bar is positioned with a transform, which would capture a fixed pop-up inside it), which leaves the top bar to the title, search, the bell and the menu.
 - **Icons.** The app's few action icons are drawn (`Icon.svelte`: one outline style, one stroke weight, coloured by their text) rather than emoji or text glyphs, which look different on every phone. Emoji remain only in content people chose (list icons) and a few labels.
 - **Menus** never run behind a bar fixed at the bottom (`Menu` measures the add bar or selection bar and stops above it), and a menu on a button at the bottom opens upwards (`up`), lined up with its own button (`align`).
-- **Select several** is a two-row bar: the count and cancel on top, then labelled actions. Rows hide their stars while picking but keep the star's space so nothing shifts.
+- **Select tasks** is a two-row bar: the count and cancel on top, then labelled actions. Rows hide their stars while picking but keep the star's space so nothing shifts.
 - **Where a new task goes: on top, at every level**, however it arrives (typed, voice, share sheet, extension, moved
   there), so nobody has to remember a rule and what was just added is in view. Add several and Import a checklist put
   their block on top in the order written, at each level (they insert last-first), as do several moved together; a copy
@@ -319,7 +319,7 @@ from tasks; a list is never marked complete itself.
 Deleting a task, moving it away and "Check all" can also leave a parent with nothing open under it, so each ends with
 `finishEmptied`, which walks up from there and finishes it by the same rule. Two differences from ticking: a parent
 with nothing left under it stays open, and a repeating parent is not moved on (only a tick does that). A move of
-several tasks looks once, after all of them have gone. Uncheck all is a bulk edit that does not cascade. Because
+several tasks looks once, after all of them have gone. Uncheck all does not cascade down or finish anything, but under a ticked task it reopens the tasks above. Because
 sync can still leave an open parent over finished subtasks, a row shows the ring only while something under it is
 open, and a checkbox otherwise.
 

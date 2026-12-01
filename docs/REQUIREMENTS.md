@@ -94,8 +94,8 @@ Requirements for the initial release.
 - **Done** (a collapsed section of the Today view, after Today and Overdue): what was ticked off since midnight, newest first, from the data each device already holds; unticking reopens a task.
 - **Quick actions** on any task without opening it: press and hold (touch) or right-click / the ⋯ button (desktop)
   to schedule, star, tick, duplicate, move (to any list, including the one it is in: to the top, or under any task), or delete.
-- **Picking several tasks** ("Select several"): tap to pick, then tick, schedule, star, move (up a level, under another task, or to another list) or delete
-  them all at once, with **Select all** for a whole level. Every action has an Undo; Escape or ✕ cancels.
+- **Picking several tasks** ("Select tasks", in a list's ⋯ menu and each task's quick actions): tap to pick, then tick, schedule, star, move (up a level, under another task, or to another list) or delete
+  them all at once, with **Select all** for everything showing. Every action has an Undo; Escape or ✕ cancels.
 - **Repeating tasks**: a task can repeat every N days, weeks (on chosen weekdays), months (on chosen days) or years.
   Completing it moves it to its next date instead of finishing it, unticks its subtasks and offers Undo.
 - **Assigned to** (shared lists only): a task can be given to the list owner, an editor or a helper, and a list can be
