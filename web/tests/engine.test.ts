@@ -544,10 +544,11 @@ describe('works with no server at all', () => {
     const undo = e.setAllSubtasks(t1, true);
     expect([a, b].map((id) => e.task(id)!.completed)).toEqual([true, true]);
     expect(e.task(other)!.completed).toBe(false);
-    expect(e.task(t1)!.completed).toBe(false); // the parent keeps its own status
+    expect(e.task(t1)!.completed).toBe(true); // everything under it is done, so it is too
 
     undo();
     expect([a, b].map((id) => e.task(id)!.completed)).toEqual([true, false]);
+    expect(e.task(t1)!.completed).toBe(false);
     e.setAllSubtasks(t1, false)();
     expect(e.task(a)!.completed).toBe(true);
   });

@@ -1,6 +1,7 @@
 // Moving one task or several: which rows a destination shows, and doing the move with its message and Undo. The one
 // place for this, used by the move screen (components/MovePicker.svelte) from a task's menu and from picking several.
 
+import { alsoDone } from './completion';
 import type { Engine, Task } from './engine';
 
 export interface Moved {
@@ -88,12 +89,14 @@ export function moveTasks(e: Engine, roots: string[], listId: string, parent: st
   const listName = e.listName(listId);
   const parentTitle = parent ? (e.task(parent)?.title ?? '') : '';
   const undos: (() => void)[] = [];
+  const from: (string | null)[] = []; // what they were under, looked at once they have all gone
   let reordered = 0;
   // Each lands on top, so they are moved last-first.
   for (const id of [...roots].reverse()) {
     const t = e.task(id)!;
     if (t.listId !== listId || t.parentId !== parent) {
-      undos.push(e.moveTask(id, listId, parent).undo);
+      from.push(t.parentId);
+      undos.push(e.moveTask(id, listId, parent, false).undo);
     } else if (parent === null && e.sortMode(listId) === 'manual') {
       // Already in the list itself: "top of the list" is a change of place.
       const was = e.tasks(listId, null, 'manual').findIndex((s) => s.id === id);
@@ -105,10 +108,18 @@ export function moveTasks(e: Engine, roots: string[], listId: string, parent: st
     }
   }
   if (undos.length === 0) return null;
-  const what = roots.length === 1 ? '' : ` ${count(undos.length)}`;
+  const moved = undos.length;
+  const finished = e.finishEmptied(from);
+  const what = roots.length === 1 ? '' : ` ${count(moved)}`;
   let message: string;
-  if (reordered === undos.length) message = `Moved${what} to the top`;
+  if (reordered === moved) message = `Moved${what} to the top`;
   else if (!within) message = `Moved${what} to ${listName}${parent ? `, under “${parentTitle}”` : ''}`;
   else message = parent ? `Moved${what} under “${parentTitle}”` : `Moved${what} to the top level`;
-  return { message, undo: () => [...undos].reverse().forEach((u) => u()) };
+  return {
+    message: alsoDone(message, finished.also),
+    undo: () => {
+      finished.undo();
+      [...undos].reverse().forEach((u) => u());
+    },
+  };
 }

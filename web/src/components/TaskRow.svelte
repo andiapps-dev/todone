@@ -92,9 +92,10 @@
   /**
    * A task that still has open subtasks shows a ring of how much is done instead of a checkbox: it is finished by
    * finishing what is under it, so there is nothing to tick by accident, and tapping the ring goes into the task.
-   * Once it is done it is an ordinary checked box again, so a tap reopens it.
+   * Once it is done it is an ordinary checked box again, so a tap reopens it. If nothing under it is left to do and it
+   * is still open (a repeating task, or two devices that disagreed), it has a checkbox too, or it could not be ticked.
    */
-  const ring = $derived(kidCount > 0 && !task.completed);
+  const ring = $derived(kidCount > 0 && !task.completed && progress.done < progress.total);
   const showDue = $derived(task.due !== null && (task.due !== headingDay || !!task.repeat));
   const hasMeta = $derived(from !== undefined || !!extra || assignee !== '' || showDue || remindAt !== null || task.url !== null);
   const site = $derived(task.url ? linkLabel(task.url) : '');

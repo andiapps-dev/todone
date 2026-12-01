@@ -28,7 +28,7 @@ export function onViewKey(ev: KeyboardEvent): void {
       app.zoomInto(t.listId, id);
       break;
     case 'tick':
-      if (!e.canWork(t.listId) || (!t.completed && e.tasks(t.listId, id).length > 0)) break; // open subtasks: a ring, nothing to tick
+      if (!e.canWork(t.listId) || (!t.completed && e.hasOpenBelow(id))) break; // open subtasks: a ring, nothing to tick
       app.toggleDone(id, !t.completed);
       app.announce(`${t.title}: ${t.completed ? 'not done' : 'done'}`);
       focus(at);

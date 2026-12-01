@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { alsoDone } from '../lib/completion';
   import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
   import { badgesFor, effectiveWhose, getWhose, type Whose } from '../lib/whose';
@@ -382,7 +383,7 @@
       const n = app.engine!.descendants(parent).filter((t) => !t.completed).length;
       if (n === 0) return;
       const undo = app.engine!.setAllSubtasks(parent, true);
-      app.say(`Checked ${n} subtask${n === 1 ? '' : 's'}`, () => app.run(undo));
+      app.say(alsoDone(`Checked ${n} subtask${n === 1 ? '' : 's'}`, undo.also), () => app.run(undo));
     });
   }
 

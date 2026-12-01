@@ -13,7 +13,7 @@ import { isLaunch, placeKey, planRestore, worthRemembering } from './lib/place';
 import { parseShare, type SharePayload } from './lib/share';
 import { flushSays, SayQueue, takeVoiceResume } from './lib/say';
 import { saveSharePref } from './lib/sharepref';
-import { describeCompletion } from './lib/completion';
+import { alsoDone, describeCompletion } from './lib/completion';
 import { describeAssignedToMe, describeOthersDone, showOthersDone } from './lib/othersdone';
 import type { OthersDone } from './lib/engine';
 import type { Spoken } from './lib/spoken';
@@ -477,8 +477,9 @@ class App {
     if (!e || !t) return;
     const below = e.descendants(taskId).length;
     this.run(() => {
-      e.deleteTask(taskId);
-      this.say(below > 0 ? `Deleted “${t.title}” and ${below} subtask${below === 1 ? '' : 's'}` : `Deleted “${t.title}”`, () => this.run(() => e.restoreTask(taskId)));
+      const undo = e.deleteTask(taskId);
+      const message = below > 0 ? `Deleted “${t.title}” and ${below} subtask${below === 1 ? '' : 's'}` : `Deleted “${t.title}”`;
+      this.say(alsoDone(message, undo.also), () => this.run(undo));
     });
   }
 

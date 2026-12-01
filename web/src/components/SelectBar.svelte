@@ -2,7 +2,7 @@
   // The bar at the bottom while picking several tasks: what can be done to all of them at once. Every action has
   // an Undo, and finishing one ends the selection.
   import { app } from '../app.svelte';
-  import { describeCompletion } from '../lib/completion';
+  import { alsoDone, describeCompletion } from '../lib/completion';
   import Icon from './Icon.svelte';
   import DateMenu from './DateMenu.svelte';
   import Menu from './Menu.svelte';
@@ -85,7 +85,7 @@
     act(() => {
       const list = ids();
       const undo = e().deleteMany(list);
-      return { message: `Deleted ${plural(list.length, 'task', 'tasks')}`, undo };
+      return { message: alsoDone(`Deleted ${plural(list.length, 'task', 'tasks')}`, undo.also), undo };
     });
   }
   function key(ev: KeyboardEvent): void {

@@ -314,8 +314,14 @@ data can have a ticked grandparent over an open parent). `addTask` reopens ticke
 the same way. It returns the titles it changed (`also`, `reopened`) and one combined `undo`; `lib/completion.ts` words the toast, which stays silent for a plain tick. These are
 ordinary edits, so nothing about sync changes: if two devices disagree (a child added while the last one is ticked) the
 per-field merge decides and the next tick or add corrects it. Done lists, completed groups and counts stay derived
-from tasks; a list is never marked complete itself. Check all / Uncheck all are deliberately left as bulk edits that do
-not cascade.
+from tasks; a list is never marked complete itself.
+
+Deleting a task, moving it away and "Check all" can also leave a parent with nothing open under it, so each ends with
+`finishEmptied`, which walks up from there and finishes it by the same rule. Two differences from ticking: a parent
+with nothing left under it stays open, and a repeating parent is not moved on (only a tick does that). A move of
+several tasks looks once, after all of them have gone. Uncheck all is a bulk edit that does not cascade. Because
+sync can still leave an open parent over finished subtasks, a row shows the ring only while something under it is
+open, and a checkbox otherwise.
 
 **Moving, copying and re-parenting are one routine.** A task's list and parent are fixed at creation, so moving it
 to another list, putting it under another task (`moveUnder`, which also brings a subtask back to the top level), and

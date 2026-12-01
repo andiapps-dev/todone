@@ -424,7 +424,7 @@ describe('the details of a nested task', () => {
     await ui.clickText('[role="menuitem"]', 'Check all');
     expect(ui.$('.toast')!.textContent).toContain('Checked 6 subtasks');
     expect(ui.app.engine!.progress(t.party)).toEqual({ done: 6, total: 6 });
-    expect(ui.app.engine!.task(t.party)!.completed).toBe(false); // not the task itself
+    expect(ui.app.engine!.task(t.party)!.completed).toBe(true); // everything under it is done, so it is too
     expect(ui.app.engine!.task(t.other)!.completed).toBe(false); // nor anything outside it
     await ui.click(ui.$('.toast .link'));
     expect(ui.app.engine!.progress(t.party).done).toBe(0);

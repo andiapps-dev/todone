@@ -193,17 +193,18 @@ describe('the list page, as a helper', () => {
     expect(items).toContain('Copy list');
   });
 
-  it('Check all is in the menu of a task with open subtasks, ticks only what is under it, and is undone', async () => {
+  it('Check all is in the menu of a task with open subtasks, ticks what is under it and so the task, and is undone', async () => {
     await asRole('helper');
     await ui.go(`#/l/${LIST}/z/${SPRING}`);
     const items = await menuItems();
     expect(items.some((i) => i.startsWith('Check all'))).toBe(true);
     await ui.clickText('[role="menuitem"]', 'Check all');
     expect(ui.app.engine!.task(WINDOWS)!.completed).toBe(true);
-    expect(ui.app.engine!.task(SPRING)!.completed).toBe(false);
+    expect(ui.app.engine!.task(SPRING)!.completed).toBe(true); // everything under it is done, which a helper may tick
     expect((await sentTaskChanges()).every((c) => c.fields.every((f) => HELPER_TASK_FIELDS.has(f)))).toBe(true);
     await ui.click(ui.$('.toast .link'));
     expect(ui.app.engine!.task(WINDOWS)!.completed).toBe(false);
+    expect(ui.app.engine!.task(SPRING)!.completed).toBe(false);
   });
 
   it('says it is shared with them as a helper', async () => {
