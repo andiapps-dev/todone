@@ -30,7 +30,7 @@ const openMenu = () => ui.click(ui.$('button[aria-label="List options"]'));
 
 describe('the list menu inside a task says what it acts on', () => {
   /** What is folded under "List options". */
-  const folded = () => ui.$$('.menu > details.menu-sub > *').map((el) => el.textContent!.replace(/\s+/g, ' ').trim());
+  const folded = () => ui.$$('.menu > .menu-sub > .menu-sub-body > *').map((el) => el.textContent!.replace(/\s+/g, ' ').trim());
 
   it('has the task\'s own actions, then its subtasks, with the list\'s folded away under List options', async () => {
     const t = await plan();
@@ -43,9 +43,9 @@ describe('the list menu inside a task says what it acts on', () => {
     expect(m.slice(task + 1, subs)).toEqual(['Mark done', 'Mark as important', 'Move…', 'Duplicate', 'Pin as shortcut', 'Delete', ...(m[subs - 1] === '—' ? ['—'] : [])]);
     const level = m.slice(subs);
     for (const x of ['Add several…', 'Import here…', 'Clear done (2)']) expect(level).toContain(x); // the two done subtasks of ToDone, not the list's three
-    const options = ui.$<HTMLDetailsElement>('.menu > details.menu-sub')!;
-    expect(options.open).toBe(false);
-    expect(options.querySelector('summary')!.textContent).toBe('List options');
+    const head = ui.$('.menu > .menu-sub > .menu-sub-head')!;
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(head.textContent).toBe('List options');
     const rest = folded();
     expect(rest).toContain('Whole list “Tech Projects”');
     for (const x of ['Share & people', 'Copy list', 'Pin to top', 'Archive list', 'Delete list']) expect(rest).toContain(x);

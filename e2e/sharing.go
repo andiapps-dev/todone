@@ -61,9 +61,11 @@ func click(ctx context.Context, js string) {
 }
 
 // menuItem opens the list's ⋯ menu and taps the item with this text.
+// menuItem opens the list's menu and clicks one thing in it. The headings that only open a part of it ("Sort: My
+// order") are passed over, or asking for "My order" would press the heading.
 func menuItem(ctx context.Context, text string) {
 	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
-	click(ctx, `[...document.querySelectorAll('.menu button')].find(b => b.textContent.trim().includes(`+fmt.Sprintf("%q", text)+`))`)
+	click(ctx, `[...document.querySelectorAll('.menu button:not(.menu-sub-head)')].find(b => b.textContent.trim().includes(`+fmt.Sprintf("%q", text)+`))`)
 }
 
 func pageText(ctx context.Context) string {

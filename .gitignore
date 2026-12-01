@@ -4,3 +4,4 @@ web/node_modules/
 static/app/
 /coverage/
 web/coverage/
+web-safari/node_modules/

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { alsoDone, describeCompletion } from '../lib/completion';
+  import MenuSub from './MenuSub.svelte';
   import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
   import { badgesFor, effectiveWhose, getWhose, type Whose } from '../lib/whose';
@@ -487,14 +488,13 @@
                done tasks) and the rest on the whole list. Say which, so "Clear done" is never a guess. -->
           {#snippet head()}
             <button role="menuitem" onclick={() => { close(); showPeople = true; }}>{view.role === 'owner' ? 'Share & people' : 'People'}</button>
-            <details class="menu-sub">
-              <summary>Sort: {SORTS.find((s) => s.mode === view.sort)?.label}</summary>
+            <MenuSub label={`Sort: ${SORTS.find((s) => s.mode === view.sort)?.label}`}>
               {#each SORTS as s (s.mode)}
                 <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
                   <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
                 </button>
               {/each}
-            </details>
+            </MenuSub>
           {/snippet}
           {#snippet level()}
             {#if view.canEdit}
@@ -555,12 +555,11 @@
               {@render level()}
             {/if}
             <hr />
-            <details class="menu-sub">
-              <summary>List options</summary>
+            <MenuSub label="List options">
               <div class="menu-label scope">Whole list “{view.name}”</div>
               {@render head()}
               {@render tail()}
-            </details>
+            </MenuSub>
           {:else}
             {@render head()}
             {@render level()}

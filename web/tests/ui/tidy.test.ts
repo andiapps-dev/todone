@@ -42,14 +42,15 @@ describe('a list and a task in it', () => {
   it('keeps the sort choices inside one menu item that names the one in use', async () => {
     await inList();
     await ui.click(ui.$('button[aria-label="List options"]'));
-    const sort = ui.$<HTMLDetailsElement>('.menu details.menu-sub')!;
-    expect(sort.open).toBe(false);
-    expect(sort.querySelector('summary')!.textContent).toBe('Sort: My order');
-    await ui.click(sort.querySelector('summary'));
-    expect(sort.open).toBe(true);
+    const head = ui.$('.menu .menu-sub-head')!;
+    const body = ui.$('.menu .menu-sub-body')!;
+    expect(head.textContent).toBe('Sort: My order');
+    expect([head.getAttribute('aria-expanded'), body.hidden]).toEqual(['false', true]);
+    await ui.click(head);
+    expect([head.getAttribute('aria-expanded'), body.hidden]).toEqual(['true', false]);
     await ui.click(ui.find('.menu-sub [role="menuitemradio"]', 'Due date'));
     await ui.click(ui.$('button[aria-label="List options"]'));
-    expect(ui.$('.menu details.menu-sub summary')!.textContent).toBe('Sort: Due date');
+    expect(ui.$('.menu .menu-sub-head')!.textContent).toBe('Sort: Due date');
   });
 });
 

@@ -73,6 +73,7 @@ it is shown in the web app's account menu, the phone app's home and Admin screen
 ./test-web.sh    # web unit tests and screen tests
 ./coverage.sh    # test coverage for both, with a floor that can only go up (docs/TESTING.md)
 ./e2e.sh         # drives the real app in headless Chrome (E2E_ONLY=voice for one section)
+./safari.sh      # the app in Safari's engine (WebKit) as an iPhone and a Mac, with accessibility checks
 ./build.sh       # builds and pushes the server image: only run it to deploy
 ```
 

@@ -126,7 +126,7 @@ describe('any date, from anywhere', () => {
     await ui.clickText('.pick-several', 'Select');
     ui.app.selected = [eggs, milk];
     await ui.settle();
-    await ui.click(ui.$('button[aria-label="Schedule the selected tasks"]'));
+    await ui.click(ui.$('button[aria-label="Date: schedule the selected tasks"]'));
     await pick(ui.$('.select-bar .menu-pick input'), day(9));
     expect([e.task(eggs)!.due, e.task(milk)!.due]).toEqual([day(9), day(9)]);
   });

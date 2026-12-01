@@ -9,7 +9,7 @@
 <header class="topbar" class:stacked class:sub>
   {#if back}<a class="icon-btn back-btn" href={back} aria-label="Back">‹</a>{/if}
   {#if brand}
-    <a class="brand" href="#/" aria-label="All lists">To<span>Done</span></a>
+    <a class="brand" href="#/" aria-label="ToDone: all lists">To<span>Done</span></a>
   {:else}
     <h1 class="bar-title" class:long={title.length > 16}>{#if icon}<span class="bar-icon" aria-hidden="true">{icon}</span>{/if}{title}</h1>
   {/if}

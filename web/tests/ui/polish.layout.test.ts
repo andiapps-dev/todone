@@ -117,11 +117,11 @@ describe('the bar for picking several tasks', () => {
 
   it('opens its menus upwards (the bar is at the bottom of the screen), each lined up with its own button', async () => {
     await picking();
-    await ui.click(ui.$('.select-bar button[aria-label="Schedule the selected tasks"]'));
+    await ui.click(ui.$('.select-bar button[aria-label="Date: schedule the selected tasks"]'));
     const date = ui.$('.select-bar .menu')!;
     expect(date.classList.contains('up')).toBe(true);
     expect(date.classList.contains('left')).toBe(true); // a button on the left edge must not send its menu off the left of the screen
-    await ui.click(ui.$('.select-bar button[aria-label="Schedule the selected tasks"]')); // close it
+    await ui.click(ui.$('.select-bar button[aria-label="Date: schedule the selected tasks"]')); // close it
     // Move is not a menu: it opens the same screen as moving one task does (see movepicker.test.ts).
     await ui.click(ui.$('.select-bar button[aria-label="Move the selected tasks"]'));
     expect(ui.$('.select-bar .menu')).toBeNull();
