@@ -323,6 +323,12 @@ several tasks looks once, after all of them have gone. Uncheck all does not casc
 sync can still leave an open parent over finished subtasks, a row shows the ring only while something under it is
 open, and a checkbox otherwise.
 
+**Keep on top** is a boolean on the task (`on_top`), not a position. Display order puts `onTop && !completed` first under
+every sort (`keptOnTop`); positions are untouched, so a task returns to its place when released and the flag survives
+ticking and unticking. Position arithmetic therefore reads siblings by position alone (`byPosition`), never in display
+order, and `reorder` translates a row number into a place within the task's own group. Editors only (a helper may not
+reorder).
+
 **Moving, copying and re-parenting are one routine.** A task's list and parent are fixed at creation, so moving it
 to another list, putting it under another task (`moveUnder`, which also brings a subtask back to the top level), and
 duplicating it (`duplicate`) all go through `Engine.relocate`: write a copy of the branch at the new place, then (for a

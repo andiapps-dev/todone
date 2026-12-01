@@ -809,3 +809,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
   li.task.tree > .task-line { gap: 8px; padding-right: 8px; }
   .zoom-go, .zoom-gap { width: 24px; }
 }
+
+/* A task kept on top of its level: the icon is all that marks it. */
+.kept { display: inline-flex; flex: none; color: var(--accent); padding: 0 4px; }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { alsoDone, describeCompletion } from '../lib/completion';
   import MenuSub from './MenuSub.svelte';
+  import { keptOnTop } from '../lib/engine';
   import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
   import { badgesFor, effectiveWhose, getWhose, type Whose } from '../lib/whose';
@@ -225,6 +226,8 @@
         if (!view?.canEdit || view.sort !== 'manual' || hideDone || view.filter !== 'all') break; // only where what is on screen is every task, in your own order
         const to = at + act.by;
         if (to < 0 || to >= rows.length) break;
+        const other = e.task(rows[to].dataset.id!);
+        if (other && keptOnTop(other) !== keptOnTop(t)) break; // kept on top and the rest are ordered separately
         app.run(() => {
           if (!e.reorder(taskId, to)) app.say("Couldn't move that task; try again.");
         });
@@ -545,6 +548,7 @@
             {/if}
             {#if view.canEdit}
               <button role="menuitem" onclick={() => { close(); app.run(() => app.engine!.setImportant(zoom.id, !zoom.important)); }}>{zoom.important ? 'Remove from Important' : 'Mark as important'}</button>
+              {#if !zoom.completed}<button role="menuitem" onclick={() => { close(); app.toggleOnTop(zoom.id); }}>{zoom.onTop ? 'Stop keeping on top' : 'Keep on top'}</button>{/if}
               <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id, 'move'); }}>Move…</button>
               <button role="menuitem" onclick={() => { close(); app.duplicateTask(zoom.id); }}>Duplicate</button>
               <button role="menuitem" onclick={() => { close(); app.togglePinned(zoom.id); }}>{zoomPinned ? 'Remove shortcut' : 'Pin as shortcut'}</button>

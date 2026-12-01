@@ -99,3 +99,14 @@ test('nothing makes the page scroll sideways', async ({ page }) => {
     expect(over, hash || 'the list').toBeLessThanOrEqual(0);
   }
 });
+
+test('keeps tasks on top, and the bar for selected tasks fits the screen', async ({ page }) => {
+  await newList(page, ['third', 'second', 'first']);
+  await listMenu(page, 'Select tasks');
+  await row(page, 'third').locator('input.select').check();
+  const over = await page.locator('.select-bar').evaluate((bar) => [...bar.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().right > innerWidth || b.getBoundingClientRect().left < 0).length);
+  expect(over, 'buttons off the screen').toBe(0);
+  await page.getByRole('button', { name: /^On top/ }).click();
+  await expect(page.locator('ul.tasks > li.task .title').first()).toHaveText('third');
+  await expect(row(page, 'third').getByRole('img', { name: 'Kept on top' })).toBeVisible();
+});

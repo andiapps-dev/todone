@@ -24,6 +24,8 @@
     return tasks.length > 0 && e().moveTargets(tasks[0]!.listId, true).length > 0;
   });
   let moving = $state(false);
+  const open = $derived(tasks.filter((t) => !t!.completed));
+  const allKept = $derived(open.length > 0 && open.every((t) => t!.onTop));
   const allStarred = $derived(tasks.length > 0 && tasks.every((t) => t!.important));
   const plural = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`;
 
@@ -67,6 +69,14 @@
       return changed.length === 0 ? null : { message: want ? `Marked ${plural(changed.length, 'task', 'tasks')} important` : `Removed ${plural(changed.length, 'task', 'tasks')} from Important`, undo: () => changed.forEach((id) => e().setImportant(id, !want)) };
     });
   }
+  function keep(): void {
+    const want = !allKept;
+    act(() => {
+      const changed = open.filter((t) => t!.onTop !== want).map((t) => t!.id);
+      for (const id of changed) e().setOnTop(id, want);
+      return changed.length === 0 ? null : { message: want ? `Kept ${plural(changed.length, 'task', 'tasks')} on top` : `No longer keeping ${plural(changed.length, 'task', 'tasks')} on top`, undo: () => changed.forEach((id) => e().setOnTop(id, !want)) };
+    });
+  }
   function selectAll(): void {
     app.selected = [...all];
   }
@@ -99,6 +109,7 @@
       {/snippet}
     </Menu>
     <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Not important: remove the selected from Important' : 'Mark the selected as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Not important' : 'Important'}</span></button>
+    <button type="button" class="sb-btn" disabled={open.length === 0} aria-pressed={allKept} aria-label={allKept ? 'Not on top: stop keeping the selected on top' : 'On top: keep the selected tasks on top'} onclick={keep}><Icon name="keeptop" /><span>{allKept ? 'Not on top' : 'On top'}</span></button>
     <button type="button" class="sb-btn" disabled={!canMove} aria-label="Move the selected tasks" onclick={() => (moving = true)}><Icon name="move" /><span>Move</span></button>
     <button type="button" class="sb-btn danger" disabled={n === 0} aria-label="Delete the selected tasks" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
   </div>

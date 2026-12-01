@@ -462,6 +462,17 @@ class App {
     });
   }
 
+  /** Keep a task on top of its level, or stop. */
+  toggleOnTop(taskId: string): void {
+    this.run(() => {
+      const t = this.engine!.task(taskId);
+      if (!t) return;
+      const on = !t.onTop;
+      this.engine!.setOnTop(taskId, on);
+      this.say(on ? 'Kept on top' : 'No longer kept on top', () => this.run(() => this.engine!.setOnTop(taskId, !on)));
+    });
+  }
+
   /** A copy of a task (and what is under it) right after it, with an Undo. */
   duplicateTask(taskId: string): void {
     this.run(() => {

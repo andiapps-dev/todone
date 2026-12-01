@@ -73,8 +73,7 @@ export function topWouldMove(e: Engine, roots: string[], listId: string): boolea
   if (commonList(e, roots) !== listId) return true;
   if (roots.some((id) => e.task(id)!.parentId !== null)) return true;
   if (e.sortMode(listId) !== 'manual') return false; // a sorted list has no top of your own choosing
-  const first = e.tasks(listId, null, 'manual').slice(0, roots.length).map((t) => t.id);
-  return !roots.every((id) => first.includes(id));
+  return !roots.every((id) => e.placeInGroup(id) < roots.length);
 }
 
 const count = (n: number): string => `${n} tasks`;
@@ -100,7 +99,7 @@ export function moveTasks(e: Engine, roots: string[], listId: string, parent: st
     } else if (parent === null && e.sortMode(listId) === 'manual') {
       // Already in the list itself: "top of the list" is a change of place.
       const was = e.tasks(listId, null, 'manual').findIndex((s) => s.id === id);
-      if (was > 0) {
+      if (e.placeInGroup(id) > 0) {
         e.reorder(id, 0);
         undos.push(() => e.reorder(id, was));
         reordered++;

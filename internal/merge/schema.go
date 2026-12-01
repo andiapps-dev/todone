@@ -76,6 +76,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"description": {Validate: str(0, 10000)},
 		"completed":   {Validate: boolean},
 		"important":   {Validate: boolean},           // starred; shared by everyone on the list
+		"on_top":      {Validate: boolean},           // kept above the others at its level while open; shared too
 		"url":         {Validate: nullable(linkURL)}, // a saved link (Review/Watch later), web or into another app; null = none
 		"due_date":    {Validate: nullable(date)},
 		"assignee":    {Validate: nullable(uuid)}, // who it is for (a list member's id); null = nobody
@@ -143,7 +144,7 @@ var HelperTaskFields = map[string]bool{"completed": true, "assignee": true, "due
 
 // HelperDeniedTaskFields are the task fields a helper may not write (see HelperTaskFields).
 var HelperDeniedTaskFields = map[string]bool{
-	"list_id": true, "parent_id": true, "title": true, "important": true, "url": true, "repeat": true, "repeat_every": true,
+	"list_id": true, "parent_id": true, "title": true, "important": true, "on_top": true, "url": true, "repeat": true, "repeat_every": true,
 	"repeat_days": true, "position": true, "deleted": true, "trashed": true,
 }
 
