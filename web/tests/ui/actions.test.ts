@@ -178,7 +178,7 @@ describe('picking several tasks', () => {
 
   it('schedules them together', async () => {
     const { e, id } = await selecting(['A', 'B', 'C'], ['A', 'B']);
-    await ui.click(ui.$('.select-bar button[aria-label="Schedule the selected tasks"]'));
+    await ui.click(ui.$('.select-bar button[aria-label="Date: schedule the selected tasks"]'));
     await ui.clickText('[role="menuitem"]', 'Tomorrow');
     expect(e.tasks(id, null).map((t) => t.due !== null)).toEqual([true, true, false]);
     expect(ui.$('.toast')!.textContent).toContain('Scheduled 2 tasks');
@@ -190,7 +190,7 @@ describe('picking several tasks', () => {
     expect(e.tasks(id, null).every((t) => t.important)).toBe(true);
     ui.app.startSelect(e.tasks(id, null)[0].id);
     await ui.settle();
-    expect(ui.$('.select-bar button[aria-label="Remove the selected from Important"]')).not.toBeNull();
+    expect(ui.$('.select-bar button[aria-label="Not important: remove the selected from Important"]')).not.toBeNull();
   });
 
   it('moves them to another list together', async () => {

@@ -92,13 +92,13 @@
   </div>
   <div class="sb-actions">
     <button type="button" class="sb-btn" disabled={n === 0} aria-label="Mark the selected done" title="Mark done" onclick={done}><Icon name="check" /><span>Done</span></button>
-    <Menu label="Schedule the selected tasks" triggerClass="sb-btn" up align="left">
+    <Menu label="Date: schedule the selected tasks" triggerClass="sb-btn" up align="left">
       {#snippet trigger()}<Icon name="calendar" /><span>Date</span>{/snippet}
       {#snippet children(close)}
         <DateMenu {close} disabled={n === 0} none onpick={schedule} />
       {/snippet}
     </Menu>
-    <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Remove the selected from Important' : 'Mark the selected as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Not important' : 'Important'}</span></button>
+    <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Not important: remove the selected from Important' : 'Mark the selected as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Not important' : 'Important'}</span></button>
     <button type="button" class="sb-btn" disabled={!canMove} aria-label="Move the selected tasks" onclick={() => (moving = true)}><Icon name="move" /><span>Move</span></button>
     <button type="button" class="sb-btn danger" disabled={n === 0} aria-label="Delete the selected tasks" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
   </div>

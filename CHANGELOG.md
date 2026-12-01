@@ -5,6 +5,14 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.18.3] — 2026-12-01 — Easier to read, and tested in Safari
+
+- **Easier to read in light mode:** the green and the grey are a shade darker, including on the sign-in page and in
+  the browser extension.
+- **The list's ⋯ menu works properly with screen readers:** "Sort" and "List options" open as menu items.
+- **Voice control can press "Date", "Not important" and "ToDone"** by the words on them.
+- Releases are now also tested in Safari's engine, with automatic accessibility checks.
+
 ## [1.18.2] — 2026-11-30 — Select tasks in the list menu
 
 - **"Select several" is now "Select tasks", and it is in the list's ⋯ menu too,** not only on a single task.

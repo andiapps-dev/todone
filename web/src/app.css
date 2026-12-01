@@ -5,8 +5,8 @@
   --line: #e7eaef;
   --line-strong: #c6ccd6;
   --fg: #101828;
-  --dim: #667085;
-  --accent: #16a34a;
+  --dim: #5d667a;
+  --accent: #147a3a; /* dark enough to read as text on every light background, and for white on it (4.5:1) */
   --accent-fg: #ffffff;
   --accent-soft: #e7f6ec;
   --bad: #d92d20;
@@ -767,11 +767,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .connect .inline-add input { padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--fg); }
 .connect .inline-add input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* A menu item that opens its own choices (Sort). */
-.menu-sub summary { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer; list-style: none; }
-.menu-sub summary::-webkit-details-marker { display: none; }
-.menu-sub summary::after { content: '›'; margin-left: auto; padding-left: 12px; color: var(--dim); }
-.menu-sub[open] summary::after { content: '⌄'; }
-.menu-sub summary:hover { background: var(--bg); }
+.menu-sub .menu-sub-head { display: flex; align-items: center; width: 100%; }
+.menu-sub .menu-sub-head::after { content: '›'; margin-left: auto; padding-left: 12px; color: var(--dim); }
+.menu-sub.open .menu-sub-head::after { content: '⌄'; }
 /* Recent activity: the line that says whose changes are shown while the filters are folded away. */
 .act-note { margin: 0 4px 4px; }
 .device-off { margin: -6px 0 0 36px; color: var(--bad); }
