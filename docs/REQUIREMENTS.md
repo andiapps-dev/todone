@@ -85,7 +85,8 @@ Requirements for the initial release.
   without losing any of that.
 - **Parents and subtasks stay in step**: ticking a task ticks everything open under it, and unticking it unticks
   everything under it. Ticking the last open subtask also ticks the task it belongs to (and so on up the levels);
-  unticking a subtask, or adding a new one, reopens a ticked parent. The toast says what else changed ("4 subtasks also
+  unticking a subtask, or adding a new one, reopens a ticked parent. Deleting or moving away the last open subtask,
+  or checking all under a task, finishes it too (not a repeating one). The toast says what else changed ("4 subtasks also
   done", "“Party” also done", "“Party” reopened") with one Undo for all of it. A repeating task moves to its next date
   instead. Lists are never marked complete this way. The rule is an invariant of the data (a task that has live
   subtasks, all done, is done; repeating tasks excepted): migration 011 applied it once to data written before it

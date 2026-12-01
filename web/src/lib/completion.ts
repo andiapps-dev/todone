@@ -23,6 +23,11 @@ const quoted = (titles: string[]): string => {
 
 const subtasks = (n: number): string => `${n} subtask${n === 1 ? '' : 's'}`;
 
+/** `message`, followed by the parent tasks that were finished along with it, if any. */
+export function alsoDone(message: string, also: string[]): string {
+  return also.length > 0 ? `${message}. ${quoted([...new Set(also)])} also done` : message;
+}
+
 export function describeCompletion(r: CompletionResult, today: string): string | null {
   if (r.next !== null) {
     const moved = r.remindersMoved ? ` · reminder${r.remindersMoved === 1 ? '' : 's'} moved` : '';

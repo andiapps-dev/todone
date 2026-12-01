@@ -28,6 +28,9 @@ import { buildActivity, taskWho, type ActivityEvent, type TaskWho } from './acti
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'signedOut' | 'error';
 
+/** Calling it takes the action back. `also` names the parent tasks that were finished because of it. */
+export type Undo = (() => void) & { also: string[] };
+
 export interface Status {
   state: SyncState;
   /** Changes made on this device that the server has not acknowledged yet. */
@@ -1246,16 +1249,57 @@ export class Engine {
    * Delete several tasks at once (soft delete); returns an undo. They go to the Trash, unless `trash` is false: that is
    * for taking back what the app itself just added (Undo of an import), which was never anyone's to restore.
    */
-  deleteMany(ids: string[], trash = true): () => void {
+  deleteMany(ids: string[], trash = true): Undo {
     const live = ids.filter((id) => this.task(id));
-    if (live.length === 0) return () => {};
+    if (live.length === 0) return Object.assign(() => {}, { also: [] });
     const listId = this.task(live[0])!.listId;
     this.requireEditable(listId);
+    const parents = live.map((id) => this.task(id)!.parentId);
     this.commit(live.map((id) => this.mk(TYPE_TASK, id, trash ? [['deleted', true], ['trashed', true]] : [['deleted', true]])), listId);
-    return () => {
-      const back = live.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, trash ? [['deleted', false], ['trashed', false]] : [['deleted', false]]));
-      if (back.length) this.commit(back, listId);
+    const finished = this.finishEmptied(parents);
+    return Object.assign(
+      () => {
+        finished.undo();
+        const back = live.filter((id) => this.task(id)).map((id) => this.mk(TYPE_TASK, id, trash ? [['deleted', false], ['trashed', false]] : [['deleted', false]]));
+        if (back.length) this.commit(back, listId);
+      },
+      { also: finished.also },
+    );
+  }
+
+  /**
+   * Something has just left from under these tasks (deleted or moved away), or everything under them was checked at
+   * once. A task whose subtasks are now all done is done itself, and so on up, the same rule as ticking the last one.
+   * One with nothing left under it stays open, and so does a repeating one: only a tick moves it to its next date.
+   */
+  finishEmptied(parents: (string | null)[]): { also: string[]; undo: () => void } {
+    const done: string[] = [];
+    const also: string[] = [];
+    for (const start of parents) {
+      let cur = start === null ? undefined : this.task(start);
+      while (cur && !cur.deleted) {
+        if (!cur.completed) {
+          const kids = this.tasks(cur.listId, cur.id);
+          if (cur.repeat || kids.length === 0 || kids.some((k) => !k.completed)) break;
+          this.edit(cur.id, [['completed', true]]);
+          done.push(cur.id);
+          also.push(cur.title);
+        }
+        cur = cur.parentId === null ? undefined : this.task(cur.parentId);
+      }
+    }
+    return {
+      also,
+      undo: () => {
+        for (const id of done) if (this.task(id)) this.edit(id, [['completed', false]]);
+      },
     };
+  }
+
+  /** Whether anything under a task is still to do. Such a task is finished by finishing that, so it has no checkbox. */
+  hasOpenBelow(id: string): boolean {
+    const p = this.progress(id);
+    return p.done < p.total;
   }
 
   /**
@@ -1276,10 +1320,10 @@ export class Engine {
    * lands at the top of the other list, or at the top of the subtasks of `toParent` (a task in that list) when given.
    * Returns the new task's id and an undo.
    */
-  moveTask(taskId: string, toListId: string, toParent: string | null = null): { id: string; undo: () => void } {
+  moveTask(taskId: string, toListId: string, toParent: string | null = null, finish = true): { id: string; undo: () => void; also: string[] } {
     const src = this.task(taskId);
     if (!src || src.deleted) throw new Error('unknown task');
-    if (src.listId === toListId) return this.moveUnder(taskId, toParent); // the same list: only the place within it changes
+    if (src.listId === toListId) return this.moveUnder(taskId, toParent, finish); // the same list: only the place within it changes
     this.requireEditable(src.listId);
     this.requireEditable(toListId);
     if (!this.listIds().includes(toListId)) throw new Error('that list is not available');
@@ -1288,7 +1332,7 @@ export class Engine {
       if (!p || p.deleted || p.listId !== toListId) throw new Error('that task is not available');
       if (this.depth(toParent) + 1 + this.height(taskId) > MAX_TASK_DEPTH) throw new Error(`tasks can be nested at most ${MAX_TASK_DEPTH} levels deep`);
     }
-    return this.relocate(src, toListId, toParent, 'move');
+    return this.relocate(src, toListId, toParent, 'move', finish);
   }
 
   /** How many levels the task's own branch has below it (0 for a task with nothing under it). */
@@ -1338,7 +1382,7 @@ export class Engine {
    * `null`. A task's parent is fixed at creation, so like a move between lists this copies the branch to its new
    * place and removes the original, with an undo. Refuses a place inside its own branch, or one too deep.
    */
-  moveUnder(taskId: string, newParent: string | null): { id: string; undo: () => void } {
+  moveUnder(taskId: string, newParent: string | null, finish = true): { id: string; undo: () => void; also: string[] } {
     const src = this.task(taskId);
     if (!src || src.deleted) throw new Error('unknown task');
     this.requireEditable(src.listId);
@@ -1349,7 +1393,7 @@ export class Engine {
       if (newParent === src.id || this.descendants(taskId).some((d) => d.id === newParent)) throw new Error('a task cannot go under itself');
       if (this.depth(newParent) + 1 + this.height(taskId) > MAX_TASK_DEPTH) throw new Error(`tasks can be nested at most ${MAX_TASK_DEPTH} levels deep`);
     }
-    return this.relocate(src, src.listId, newParent, 'move');
+    return this.relocate(src, src.listId, newParent, 'move', finish);
   }
 
   /** A second copy of a task, with everything under it (all unticked), right after the original. */
@@ -1365,7 +1409,7 @@ export class Engine {
    * the task and everything under it at the new place. A 'move' then removes the original (and carries this person's
    * own reminders over); a 'copy' leaves it, unticked and without reminders, right after the original.
    */
-  private relocate(src: Task, toListId: string, toParent: string | null, mode: 'move' | 'copy'): { id: string; undo: () => void } {
+  private relocate(src: Task, toListId: string, toParent: string | null, mode: 'move' | 'copy', finish = true): { id: string; undo: () => void; also: string[] } {
     const subs = this.descendants(src.id); // every level, parents first
     const oldIds = [src.id, ...subs.map((t) => t.id)];
     const creates: Change[] = [];
@@ -1436,8 +1480,11 @@ export class Engine {
         src.listId,
       );
     }
+    // Moving several at once passes finish = false and looks once, at the end: halfway through is not what it leaves.
+    const finished = this.finishEmptied(mode === 'move' && finish ? [src.parentId] : []);
 
     const undo = () => {
+      finished.undo();
       const newTaskIds = [...idMap.values()];
       this.commit([...newTaskIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...newReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]]))], toListId);
       if (mode === 'move') {
@@ -1445,7 +1492,7 @@ export class Engine {
       }
       for (const id of reopened) this.edit(id, [['completed', true]]); // and what was finished is finished again
     };
-    return { id: newId, undo };
+    return { id: newId, undo, also: finished.also };
   }
 
   /** The finished top-level tasks of a list that "Clear finished" would remove. */
@@ -1711,7 +1758,18 @@ export class Engine {
     for (const [listId, changes] of byList) this.commit(changes, listId);
   }
   /** A person deleting a task: it goes to the Trash (deleted, and marked so the Trash lists it). */
-  deleteTask = (id: string) => this.edit(id, [['deleted', true], ['trashed', true]]);
+  deleteTask = (id: string): Undo => {
+    const parent = this.task(id)?.parentId ?? null;
+    this.edit(id, [['deleted', true], ['trashed', true]]);
+    const finished = this.finishEmptied([parent]);
+    return Object.assign(
+      () => {
+        finished.undo();
+        this.restoreTask(id);
+      },
+      { also: finished.also },
+    );
+  };
   /** Bring a task back, from the Trash or by Undo. */
   restoreTask = (id: string) => this.edit(id, [['deleted', false], ['trashed', false]]);
 
@@ -1758,11 +1816,11 @@ export class Engine {
   }
 
   /**
-   * Check or uncheck everything nested under `parent`, at every level (and nothing else). Returns an
+   * Check or uncheck everything nested under `parent`, at every level; checking also finishes `parent`. Returns an
    * undo that restores each subtask's previous value; it is itself a new, later
    * edit, so it syncs like any other.
    */
-  setAllSubtasks(parent: string, done: boolean): () => void {
+  setAllSubtasks(parent: string, done: boolean): Undo {
     const p = this.task(parent);
     if (!p) throw new Error('unknown task');
     this.requireWork(p.listId);
@@ -1775,13 +1833,19 @@ export class Engine {
       }
     }
     if (changes.length) this.commit(changes, p.listId);
-    return () => {
-      const back: Change[] = [];
-      for (const [id, was] of prev) {
-        if (this.task(id)) back.push(this.mk(TYPE_TASK, id, [['completed', was]]));
-      }
-      if (back.length) this.commit(back, p.listId);
-    };
+    // Everything under it being done finishes the task itself.
+    const finished = this.finishEmptied(done && changes.length ? [parent] : []);
+    return Object.assign(
+      () => {
+        finished.undo();
+        const back: Change[] = [];
+        for (const [id, was] of prev) {
+          if (this.task(id)) back.push(this.mk(TYPE_TASK, id, [['completed', was]]));
+        }
+        if (back.length) this.commit(back, p.listId);
+      },
+      { also: finished.also },
+    );
   }
 
   /**

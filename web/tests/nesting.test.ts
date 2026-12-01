@@ -120,13 +120,13 @@ describe('what is done, counting every level', () => {
     e.setCompleted(t.napkins, true); // already done: left alone, and still done after Undo
     const undo = e.setAllSubtasks(t.partyT, true);
     expect(e.descendants(t.partyT).every((d) => d.completed)).toBe(true);
-    expect(e.task(t.partyT)!.completed).toBe(false); // the task itself is not part of "its subtasks"
+    expect(e.task(t.partyT)!.completed).toBe(true); // everything under it is done, so it is too
     expect(e.task(t.other)!.completed).toBe(false); // and a sibling task is untouched
     undo();
     expect(e.descendants(t.partyT).filter((d) => d.completed).map((d) => d.title)).toEqual(['Napkins']);
     e.setAllSubtasks(t.atHome, true); // a branch on its own
     expect(e.progress(t.atHome)).toEqual({ done: 2, total: 2 });
-    expect(e.progress(t.partyT).done).toBe(2);
+    expect(e.progress(t.partyT).done).toBe(3); // Napkins, At home, and the task over it
   });
 
   it('Uncheck all in a list clears every level', async () => {

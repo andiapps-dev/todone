@@ -5,6 +5,12 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.18.1] — 2026-11-30 — Parents finish when nothing is left under them
+
+- **A task is now finished when you delete or move away its last open subtask,** or use "Check all" under it. Before,
+  it stayed open with a full ring that could not be ticked. The message says so, and Undo reverses both.
+- **A task that is open with everything under it done has a checkbox,** so tasks already stuck this way can be ticked.
+
 ## [1.18.0] — 2026-11-30 — Small gaps closed
 
 - **ToDone says when it can't save on your device,** and the installed app asks the browser not to clear its copy.

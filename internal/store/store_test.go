@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -495,17 +496,45 @@ func TestListSettingsArePersonal(t *testing.T) {
 	}
 }
 
+// Both orders are made to happen: which of two edits is later used to depend on whether they fell in the same
+// millisecond, and the test passed only when they did.
 func TestConflictIsStoredAndShownToTheLoser(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		gap  time.Duration // how long after Sam's edit Kim's is made
+	}{{"Kim renames it later", time.Second}, {"Sam renames it later", -time.Second}} {
+		t.Run(c.name, func(t *testing.T) { conflictShownToTheLoser(t, c.gap) })
+	}
+}
+
+func conflictShownToTheLoser(t *testing.T, gap time.Duration) {
 	s := requireDB(t)
 	sam, kim := mkUser(t, s, "sam"), mkUser(t, s, "kim")
-	ds, dk := newDev(t, "samphone"), newDev(t, "kimphone")
+	base := time.Now().Add(-time.Minute)
+	at := base
+	clock := func(node string) *dev {
+		h, err := hlc.NewWithNow(node, func() time.Time { return at })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &dev{clock: h}
+	}
+	ds, dk := clock("samphone"), clock("kimphone")
 	list, task := newID(), newID()
-	mustOK(t, push(t, s, sam, ds.list(list, "L"), ds.task(task, list, "Dinner", "V", nil)))
+	made := ds.task(task, list, "Dinner", "V", nil)
+	mustOK(t, push(t, s, sam, ds.list(list, "L"), made))
 	_ = s.SetMember(ctx, sam.ID, list, kim.ID, "editor")
 
-	// Both rename it offline, neither having seen the other.
+	// Both rename it offline, each having seen "Dinner" (as the apps say, in `base`) and neither the other's name.
+	at = base.Add(10 * time.Second)
 	fromSam := ds.change(merge.TypeTask, task, "title", "Pizza")
+	at = at.Add(gap)
 	fromKim := dk.change(merge.TypeTask, task, "title", "Tacos")
+	for _, c := range []merge.Change{fromSam, fromKim} {
+		f := c.Fields["title"]
+		f.Base = made.Fields["title"].Stamp
+		c.Fields["title"] = f
+	}
 	loserUser, loserVal, first, second := kim, "Tacos", fromSam, fromKim
 	if hlc.Compare(fromKim.Fields["title"].Stamp, fromSam.Fields["title"].Stamp) > 0 {
 		loserUser, loserVal, first, second = sam, "Pizza", fromKim, fromSam
