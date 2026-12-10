@@ -5,6 +5,21 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.21.0] — 2026-12-10 — Category chips, #tags and spoken categories
+
+- **Show one category at a time.** A list with categories has a row of chips above it: **All**, **No category** (when
+  something has none) and each category with how many tasks are left in it. Tap one to see only that category, tap it
+  again (or **All**) to come back. A brand-new empty category shows as a chip with 0, so you can see it exists. While
+  a category is shown, what you add goes into it, and dragging to reorder is off (it would only reorder part of the list).
+  The choice is for this visit only.
+- **`#category` in the add box.** Type `read the plan #look at later` and the task is added as "read the plan" in that
+  category; the box says "Goes in “Look at later”" as you type. The name has to match one of the list's categories
+  exactly (case and spaces don't matter); anything else, like `#5`, stays in the title.
+- **Say the category.** "Add the bike plan to look at later" files it in your Inbox under that category. A list or task
+  of that name still wins; a close-but-not-exact name is used but flagged for review, and one that matches nothing
+  goes to review as before.
+- The task's Category picker says "Category" instead of repeating the task's title.
+
 ## [1.20.1] — 2026-12-10 — Save to a category
 
 - **The Inbox is a card at the top**, beside Today, Upcoming and Important (and first in the sidebar on a wide screen),

@@ -45,7 +45,7 @@ describe('a list with categories', () => {
   it('offers a Category button on a task with none, which opens the picker and files it', async () => {
     const t = await shop();
     await ui.click(ui.$('.cat-assign'));
-    expect(ui.$('.sheet')!.textContent).toContain('Category for');
+    expect(ui.$('.sheet')!.textContent).toContain('Category');
     await ui.click(opt('Dairy'));
     expect(t.e.categoryOf(t.e.task(t.misc)!)!.name).toBe('Dairy');
     expect(heads()).toEqual(['Produce', 'Dairy']);
@@ -181,5 +181,46 @@ describe('a list with no categories', () => {
     ui.app.openActions(e.tasks(list, null)[0].id);
     await ui.settle();
     expect(ui.$$('.action-list button').some((b) => b.textContent!.startsWith('Category'))).toBe(false);
+  });
+});
+
+describe('showing one category at a time', () => {
+  const chipNames = () => ui.$$('.cat-chip-btn').map((b) => b.textContent!.trim());
+  const chip = (name: string) => ui.$$('.cat-chip-btn').find((b) => b.textContent!.startsWith(name))!;
+  const titles = () => ui.$$('li.task .title').map((t) => t.textContent);
+
+  it('has a chip per category with its open count, and a tap shows only that category', async () => {
+    await shop();
+    expect(chipNames()).toEqual(['All', 'No category1', 'Produce1', 'Dairy1']);
+    await ui.click(chip('Produce'));
+    expect(titles()).toEqual(['apples']);
+    expect(chip('Produce').getAttribute('aria-pressed')).toBe('true');
+    await ui.click(chip('Produce')); // again: back to everything
+    expect(titles().length).toBe(3);
+    await ui.click(chip('No category'));
+    expect(titles()).toEqual(['batteries']);
+    await ui.click(chip('All'));
+    expect(titles().length).toBe(3);
+  });
+
+  it('shows a new empty category as a chip, says it is empty, and adding there files the task in it', async () => {
+    const t = await shop();
+    const made = t.e.createCategory(t.list, 'Frozen');
+    await ui.settle();
+    expect(chipNames()).toContain('Frozen0');
+    await ui.click(chip('Frozen'));
+    expect(ui.$('.cat-empty')!.textContent).toContain('Nothing in “Frozen”');
+    await ui.type(ui.$('.composer input'), 'peas');
+    await ui.click(ui.$('.composer-send'));
+    expect(t.e.categoryOf(t.e.tasks(t.list, null).find((x) => x.title === 'peas')!)!.id).toBe(made);
+  });
+
+  it('files a task in the category named by a trailing #tag, without the tag in its title', async () => {
+    const t = await shop();
+    await ui.type(ui.$('.composer input'), 'oat milk #dairy');
+    expect(ui.$('.composer-told')!.textContent).toContain('Goes in “Dairy”');
+    await ui.click(ui.$('.composer-send'));
+    const made = t.e.tasks(t.list, null).find((x) => x.title === 'oat milk')!;
+    expect(t.e.categoryOf(made)!.name).toBe('Dairy');
   });
 });

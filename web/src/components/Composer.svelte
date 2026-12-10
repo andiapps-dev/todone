@@ -10,10 +10,11 @@
     voice,
     bottom = false,
     onflip,
+    categories = [],
   }: {
     label: string;
     placeholder: string;
-    onsubmit: (text: string, said: Spoken | null) => boolean | void;
+    onsubmit: (text: string, said: Spoken | null, categoryId?: string) => boolean | void;
     onpastelist?: (text: string) => void;
     smart?: boolean;
     /** Show the microphone here, beside the send button; the value is where things go when the sentence names no list. */
@@ -22,12 +23,15 @@
     bottom?: boolean;
     /** Offer the choice between the two: a button in the box, where the ＋ otherwise is. */
     onflip?: () => void;
+    /** The list's categories: a trailing "#name" in what is typed files the new task in that one. */
+    categories?: { id: string; name: string }[];
   } = $props();
 
   import { onMount } from 'svelte';
   import { looksLikeAList } from '../lib/bulk';
   import { followKeyboard } from '../lib/keyboardgap';
   import { extract, type Spoken } from '../lib/spoken';
+  import { findTag } from '../lib/categorytag';
   import QuickPreview from './QuickPreview.svelte';
   import SayPanel from './SayPanel.svelte';
   import Icon from './Icon.svelte';
@@ -43,9 +47,10 @@
   // Dates, times and repeats typed into the sentence ("call mom friday at 9am", "bins every tuesday") are picked out
   // and shown, so nothing is decided silently; the ✕ keeps the words exactly as typed.
   let literal = $state(false);
+  const tag = $derived(findTag(text, categories));
   const said = $derived.by((): Spoken | null => {
     if (!smart || literal) return null;
-    const p = extract(text, new Date());
+    const p = extract(tag ? tag.text : text, new Date());
     return p.said !== '' && p.text !== '' ? p : null;
   });
   let input: HTMLInputElement | undefined = $state();
@@ -83,9 +88,9 @@
 
   function submit(ev: SubmitEvent): void {
     ev.preventDefault();
-    const t = text.trim();
+    const t = (tag ? tag.text : text).trim();
     if (!t) return;
-    if (onsubmit(t, said) !== false) {
+    if (onsubmit(t, said, tag?.category.id) !== false) {
       text = '';
       literal = false;
     }
@@ -96,7 +101,7 @@
 <form class="composer" onsubmit={submit}>
   {#if said}<QuickPreview {said} onkeep={() => (literal = true)} />{/if}
   <!-- Always in the page, so that a screen reader hears the words put into it. -->
-  <span class="composer-told" class:on={told !== '' && !said} role="status">{told}</span>
+  <span class="composer-told" class:on={(told !== '' || !!tag) && !said} role="status">{tag ? `Goes in “${tag.category.name}”` : told}</span>
   {#if onflip}
     <!-- Pressing it must not take the cursor, or the keyboard would drop in the middle of adding. -->
     <button type="button" class="composer-where" class:bottom aria-label={`New tasks go to the ${bottom ? 'bottom' : 'top'}. Change`} title={bottom ? 'Adding to the bottom' : 'Adding to the top'} onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={flip}><Icon name={bottom ? 'bottom' : 'top'} /></button>

@@ -639,7 +639,14 @@ list is shown in sections. Decisions:
 - **While grouped, tasks cannot be dragged** (a drop position among a section is not a place in the list); turn grouping
   off to reorder. Subtask levels (zoomed in) are always flat.
 - Categories are reordered with up and down buttons in the manager (no drag, which would need its own touch handling).
-- Not in release 1: filter chips, the voice "unsure items go to Inbox as To review" setting, `#category` in the add box.
+- **1.21.0 added** (all client-side except the voice part, no schema change): filter chips above a list (visit-only state;
+  every category with its open count, so an empty new one is visible; reordering is off while one is shown; adding while
+  one is shown files into it), a trailing `#name` in the add box (`lib/categorytag.ts`: exact match after ignoring case,
+  spaces and punctuation, ambiguous or unknown tags stay in the title), and spoken categories: when a sentence's
+  destination matches no list or task, `store/say.go` tries it against the default list's (Inbox) categories with
+  `voice.MatchName` (a list or task always wins; a near miss is used but flagged for review; no match goes to review).
+- Not built: the voice "unsure items go to Inbox as To review" setting; tapping a category label on a task in a flat
+  list (the label sits inside the row's button; the task's Category action covers it).
 
 **The Inbox tidy-up (`internal/store/foldinbox.go`).** A one-off data migration the server runs at its first start
 under 1.20, for everyone, so no device has to do anything. Per person it finds the lists they own and share with nobody,

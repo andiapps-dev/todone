@@ -856,3 +856,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .cat-move { width: 36px; height: 24px; display: grid; place-items: center; border: 0; background: none; color: var(--dim); cursor: pointer; padding: 0; }
 .cat-move.up .icon { transform: rotate(180deg); }
 .cat-move:disabled { opacity: 0.3; cursor: default; }
+
+/* Category chips above a list: show one category at a time. */
+.cat-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none; }
+.cat-chips::-webkit-scrollbar { display: none; }
+.cat-chip-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--fg); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.cat-chip-btn[aria-pressed='true'] { background: var(--accent); border-color: transparent; color: var(--accent-fg); }
+.cat-chip-btn .cat-count { opacity: 0.75; font-size: 0.78rem; }
+.cat-empty { margin: 4px 2px 10px; }
