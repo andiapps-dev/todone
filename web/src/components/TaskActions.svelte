@@ -148,7 +148,7 @@
         {/if}
       {:else if view === 'category'}
         <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
-        <h3 class="cat-title">Category for “{task.title}”</h3>
+        <h3 class="cat-title">Category</h3>
         <CategoryPicker ids={[taskId]} {onclose} />
       {:else}
         <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>

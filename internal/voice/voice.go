@@ -349,3 +349,26 @@ func withinOne(a, b string) bool {
 	}
 	return edits+(len(ra)-i)+(len(rb)-j) <= 1
 }
+
+// MatchName finds which of names a spoken phrase means ("look at later" among a list's categories): the same
+// word-for-word rules as lists and tasks. Only a unique best match counts; two equally good ones are not guessed between.
+func MatchName(phrase string, names []string) (index int, fuzzy, ok bool) {
+	words := tokens(phrase)
+	found := [2][]int{} // exact, close
+	for i, n := range names {
+		if m, f := same(words, tokens(n)); m {
+			if f {
+				found[1] = append(found[1], i)
+			} else {
+				found[0] = append(found[0], i)
+			}
+		}
+	}
+	switch {
+	case len(found[0]) == 1:
+		return found[0][0], false, true
+	case len(found[0]) == 0 && len(found[1]) == 1:
+		return found[1][0], true, true
+	}
+	return -1, false, false
+}

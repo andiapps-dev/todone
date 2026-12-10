@@ -291,3 +291,27 @@ func TestNamesRunTogetherOrApartAreTheSameName(t *testing.T) {
 		t.Fatalf("two equally close tasks must not be guessed between: %+v", p)
 	}
 }
+
+func TestMatchName(t *testing.T) {
+	names := []string{"Look at later", "Needs review", "Groceries", "Grocery"}
+	for _, c := range []struct {
+		say  string
+		want int
+		fuz  bool
+		ok   bool
+	}{
+		{"look at later", 0, false, true},
+		{"the Needs Review", 1, false, true},
+		{"look at lator", 0, true, true},
+		{"nothing like it", -1, false, false},
+		{"", -1, false, false},
+	} {
+		i, f, ok := MatchName(c.say, names)
+		if i != c.want || f != c.fuz || ok != c.ok {
+			t.Errorf("%q: got %d %v %v", c.say, i, f, ok)
+		}
+	}
+	if _, _, ok := MatchName("review", []string{"Review", "review"}); ok {
+		t.Error("two equal names must not be guessed between")
+	}
+}

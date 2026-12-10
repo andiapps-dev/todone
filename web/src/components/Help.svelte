@@ -37,6 +37,7 @@
     <ul>
       <li>To put something under a task (a shop, say), that task must be directly in the list and not ticked off.</li>
       <li>Name no list and it goes to the list you are in, or to <b>Inbox</b> from the home page.</li>
+      <li>Say a category of your Inbox as the place, like “add the bike plan to look at later”, and it is filed there.</li>
       <li>If ToDone isn't sure, it puts it in your Inbox under <b>To review</b> with a reminder, rather than guess.</li>
       <li>On iPhone, if the microphone stops responding, tap the box and use the microphone on your keyboard.</li>
       <li>The Android phone and watch apps add by voice too.</li>

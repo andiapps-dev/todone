@@ -594,12 +594,13 @@ class App {
   }
 
   /** Add a task typed as a sentence; `said` carries the date, time and repeat found in it (see lib/spoken.ts). */
-  addTyped(listId: string, text: string, said: Spoken | null, parent?: string | null, assignee?: string, bottom = false): boolean {
+  addTyped(listId: string, text: string, said: Spoken | null, parent?: string | null, assignee?: string, bottom = false, category?: string): boolean {
     let ok = true;
     this.run(() => {
       try {
         const made = this.engine!.addTask(listId, said ? said.text : text, { ...(parent ? { parent } : {}), ...(bottom ? { index: -1 } : {}), ...(assignee ? { assignee } : {}), ...(said ? { due: said.due || null, repeat: said.repeat, repeatEvery: said.every, repeatDays: said.days } : {}) });
         if (made && said?.remind) this.engine!.addReminder(made, said.remind.toISOString());
+        if (made && category) this.engine!.setCategory([made], category);
         if (made === null) {
           this.say("Couldn't place that task; try again.");
           ok = false;

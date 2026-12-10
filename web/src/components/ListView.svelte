@@ -33,7 +33,7 @@
   import HoldTip from './HoldTip.svelte';
   import TaskSheet from './TaskSheet.svelte';
   import CategoriesManager from './CategoriesManager.svelte';
-  import { sections, sectionCount } from '../lib/categories';
+  import { sections, sectionCount, NO_CATEGORY } from '../lib/categories';
   import { SvelteSet } from 'svelte/reactivity';
   import { LevelScroll } from '../lib/levelscroll';
   import { listAsText } from '../lib/listtext';
@@ -227,7 +227,7 @@
         break;
       }
       case 'reorder': {
-        if (!view?.canEdit || view.sort !== 'manual' || hideDone || view.filter !== 'all' || grouped) break; // only where what is on screen is every task, in your own order
+        if (!view?.canEdit || view.sort !== 'manual' || hideDone || view.filter !== 'all' || grouped || activeCat !== null) break; // only where what is on screen is every task, in your own order
         const to = at + act.by;
         if (to < 0 || to >= rows.length) break;
         const other = e.task(rows[to].dataset.id!);
@@ -288,7 +288,18 @@
     };
   });
 
-  const shown = $derived(view ? (hideDone ? view.rows.filter((r) => !r.task.completed) : view.rows) : []);
+  // Show one category at a time (chips above the list). Only for this visit; a deleted category stops filtering by itself.
+  let filterCat = $state<string | null>(null);
+  const activeCat = $derived.by(() => {
+    app.version;
+    return filterCat === null ? null : (filterCat === NO_CATEGORY || app.engine!.categories(id).some((c) => c.id === filterCat) ? filterCat : null);
+  });
+  const inCat = (t: Task): string => {
+    app.version;
+    return app.engine!.categoryOf(t)?.id ?? NO_CATEGORY;
+  };
+  const byDone = $derived(view ? (hideDone ? view.rows.filter((r) => !r.task.completed) : view.rows) : []);
+  const shown = $derived(activeCat === null ? byDone : byDone.filter((r) => inCat(r.task) === activeCat));
   // Categories: a list that has some is shown in a section for each (and one for what has none), unless this person
   // turned that off. A list with none looks exactly as it always did. Collapsing a section is only for this visit.
   const listCats = $derived.by(() => {
@@ -299,6 +310,16 @@
   const secs = $derived.by(() => {
     app.version;
     return grouped ? sections(shown.map((r) => r.task), listCats, (t) => app.engine!.categoryOf(t)) : [];
+  });
+  // The chips: every category (even a new empty one, so it is seen to exist) with its open tasks, and what has none.
+  const chips = $derived.by(() => {
+    app.version;
+    if (!view || zoom || listCats.length === 0) return [];
+    const open = new Map<string, number>();
+    for (const r of view.rows) if (!r.task.completed) open.set(inCat(r.task), (open.get(inCat(r.task)) ?? 0) + 1);
+    const out = listCats.map((c) => ({ key: c.id, name: c.name, color: c.color as string | undefined, n: open.get(c.id) ?? 0 }));
+    if ((open.get(NO_CATEGORY) ?? 0) > 0) out.unshift({ key: NO_CATEGORY, name: 'No category', color: undefined, n: open.get(NO_CATEGORY)! });
+    return out;
   });
   const collapsed = new SvelteSet<string>();
   let showCats = $state(false);
@@ -347,7 +368,7 @@
   // tasks are hidden (what is on screen is then not every task, so a drop position would mean the wrong place), in any
   // sorted order (the order is not the person's to set), and when there is nothing to put in order.
   // Only with everything on screen: a place among the tasks shown is not a place among all of them.
-  const reorderable = $derived(!!view && view.canEdit && view.sort === 'manual' && !hideDone && view.filter === 'all' && view.rows.length > 1 && !grouped);
+  const reorderable = $derived(!!view && view.canEdit && view.sort === 'manual' && !hideDone && view.filter === 'all' && view.rows.length > 1 && !grouped && activeCat === null);
 
 
   let showPeople = $state(false);
@@ -364,8 +385,10 @@
     return app.engine!.prefs(id).addBottom;
   });
   const flipAddBottom = (): void => app.run(() => app.engine!.setPrefs(id, { addBottom: !addBottom }));
-  function add(text: string, said: Spoken | null = null): boolean {
-    const ok = app.addTyped(id, text, said, zoom?.id, view?.addFor, addBottom);
+  function add(text: string, said: Spoken | null = null, categoryId?: string): boolean {
+    // Adding while one category is shown puts the task in it (unless a #tag says otherwise).
+    const into = categoryId ?? (activeCat && activeCat !== NO_CATEGORY && !zoom ? activeCat : undefined);
+    const ok = app.addTyped(id, text, said, zoom?.id, view?.addFor, addBottom, into);
     // The end of a long list is off the screen: bring the new task into view, so it is seen to arrive.
     if (ok && addBottom && view?.sort === 'manual') void tick().then(() => rowEls().at(-1)?.scrollIntoView?.({ block: 'center' }));
     return ok;
@@ -644,6 +667,20 @@
     </div>
   {/if}
 
+  {#if chips.length > 0}
+    <div class="cat-chips" role="group" aria-label="Show category">
+      <button type="button" class="cat-chip-btn" aria-pressed={activeCat === null} onclick={() => (filterCat = null)}>All</button>
+      {#each chips as c (c.key)}
+        <button type="button" class="cat-chip-btn" aria-pressed={activeCat === c.key} onclick={() => (filterCat = activeCat === c.key ? null : c.key)}>
+          <span class="cat-dot" class:none={!c.color} data-cat={c.color} aria-hidden="true"></span>{c.name}<span class="cat-count">{c.n}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if activeCat !== null && shown.length === 0}
+    <p class="dim small cat-empty">Nothing in “{chips.find((c) => c.key === activeCat)?.name ?? 'this category'}” yet. Add a task below to put it here.</p>
+  {/if}
+
   {#if shown.length > 0}
     {#if view.canEdit && shown.length > 0}<HoldTip />{/if}
     {#if grouped}
@@ -685,7 +722,7 @@
     <SelectBar all={pickable} />
   {:else if view.canEdit}
     {#if canAddHere}
-      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : view.addFor ? `Add a task for ${view.filter === 'me' ? 'you' : (view.people.find((p) => p.id === view.addFor)?.name ?? 'them')}` : 'Add a task'} smart voice={view.name} bottom={addBottom} onflip={view.sort === 'manual' ? flipAddBottom : undefined} onsubmit={add} onpastelist={(t) => (bulk = { text: t, bottom: addBottom })} />
+      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : view.addFor ? `Add a task for ${view.filter === 'me' ? 'you' : (view.people.find((p) => p.id === view.addFor)?.name ?? 'them')}` : 'Add a task'} smart voice={view.name} bottom={addBottom} categories={zoom ? [] : listCats} onflip={view.sort === 'manual' ? flipAddBottom : undefined} onsubmit={add} onpastelist={(t) => (bulk = { text: t, bottom: addBottom })} />
     {/if}
   {/if}
 

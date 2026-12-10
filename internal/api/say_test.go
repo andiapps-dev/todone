@@ -845,3 +845,45 @@ func TestAFirstDoubtfulAddMakesOneInboxHoldingBothTheItemsAndTheNote(t *testing.
 		t.Fatalf("Inbox holds %v; the note is in %q", titles, sam.categoryOf(r.ReviewTaskID))
 	}
 }
+
+// "add X to look at later": a destination that is a category of the Inbox files the items there.
+func TestSayingACategoryNameFilesTheItemsInTheInboxUnderIt(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	inbox := sam.newList("Inbox")
+	sam.push(sam.change("category", newID(), "list_id", inbox, "name", "Look at later", "color", "blue", "position", "V"))
+	_, r := e.say(tok, map[string]any{"text": "add the bike plan to look at later"})
+	if r.Review || r.ListID != inbox || len(r.Tasks) != 1 || r.Unfound != "" {
+		t.Fatalf("%+v", r)
+	}
+	if got := sam.categoryOf(r.Tasks[0].ID); got != "Look at later" {
+		t.Fatalf("category %q", got)
+	}
+	if !strings.Contains(r.Message, "Inbox · Look at later") {
+		t.Fatalf("message %q", r.Message)
+	}
+}
+
+// A list of that name wins over a category; an unknown category still goes to review; a near miss is flagged.
+func TestSpokenCategoriesNeverBeatListsOrGuess(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	inbox := sam.newList("Inbox")
+	groceries := sam.newList("Groceries")
+	sam.push(sam.change("category", newID(), "list_id", inbox, "name", "Groceries", "color", "blue", "position", "V"))
+	sam.push(sam.change("category", newID(), "list_id", inbox, "name", "Look at later", "color", "blue", "position", "W"))
+	_, r := e.say(tok, map[string]any{"text": "add milk to groceries"})
+	if r.ListID != groceries || sam.categoryOf(r.Tasks[0].ID) != "" {
+		t.Fatalf("a list should win: %+v", r)
+	}
+	_, r = e.say(tok, map[string]any{"text": "add a thing to read someday"})
+	if !r.Review || r.Unfound == "" {
+		t.Fatalf("an unknown place must go to review: %+v", r)
+	}
+	_, r = e.say(tok, map[string]any{"text": "add a thing to look at lator"})
+	if !r.Review || r.ListID != inbox || sam.categoryOf(r.Tasks[0].ID) != "Look at later" {
+		t.Fatalf("a near miss is used but flagged: %+v", r)
+	}
+}

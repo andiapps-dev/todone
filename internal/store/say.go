@@ -225,7 +225,33 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 	toReview := false                              // the items themselves go under the review task
 	var res SayRes
 	newList := ""
+	// "add X to look at later": a destination that is not a list or task may name a category of the default list
+	// (the Inbox). The items go there, filed under it.
+	spokenCat, spokenCatName := "", ""
+	if plan.Target == nil && plan.Unfound != "" && !plan.Ambiguous {
+		defName := strings.TrimSpace(r.DefaultList)
+		if defName == "" {
+			defName = "Inbox"
+		}
+		for _, t := range targets {
+			if !strings.EqualFold(t.Name, defName) {
+				continue
+			}
+			cn := make([]string, len(t.Categories))
+			for i, c := range t.Categories {
+				cn[i] = c.Name
+			}
+			if i, fuzzy, ok := voice.MatchName(plan.Dest, cn); ok {
+				plan.Target, plan.Unfound, plan.Fuzzy = &voice.Target{ListID: t.ID}, "", fuzzy
+				spokenCat, spokenCatName = t.Categories[i].ID, t.Categories[i].Name
+			}
+			break
+		}
+	}
 	where := func() string { // where the items went, for notes and messages
+		if spokenCatName != "" {
+			return res.ListName + " · " + spokenCatName
+		}
 		if res.ParentTitle != "" {
 			return res.ListName + " › " + res.ParentTitle
 		}
@@ -488,6 +514,9 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 			"parent_id": s.serverField(parent),
 			"title":     s.serverField(jsonString(it)),
 			"position":  s.serverField(jsonString(keys[i])),
+		}
+		if spokenCat != "" {
+			fields["category_id"] = s.serverField(jsonString(spokenCat))
 		}
 		if spoken.Due != "" {
 			fields["due_date"] = s.serverField(jsonString(spoken.Due))
