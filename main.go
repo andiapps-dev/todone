@@ -82,6 +82,15 @@ func main() {
 	}
 	defer st.Close()
 
+	// The one-off 1.20 tidy-up: everyone's "Look at later" and "Needs review" lists go into their Inbox as categories. It
+	// is done here, for everyone at once, so no device has to do it; it is recorded once finished and retried at the next
+	// start if it was not.
+	if r, err := st.FoldIntoInbox(context.Background()); err != nil {
+		slog.Error("fold into inbox", "err", err, "people", r.People, "tasks", r.Tasks, "lists", r.Lists, "failed", r.Failed)
+	} else if r.Done {
+		slog.Info("fold into inbox", "people", r.People, "tasks", r.Tasks, "lists", r.Lists)
+	}
+
 	// A read-only look at how everyone's tasks nest, so a change to the nesting rules shows up in the log on the
 	// first start after it (and anything odd in real data is noticed rather than assumed away).
 	if a, err := st.AuditStructure(context.Background()); err != nil {

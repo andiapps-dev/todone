@@ -199,7 +199,7 @@ func popupScenarios() {
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`#list`, chromedp.ByQuery)), "the popup shows its form")
 	check(waitJS(ctx, `document.querySelector('#title').value === 'A long read' && document.querySelector('#summary').value === 'What the page says about itself.'`, 3*time.Second), "the page's title and description are pre-filled")
 	check(strings.Contains(pageText(ctx), "example.com/article?x=1"), "and its address is shown")
-	check(waitJS(ctx, `document.body.innerText.includes('A newer version (1.1.0) is available')`, 4*time.Second), "an old extension is told a newer version is on the server")
+	check(waitJS(ctx, `document.body.innerText.includes('A newer version (1.2.0) is available')`, 4*time.Second), "an old extension is told a newer version is on the server")
 	check(waitJS(ctx, `[...document.querySelectorAll('#list option')].some(o => o.textContent === 'Reading')`, 3*time.Second), "my lists are offered")
 
 	eval(ctx, `(() => { const s = document.querySelector('#list'); s.value = '__new__'; s.dispatchEvent(new Event('change', {bubbles: true})) })()`, nil)

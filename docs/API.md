@@ -128,12 +128,12 @@ or the person is blocked or loses access.
 | `GET /api/tokens` | the person's codes (name, made, last used; never the secret) — cookie only |
 | `POST /api/tokens` `{label}` | make one; the secret is returned **once** (`{token, item}`); at most 10 — cookie only |
 | `DELETE /api/tokens/{id}` | revoke one at once — cookie only |
-| `GET /api/capture/targets` | `{lists:[{id,name,role}], defaultList, ask}`: lists the person owns or may edit, by name, and where they chose shared things to go (below) — cookie or code |
+| `GET /api/capture/targets` | `{lists:[{id,name,role,categories:[{id,name,color}]}], defaultList, ask}`: lists the person owns or may edit, by name, each with its live categories in their order, and where they chose shared things to go (below) — cookie or code |
 | `GET /api/settings/share` | `{listId, ask}`: the same choice. `listId` is `""` when none is chosen or the chosen list can no longer be added to (deleted, removed, or now view-only). A list the person has *archived* is still reported; the web app notices that itself and asks instead. Cookie only. |
 | `PUT /api/settings/share` | Body `{listId, ask}`; replies with it. `listId` must be `""` or a list the person owns or may edit, else 400. Cookie only: a connection code can read the choice (through `targets`) but not change it. |
-| `POST /api/capture` | `{url, title, summary, due, listId}` **or** `{…, newList}` — cookie or code. `url`, `due` (`YYYY-MM-DD`) and `id` are optional (`id` is a lower-case UUID the client makes up: sending the same one again returns that task with `duplicate:true` instead of adding another, which makes retries from a queue safe); with no `url` it is a plain task from words (needs a `title`), which is what the phone and watch voice app sends |
+| `POST /api/capture` | `{url, title, summary, due, listId}` **or** `{…, newList}` — cookie or code. `url`, `due` (`YYYY-MM-DD`), `categoryId` and `id` are optional (`categoryId` files the task in that category of `listId`; one that is deleted, or belongs to another list, is ignored and the task is still saved; ignored with `newList`) (`id` is a lower-case UUID the client makes up: sending the same one again returns that task with `duplicate:true` instead of adding another, which makes retries from a queue safe); with no `url` it is a plain task from words (needs a `title`), which is what the phone and watch voice app sends |
 
-`POST /api/capture` answers `201 {listId, listName, taskId, duplicate:false}`, or
+`POST /api/capture` answers `201 {listId, listName, taskId, duplicate:false, category?}` (`category` is the name it was filed under, when it was), or
 `200 … duplicate:true` when the page (ignoring its `#fragment`) is already in the
 list, in which case nothing is added (only links are deduplicated; the same words
 said twice are two tasks). A `newList` name matching an existing list
@@ -209,7 +209,7 @@ order said, and the message says "to the bottom of …". It is read for the list
 list. Items that cannot be placed, and the review task, always go on top.
 
 **It does not guess.** An exact match is placed with no fuss. Anything else is flagged for review in the
-list `reviewList` (default `Needs review`, made if missing): a **"Review: <what you said>"** task whose notes say
+list `reviewList` (made if missing). Without one the note goes in the person's own **Inbox** under its **To review** category (both made if missing; the Inbox is the person's own, never one shared with them; at 30 categories the note goes in without one), and a `Needs review` list they still have keeps being used: a **"Review: <what you said>"** task whose notes say
 what was heard, how it was understood, the problem and what was done, with the person's own reminder set for
 **5 minutes later**.
 - *No match, or more than one thing fits* (`add paint to the garage list`): the items are **not** put in any real

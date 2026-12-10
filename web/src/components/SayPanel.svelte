@@ -252,6 +252,6 @@
       <li>“Add call mom on friday at 9 AM”</li>
       <li>“Add check the oven tonight at 6 PM”</li>
     </ul>
-    <p class="dim small">If it can't tell where something belongs it goes to “Needs review”, with a note and a reminder 5 minutes later.</p>
+    <p class="dim small">If it can't tell where something belongs it goes in your Inbox under “To review”, with a note and a reminder 5 minutes later.</p>
   </div>
 </Sheet>

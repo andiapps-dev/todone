@@ -139,8 +139,10 @@ const key = (type: string, id: string): string => `${type}/${id}`;
  * holds (the one safe way to do that; edits not yet sent are kept and re-applied).
  *   1: before 2026-11-20.  2: tasks gained `important` and `url`.  3: tasks and lists gained `trashed` (the Trash).
  *   4: tasks gained `on_top`.  5: lists gained categories (a new kind of data), and tasks `category_id`.
+ *   6: 1.20's data migration (the server folded Look at later and Needs review into the Inbox for everyone), so every
+ *      device takes the result in full rather than trusting what it holds.
  */
-export const SCHEMA_EPOCH = 5;
+export const SCHEMA_EPOCH = 6;
 
 /** Whether a task is in the group at the top of its level. A finished one drops out until it is open again. */
 export const keptOnTop = (t: Task): boolean => t.onTop && !t.completed;
@@ -1181,8 +1183,19 @@ export class Engine {
     const made = this.createList(name);
     if (look.color || look.icon) this.setPrefs(made, { color: look.color, icon: look.icon });
     // The same categories, in the same order, and each task in its own.
+    // (Two devices can each make a category of the same name; the copy keeps one, which both map to, rather than failing halfway.)
     const cats = new Map<string, string>();
-    for (const c of this.categories(listId)) cats.set(c.id, this.createCategory(made, c.name, c.color));
+    const byName = new Map<string, string>();
+    for (const c of this.categories(listId)) {
+      const same = byName.get(c.name.trim().toLowerCase());
+      if (same) {
+        cats.set(c.id, same);
+        continue;
+      }
+      const id = this.createCategory(made, c.name, c.color);
+      cats.set(c.id, id);
+      byName.set(c.name.trim().toLowerCase(), id);
+    }
     const copy = (from: string | null, to: string | null): void => {
       for (const t of this.tasks(listId, from, 'manual')) {
         const id = this.addTask(made, t.title, { parent: to, index: -1, url: t.url, description: t.description });
@@ -1854,6 +1867,24 @@ export class Engine {
   }
 
   /**
+   * Move a category one place up (-1) or down (1) in the list's own order, which is the order its sections show in.
+   * Returns where it is now (0 is first), or null when it is already at that end.
+   */
+  moveCategory(id: string, by: -1 | 1): number | null {
+    const c = this.requireCategory(id);
+    const all = this.categories(c.listId);
+    const at = all.findIndex((x) => x.id === id);
+    const to = at + by;
+    if (to < 0 || to >= all.length) return null;
+    // Between the two it passes: going up it lands between the one before the place and that one; down, after it.
+    const without = all.filter((x) => x.id !== id);
+    const before = without[to - 1]?.position ?? '';
+    const after = without[to]?.position ?? '';
+    this.commit([this.mk(TYPE_CATEGORY, id, [['position', frac.between(before, after)]])], c.listId);
+    return to;
+  }
+
+  /**
    * Delete a category. The tasks in it are left alone (so they still name it) and show no category; Undo brings the
    * category back and they are in it again. `count` is how many tasks have no category now because of this.
    */
@@ -2471,8 +2502,13 @@ export class Engine {
     const keep = ['deleted', 'trashed', 'list_id', 'parent_id', 'task_id'];
     const put: { key: string; listId: string; row: Row }[] = [];
     for (const [k, r] of this.rows) {
-      const content = r.type === TYPE_LIST ? 'name' : r.type === TYPE_TASK ? 'title' : 'remind_at';
-      const goes = r.type === TYPE_LIST ? goneLists.has(r.id) : r.type === TYPE_TASK ? goneTasks.has(r.id) : goneTasks.has(val<string>(r, 'task_id', ''));
+      const content = r.type === TYPE_LIST || r.type === TYPE_CATEGORY ? 'name' : r.type === TYPE_TASK ? 'title' : 'remind_at';
+      const goes =
+        r.type === TYPE_LIST ? goneLists.has(r.id)
+        : r.type === TYPE_CATEGORY ? goneLists.has(this.listOf.get(k) ?? '') // a category is only ever emptied with its list
+        : r.type === TYPE_TASK ? goneTasks.has(r.id)
+        : goneTasks.has(val<string>(r, 'task_id', ''));
+      if (r.type !== TYPE_LIST && r.type !== TYPE_TASK && r.type !== TYPE_CATEGORY && r.type !== TYPE_REMINDER) continue; // a person's list settings are not content
       if (!goes || !(content in r.fields)) continue;
       const row: Row = { ...r, fields: Object.fromEntries(Object.entries(r.fields).filter(([f]) => keep.includes(f))) };
       // What was emptied because its whole list was is deleted from then on (the server's stub says the same).

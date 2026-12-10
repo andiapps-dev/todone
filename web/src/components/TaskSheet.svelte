@@ -10,6 +10,7 @@
   import { clockLabel, lastMorning, loadMorning } from '../lib/morning';
   import { onMount } from 'svelte';
   import Sheet from './Sheet.svelte';
+  import Icon from './Icon.svelte';
   import DateChips from './DateChips.svelte';
   import { isWebLink, linkLabel, normalizeLink } from '../lib/share';
   import { describeTaskRepeat, type TaskRepeat } from '../lib/recurtask';
@@ -73,6 +74,15 @@
   let moreOpen = $state(false);
   /** The morning summary time: what "On the due day" means for this person. */
   let morning = $state(lastMorning());
+  /** The list's categories, and the one this task is in (the task is the one given; its category can change under it). */
+  const cats = $derived.by(() => {
+    app.version;
+    return e().categories(task.listId);
+  });
+  const currentCat = $derived.by(() => {
+    app.version;
+    return e().categoryOf(task)?.id ?? '';
+  });
   onMount(() => {
     void loadMorning(app.api).then((t) => (morning = t));
   });
@@ -236,6 +246,18 @@
   {/if}
 
   <section class="when-section" aria-label="Due date and reminders">
+    {#if cats.length > 0}
+    <div class="field-rows assign-rows">
+      <label class="field-row">
+        <span class="field-icon" aria-hidden="true"><Icon name="tag" size={18} /></span>
+        <span class="field-label">Category</span>
+        <select value={currentCat} disabled={!canEdit} aria-label="Category" onchange={(ev) => app.setCategory([task.id], ev.currentTarget.value || null)}>
+          <option value="">No category</option>
+          {#each cats as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+        </select>
+      </label>
+    </div>
+    {/if}
     {#if people.length > 0}
     <div class="field-rows assign-rows">
       <label class="field-row">

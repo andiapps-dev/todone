@@ -190,6 +190,20 @@ describe('saving something shared to ToDone', () => {
     expect(e.taskWithUrl(l1, 'https://example.com/a?x=1')).toBeTruthy();
   });
 
+  it('files what is shared in the list’s Look at later category, when it has one', async () => {
+    await boot2({ title: 'Article', url: 'https://example.com/b' });
+    const e = ui.app.engine!;
+    const inbox = e.createList('Inbox');
+    const plain = e.createList('Plain');
+    e.createCategory(inbox, 'To review');
+    const later = e.createCategory(inbox, 'Look at later');
+    await ui.settle();
+    await ui.click(ui.find('.share-pick', 'Inbox'));
+    expect(ui.$('.toast')!.textContent).toContain('Saved to Inbox · Look at later.');
+    expect(e.taskWithUrl(inbox, 'https://example.com/b')!.categoryId).toBe(later);
+    expect(e.taskWithUrl(plain, 'https://example.com/b')).toBeUndefined();
+  });
+
   it('saving the same link twice says it is already there and opens it', async () => {
     await boot2({ title: 'Article', url: 'https://example.com/a' });
     const e = ui.app.engine!;

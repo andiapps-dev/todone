@@ -3,6 +3,7 @@
   // page does this job). One click switches list instead of going back and opening another.
   import { app } from '../app.svelte';
   import Icon from './Icon.svelte';
+  import { inboxId } from '../lib/inbox';
   import { isFinished, smartCounts } from '../lib/views';
 
   const counts = $derived.by(() => {
@@ -22,12 +23,23 @@
     return app.engine!.dueCount(app.nowMs);
   });
 
+  // The Inbox is shown with Today, Upcoming and Important, not among the lists.
+  const inbox = $derived.by(() => {
+    app.version;
+    const e = app.engine!;
+    const id = inboxId(e);
+    if (!id) return null;
+    const stats = e.stats(id, app.today());
+    return { id, left: stats.tasksLeft, overdue: stats.overdue };
+  });
+
   const lists = $derived.by(() => {
     app.version;
     const e = app.engine!;
     const today = app.today();
     return e
       .listIds()
+      .filter((id) => id !== inbox?.id)
       .map((id) => {
         const stats = e.stats(id, today);
         return { id, name: e.listName(id), prefs: e.prefs(id), left: stats.tasksLeft, complete: isFinished(stats) };
@@ -104,6 +116,9 @@
 <nav class="sidebar" aria-label="Lists and views">
   <a class="brand sidebar-brand" href="#/">To<span>Done</span></a>
   <ul class="side-list">
+    {#if inbox}
+      <li><a href={`#/l/${inbox.id}`} aria-current={here === inbox.id ? 'page' : undefined}><span aria-hidden="true">📥</span><span class="side-name">Inbox</span><span class="side-count" class:bad={inbox.overdue > 0}>{inbox.left || ''}</span></a></li>
+    {/if}
     <li><a href="#/today" aria-current={here === 'today' ? 'page' : undefined}><span aria-hidden="true">☀️</span><span class="side-name">Today</span><span class="side-count" class:bad={counts.overdue > 0}>{counts.today || ''}</span></a></li>
     <li><a href="#/upcoming" aria-current={here === 'upcoming' ? 'page' : undefined}><span aria-hidden="true">📅</span><span class="side-name">Upcoming</span><span class="side-count">{counts.upcoming || ''}</span></a></li>
     <li><a href="#/important" aria-current={here === 'important' ? 'page' : undefined}><span aria-hidden="true">⭐</span><span class="side-name">Important</span><span class="side-count">{counts.important || ''}</span></a></li>

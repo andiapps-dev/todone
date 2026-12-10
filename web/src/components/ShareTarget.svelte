@@ -23,7 +23,7 @@
   let pref = $state<SharePref | null>(null);
   let reason = $state<AskReason | ''>('');
   let always = $state(false);
-  let done = $state<{ listId: string; name: string; taskId: string; title: string; duplicate: boolean } | null>(null);
+  let done = $state<{ listId: string; name: string; taskId: string; title: string; duplicate: boolean; category: string } | null>(null);
   // After saving straight to the default list the window closes by itself, returning to the app the person was in.
   // If the browser will not close it (it was not opened by a share), say so and offer the way on.
   let stuck = $state(false);
@@ -60,13 +60,19 @@
     }
   }
 
+  /** What a share starts in when the list has one: its Look at later category (the same default as the browser extension). */
+  function defaultCategory(listId: string): { id: string; name: string } | null {
+    const c = app.engine!.categories(listId).find((x) => x.name.trim().toLowerCase() === 'look at later');
+    return c ? { id: c.id, name: c.name } : null;
+  }
+
   /** Put it in the list. Returns what happened, or null (with `error` set) if it could not be saved. */
-  function put(listId: string): { taskId: string; duplicate: boolean } | null {
+  function put(listId: string): { taskId: string; duplicate: boolean; category: string } | null {
     error = '';
     const e = app.engine!;
     const url = payload.url ? canonicalLink(payload.url) : '';
     const dup = url ? e.taskWithUrl(listId, url) : undefined;
-    if (dup) return { taskId: dup.id, duplicate: true };
+    if (dup) return { taskId: dup.id, duplicate: true, category: '' };
     const t = title.trim() || (url ? new URL(url).hostname : '');
     if (!t) {
       error = 'Give it a title.';
@@ -78,7 +84,9 @@
         error = "Couldn't place that; try again.";
         return null;
       }
-      return { taskId: id, duplicate: false };
+      const cat = defaultCategory(listId);
+      if (cat) e.setCategory([id], cat.id);
+      return { taskId: id, duplicate: false, category: cat?.name ?? '' };
     } catch (err) {
       error = (err as Error).message;
       return null;
@@ -108,7 +116,7 @@
       app.finishShare(`#/l/${listId}/t/${r.taskId}`);
       return;
     }
-    app.say(`Saved to ${name}.`);
+    app.say(`Saved to ${name}${r.category ? ` · ${r.category}` : ''}.`);
     app.finishShare(`#/l/${listId}`);
   }
 
@@ -122,7 +130,7 @@
       return;
     }
     remember(listId);
-    done = { listId, name, taskId: r.taskId, title: title.trim() || payload.url, duplicate: r.duplicate };
+    done = { listId, name, taskId: r.taskId, title: title.trim() || payload.url, duplicate: r.duplicate, category: r.category };
     phase = 'saved';
     // Long enough to read "Saved", short enough to feel instant. If this window cannot be closed, say what to do.
     timers.push(
@@ -186,7 +194,7 @@
 {:else if phase === 'saved' && done}
   <section class="share-done" role="status" aria-live="polite">
     <div class="share-done-mark" aria-hidden="true">✓</div>
-    <h1>{done.duplicate ? 'Already in' : 'Saved to'} “{done.name}”</h1>
+    <h1>{done.duplicate ? 'Already in' : 'Saved to'} “{done.name}”{#if done.category && !done.duplicate} · {done.category}{/if}</h1>
     <p class="dim share-done-title">{done.title}</p>
     {#if stuck}<p class="dim small">You can switch back to the app you were in.</p>{/if}
     <div class="row-actions">

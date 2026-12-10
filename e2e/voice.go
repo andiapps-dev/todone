@@ -135,9 +135,10 @@ func voiceScenarios() {
 	backToLists(ctx)
 	eval(ctx, `window.__say = 'Add paint to the garage list'`, nil)
 	openVoice(ctx)
-	check(waitJS(ctx, `document.querySelector('.say-result.review')?.innerText.includes('Needs review') && document.querySelector('.say-result')?.innerText.includes('remind you in 5 minutes')`, 8*time.Second), "something it cannot place is filed for review, and says so")
+	check(waitJS(ctx, `document.querySelector('.say-result.review')?.innerText.includes('Inbox · To review') && document.querySelector('.say-result')?.innerText.includes('remind you in 5 minutes')`, 8*time.Second), "something it cannot place is filed for review, and says so")
 	closeSheet(ctx)
-	check(waitJS(ctx, `[...document.querySelectorAll('a.list-card .list-name')].some(n => n.textContent.includes('Needs review'))`, 8*time.Second), "a Needs review list appears")
+	check(waitJS(ctx, `[...document.querySelectorAll('a.view-card .view-name')].some(n => n.textContent.includes('Inbox'))`, 8*time.Second), "the Inbox appears, with Today and the other views")
+	check(!waitJS(ctx, `[...document.querySelectorAll('a.list-card .list-name')].some(n => n.textContent.includes('Needs review'))`, 1*time.Second), "and no Needs review list is made")
 	check(!waitJS(ctx, `[...document.querySelectorAll('a.list-card .list-name')].some(n => n.textContent.toLowerCase().includes('garage'))`, 1*time.Second), "and no list was invented from the mis-heard name")
 	// the main page counts what needs review, so it is not forgotten
 	check(waitJS(ctx, `document.querySelector('.review-card')?.innerText.includes('1 to review')`, 5*time.Second), "the main page says one thing is waiting to be reviewed")

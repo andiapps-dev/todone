@@ -42,7 +42,7 @@ it is shown in the web app's account menu, the phone app's home and Admin screen
 **Adding by voice** (web app, phone app, watch)
 - Say "Add milk, eggs and bread to groceries", or "…to shoprite groceries" to put them under the Shoprite task.
 - Dates and reminders: "Add call mom on friday at 9 AM", "…tonight at 6 PM", "…in 2 hours".
-- **It never guesses.** Anything it can't place, or isn't sure of, goes into a *Needs review* list with a note on
+- **It never guesses.** Anything it can't place, or isn't sure of, goes into your Inbox under *To review* with a note on
   what it heard and a reminder five minutes later.
 - The web app has a microphone button and an *Add by voice* shortcut on the installed icon. The watch has no
   network: it hands the sentence to the phone over Bluetooth and the phone adds it, even with the app closed.

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 
 	"todone-web-api/internal/fracindex"
 	"todone-web-api/internal/merge"
@@ -23,6 +24,17 @@ type CaptureTarget struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Role string `json:"role"` // owner or editor
+	// Categories are the list's live categories in their order, so a saved link can be filed in one.
+	Categories []CaptureCategory `json:"categories"`
+}
+
+// CaptureCategory is a category of a list a link can be saved to.
+type CaptureCategory struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+	// Position is its place among the list's categories (a fractional-index key); the server uses it, it is not sent.
+	Position string `json:"-"`
 }
 
 // CaptureTargets lists where the person can save things, by name.
@@ -44,13 +56,51 @@ WHERE (l.owner_id = $1 OR m.role = 'editor')
 		if err := rows.Scan(&t.ID, &t.Name, &t.Role); err != nil {
 			return nil, err
 		}
+		t.Categories = []CaptureCategory{}
 		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.addCaptureCategories(ctx, out); err != nil {
+		return nil, err
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
 		return a < b || (a == b && out[i].ID < out[j].ID)
 	})
-	return out, rows.Err()
+	return out, nil
+}
+
+// addCaptureCategories fills in each target's categories, in the order the list shows them.
+func (s *Store) addCaptureCategories(ctx context.Context, targets []CaptureTarget) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	ids := make([]string, len(targets))
+	at := map[string]int{}
+	for i, t := range targets {
+		ids[i] = t.ID
+		at[t.ID] = i
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT list_id::text, id::text, COALESCE(fields->'name'->>'value',''), COALESCE(fields->'color'->>'value',''), COALESCE(fields->'position'->>'value','')
+FROM entities
+WHERE type='category' AND list_id::text = ANY($1) AND COALESCE((fields->'deleted'->>'value')::boolean, false) = false
+ORDER BY list_id, COALESCE(fields->'position'->>'value',''), id`, pq.Array(ids))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var list string
+		var c CaptureCategory
+		if err := rows.Scan(&list, &c.ID, &c.Name, &c.Color, &c.Position); err != nil {
+			return err
+		}
+		targets[at[list]].Categories = append(targets[at[list]].Categories, c)
+	}
+	return rows.Err()
 }
 
 // CaptureReq is one saved item: a link, or just words (a task you said out loud).
@@ -63,6 +113,9 @@ type CaptureReq struct {
 	NewList string `json:"newList"`
 	// Due is an optional due date, "YYYY-MM-DD".
 	Due string `json:"due"`
+	// CategoryID files the task in one of the list's categories (see CaptureTargets). One that is not a live category
+	// of that list is ignored, so a category deleted since the caller looked never stops a link being saved.
+	CategoryID string `json:"categoryId"`
 	// ID is an optional id for the new task (a lower-case UUID the client makes up). It makes a
 	// retry safe: if the first attempt reached the server but the reply was lost, sending the
 	// same id again returns that task instead of adding a second one.
@@ -74,6 +127,8 @@ type CaptureRes struct {
 	ListName  string `json:"listName"`
 	TaskID    string `json:"taskId"`
 	Duplicate bool   `json:"duplicate"` // the link was already in the list; nothing was added
+	// Category is the name of the category it was filed in, if it was.
+	Category string `json:"category,omitempty"`
 }
 
 // CanonicalURL is the form a link is kept and compared in: the fragment (the
@@ -240,6 +295,18 @@ WHERE type='task' AND list_id=$1 AND COALESCE((fields->'deleted'->>'value')::boo
 	}
 	if summary != "" {
 		fields["description"] = s.serverField(jsonString(summary))
+	}
+	if newList == "" && r.CategoryID != "" {
+		var name string
+		err := s.db.QueryRowContext(ctx, `
+SELECT COALESCE(fields->'name'->>'value','') FROM entities
+WHERE type='category' AND id::text=$1 AND list_id=$2 AND COALESCE((fields->'deleted'->>'value')::boolean, false) = false`, r.CategoryID, listID).Scan(&name)
+		if err == nil {
+			fields["category_id"] = s.serverField(jsonString(r.CategoryID))
+			res.Category = name
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return CaptureRes{}, err
+		}
 	}
 	changes = append(changes, merge.Change{Type: merge.TypeTask, ID: taskID, Fields: fields})
 	if err := s.serverWrite(ctx, userID, changes); err != nil {

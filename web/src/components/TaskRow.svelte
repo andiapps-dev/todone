@@ -115,6 +115,8 @@
   const site = $derived(task.url ? linkLabel(task.url) : '');
   const label = $derived(
     (selecting ? `Select “${task.title}”` : kidCount > 0 ? `Go into “${task.title}”, ${kidCount} ${kidCount === 1 ? 'subtask' : 'subtasks'}, ${progress.done} of ${progress.total} done` : `Open “${task.title}”`) +
+      // The category is shown right after the title, so a name that has it too is one a voice command can say as it reads.
+      (showCat ? ` ${cat!.name}` : '') +
       (from === undefined ? '' : `, in ${from}`),
   );
 

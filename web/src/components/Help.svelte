@@ -37,10 +37,10 @@
     <ul>
       <li>To put something under a task (a shop, say), that task must be directly in the list and not ticked off.</li>
       <li>Name no list and it goes to the list you are in, or to <b>Inbox</b> from the home page.</li>
-      <li>If ToDone isn't sure, it puts it in <b>Needs review</b> with a reminder, rather than guess.</li>
+      <li>If ToDone isn't sure, it puts it in your Inbox under <b>To review</b> with a reminder, rather than guess.</li>
       <li>On iPhone, if the microphone stops responding, tap the box and use the microphone on your keyboard.</li>
       <li>The Android phone and watch apps add by voice too.</li>
-      <li>You can tell how it went without reading: <b>✓</b> added, <b>⚠</b> check Needs review, <b>⏳</b> saved to send later, <b>✕</b> not added, each with its own sound or buzz. The watch buzzes, without sound, and closes itself once the task is dealt with.</li>
+      <li>You can tell how it went without reading: <b>✓</b> added, <b>⚠</b> check To review in your Inbox, <b>⏳</b> saved to send later, <b>✕</b> not added, each with its own sound or buzz. The watch buzzes, without sound, and closes itself once the task is dealt with.</li>
     </ul>
   </details>
 

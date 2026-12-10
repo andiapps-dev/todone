@@ -162,6 +162,9 @@ Principle: the main screens are quiet, and everything else is one tap away.
   collapsed by default; un-ticking a task brings it back.
 - **Sync status** is a small dot that only becomes words when there is something
   to say (offline, syncing, N waiting, a problem), and appears on every screen.
+- **The Inbox** is not a smart list but is shown with them: a first card (home page and sidebar) that opens the person's
+  own list named Inbox (`lib/inbox.ts`: owned, any case, preferring one shared with nobody) and counts what is left in it.
+  That list is left out of the lists below. With no such list the card is absent and the row stays three wide.
 - **Today and Important** are two smart lists at the top of the Lists screen, with
   counts. *Today* is every open task due today **or** with one of my reminders
   today (overdue tasks are not included). *Important* is every open starred task.
@@ -635,4 +638,20 @@ list is shown in sections. Decisions:
   the `entities.type` check. No existing row is rewritten: a task with no `category_id` simply has none.
 - **While grouped, tasks cannot be dragged** (a drop position among a section is not a place in the list); turn grouping
   off to reorder. Subtask levels (zoomed in) are always flat.
+- Categories are reordered with up and down buttons in the manager (no drag, which would need its own touch handling).
 - Not in release 1: filter chips, the voice "unsure items go to Inbox as To review" setting, `#category` in the add box.
+
+**The Inbox tidy-up (`internal/store/foldinbox.go`).** A one-off data migration the server runs at its first start
+under 1.20, for everyone, so no device has to do anything. Per person it finds the lists they own and share with nobody,
+named (case-insensitively) "Look at later" or "Needs review", creates their Inbox if missing, gives every Inbox the two
+categories "To review" and "Look at later", copies each live task (with subtasks, and what is left to fire of the
+person's reminders) into the Inbox with the matching category, deletes the originals, and puts the emptied list in the
+Trash. Where shared links go (`user_settings.share_list`) follows to the Inbox, `ask` kept. It writes through `Push` as
+the list's owner with server-clock stamps, so every rule applies and devices pull ordinary changes. The copies have ids
+derived from the originals' (`foldID`), so a run that stopped halfway is finished by the next start without duplicates;
+it is recorded in `schema_migrations` as `data-fold-into-inbox-1.20.0` only once everyone was finished. `SCHEMA_EPOCH` is
+6 so every device refetches everything on its next start instead of trusting what it holds. A dev re-seed rebuilds the
+database at production's schema, so restart the dev server (it migrates and folds again) and sign out and in on devices.
+Voice's doubtful-add notes (`Store.CaptureSay`) go to the person's own Inbox under its "To review" category, both made
+if missing, so the folded lists are not re-created; a "Needs review" list a person still has (one that was shared, so was
+not folded) keeps being used, and a caller can still name a review list. A caller-facing setting for this is not planned.

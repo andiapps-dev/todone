@@ -435,3 +435,76 @@ func TestARetryWithTheSameIdAddsNothingTheSecondTime(t *testing.T) {
 		}
 	}
 }
+
+// A saved link can be filed in one of the list's categories (the extension and the share sheet offer them, defaulting to
+// Look at later). A category that is gone, or belongs to another list, never stops the link being saved.
+func TestSavingALinkCanFileItInACategory(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Chrome")
+	inbox, other := sam.newList("Inbox"), sam.newList("Other")
+	later, review, gone, foreign := newID(), newID(), newID(), newID()
+	for _, c := range []struct{ id, list, name, pos string }{{review, inbox, "To review", "V"}, {later, inbox, "Look at later", "W"}, {gone, inbox, "Old", "X"}, {foreign, other, "Elsewhere", "V"}} {
+		if res := sam.push(sam.change("category", c.id, "list_id", c.list, "name", c.name, "color", "teal", "position", c.pos)); !res[0].OK {
+			t.Fatalf("category %s: %s", c.name, res[0].Error)
+		}
+	}
+	sam.push(sam.change("category", gone, "deleted", true))
+
+	// the targets list each list's live categories in their order
+	var targets struct {
+		Lists []struct {
+			ID         string
+			Categories []struct{ ID, Name string }
+		}
+	}
+	e.bearer(tok, "GET", "/api/capture/targets", nil).json(t, &targets)
+	var names []string
+	for _, l := range targets.Lists {
+		if l.ID == inbox {
+			for _, c := range l.Categories {
+				names = append(names, c.Name)
+			}
+		}
+	}
+	if strings.Join(names, ",") != "To review,Look at later" {
+		t.Fatalf("Inbox categories = %v, want To review then Look at later (the deleted one is not offered)", names)
+	}
+
+	save := func(url string, cat string) captured2 {
+		t.Helper()
+		r := e.bearer(tok, "POST", "/api/capture", map[string]any{"url": url, "listId": inbox, "categoryId": cat})
+		if r.code != 201 {
+			t.Fatalf("capture %s: %d %s", url, r.code, r.body)
+		}
+		var c captured2
+		r.json(t, &c)
+		return c
+	}
+	categoryOf := func(task string) string {
+		for _, en := range sam.pull(nil).Entities {
+			if en.ID == task {
+				var c any
+				_ = jsonUnmarshal(en.Fields["category_id"].Value, &c)
+				s, _ := c.(string)
+				return s
+			}
+		}
+		return "?"
+	}
+	c := save("https://example.com/a", later)
+	if c.Category != "Look at later" || categoryOf(c.TaskID) != later {
+		t.Errorf("filed in %q / %q, want Look at later", c.Category, categoryOf(c.TaskID))
+	}
+	for name, cat := range map[string]string{"a deleted category": gone, "another list's category": foreign, "nonsense": "not-an-id", "none": ""} {
+		c := save("https://example.com/"+strings.ReplaceAll(name, " ", "-"), cat)
+		if c.Category != "" || categoryOf(c.TaskID) != "" {
+			t.Errorf("%s: saved with category %q / %q, want it saved with none", name, c.Category, categoryOf(c.TaskID))
+		}
+	}
+}
+
+type captured2 struct {
+	captured
+	Category string `json:"category"`
+}

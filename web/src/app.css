@@ -413,6 +413,14 @@ ol.install-steps { padding-left: 1.2em; display: grid; gap: 10px; margin: 8px 0 
 .review-card { display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin: 4px 0 12px; text-decoration: none; color: inherit; border-left: 4px solid #f59e0b; }
 .say-actions { margin-top: 8px; }
 .views { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 4px 0 12px; }
+/* With the Inbox there are four, in one row. On a phone they are tighter so the longest name (Important) still fits:
+   less padding and gap, and a name that shrinks with the screen. */
+.views.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.views.four .view-card { min-height: 68px; padding: 8px 8px; gap: 2px 4px; }
+.views.four .view-card .view-icon { font-size: 1.15rem; }
+.views.four .view-card .view-name { font-size: clamp(0.68rem, 3.1vw, 0.95rem); overflow-wrap: anywhere; }
+.views.four .view-card .view-count { font-size: 0.9rem; }
+@media (min-width: 560px) { .views.four { gap: 10px; } .views.four .view-card { min-height: 76px; padding: 10px 12px; gap: 4px 6px; } .views.four .view-card .view-name { font-size: 0.95rem; } .views.four .view-card .view-count { font-size: inherit; } }
 .view-card { display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'icon count' 'name name'; align-items: center; gap: 4px 6px; min-height: 76px; padding: 10px 12px; text-decoration: none; color: inherit; }
 .view-card .view-icon { grid-area: icon; font-size: 1.3rem; }
 .view-card .view-count { grid-area: count; }
@@ -821,7 +829,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 [data-cat='amber'] { --cc: var(--cat-amber); } [data-cat='blue'] { --cc: var(--cat-blue); } [data-cat='purple'] { --cc: var(--cat-purple); }
 [data-cat='teal'] { --cc: var(--cat-teal); } [data-cat='rose'] { --cc: var(--cat-rose); }
 .cat-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--cc, var(--line-strong)); }
-.cat-dot.none { background: none; border: 2px dashed var(--line-strong); box-sizing: border-box; }
+.cat-dot.none { background: none; border: 2px solid var(--line-strong); box-sizing: border-box; }
 .cat-chip { display: inline-flex; align-items: center; gap: 6px; }
 .cat-section { margin-bottom: 14px; }
 .cat-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 6px; border: 0; background: none; color: var(--fg); font-weight: 700; font-size: 0.95rem; text-align: left; cursor: pointer; }
@@ -837,10 +845,14 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .cat-swatch[aria-checked='true'] { outline: 3px solid var(--fg); outline-offset: 2px; }
 .cat-new { display: grid; gap: 10px; margin-top: 10px; }
 .cat-new input, .cat-add input, .cat-rows input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); min-width: 0; }
-.cat-manage { display: grid; gap: 12px; }
+.cat-manage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .cat-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.cat-rows li { display: flex; align-items: center; gap: 8px; }
+.cat-rows li { display: flex; align-items: center; gap: 6px; }
 .cat-rows li input { flex: 1; }
-.cat-rows .link-btn.danger { flex: none; color: var(--bad); font-size: 0.8rem; }
+.cat-rows .link-btn.danger { flex: none; white-space: nowrap; color: var(--bad); font-size: 0.8rem; }
 .cat-add { display: flex; gap: 8px; }
 .cat-add input { flex: 1; }
+.cat-order { flex: none; display: inline-flex; flex-direction: column; }
+.cat-move { width: 36px; height: 24px; display: grid; place-items: center; border: 0; background: none; color: var(--dim); cursor: pointer; padding: 0; }
+.cat-move.up .icon { transform: rotate(180deg); }
+.cat-move:disabled { opacity: 0.3; cursor: default; }
