@@ -36,3 +36,4 @@ export const TYPE_LIST = 'list';
 export const TYPE_TASK = 'task'; // also subtasks: a task with a parent_id
 export const TYPE_REMINDER = 'reminder';
 export const TYPE_LISTPREF = 'listpref'; // one person's own settings for one list (never shared)
+export const TYPE_CATEGORY = 'category'; // one of a list's own categories; a task names one by id (category_id)

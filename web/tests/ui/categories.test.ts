@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+// Categories in a list: sections, the chips, the picker and the manager. A list with none looks as it always did.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { boot } from './harness';
+
+let ui: Awaited<ReturnType<typeof boot>>;
+afterEach(() => {
+  ui?.close();
+  vi.unstubAllGlobals();
+});
+
+async function shop() {
+  ui = await boot();
+  const e = ui.app.engine!;
+  const list = e.createList('Groceries');
+  const produce = e.createCategory(list, 'Produce');
+  e.createCategory(list, 'Dairy');
+  const apples = e.addTask(list, 'apples')!;
+  const milk = e.addTask(list, 'milk')!;
+  const misc = e.addTask(list, 'batteries')!;
+  e.setCategory([apples], produce);
+  e.setCategory([milk], e.categories(list)[1].id);
+  await ui.go('#/');
+  await ui.go(`#/l/${list}`);
+  return { e, list, apples, milk, misc, produce };
+}
+const heads = () => ui.$$('.cat-head').map((h) => h.querySelector('.cat-name')!.textContent);
+const menuItems = () => ui.$$('[role="menu"] [role^="menuitem"]');
+const menu = async () => {
+  await ui.click(ui.$('button[aria-label="List options"]'));
+  return menuItems().map((b) => b.textContent!.trim());
+};
+const opt = (text: string) => ui.$$('.cat-opt').find((b) => b.textContent!.includes(text))!;
+
+describe('a list with categories', () => {
+  it('shows a section per category, with what has none first, and collapses one on tap', async () => {
+    await shop();
+    expect(heads()).toEqual(['No category', 'Produce', 'Dairy']);
+    expect(ui.$$('li.task').length).toBe(3);
+    await ui.click(ui.$$('.cat-head')[1]);
+    expect(ui.$$('li.task').length).toBe(2);
+    expect(ui.$$('.cat-head')[1].getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('offers a Category button on a task with none, which opens the picker and files it', async () => {
+    const t = await shop();
+    await ui.click(ui.$('.cat-assign'));
+    expect(ui.$('.sheet')!.textContent).toContain('Category for');
+    await ui.click(opt('Dairy'));
+    expect(t.e.categoryOf(t.e.task(t.misc)!)!.name).toBe('Dairy');
+    expect(heads()).toEqual(['Produce', 'Dairy']);
+    expect(ui.$('.cat-assign')).toBeNull();
+  });
+
+  it('can make a new category from the picker and use it at once', async () => {
+    const t = await shop();
+    await ui.click(ui.$('.cat-assign'));
+    await ui.click(ui.$$('.sheet button').find((b) => b.textContent!.includes('New category'))!);
+    await ui.type(ui.$('.cat-new input'), 'Household');
+    await ui.click(ui.$('.cat-new button[type="submit"]'));
+    expect(t.e.categoryOf(t.e.task(t.misc)!)!.name).toBe('Household');
+  });
+
+  it('can be turned off from the menu: one flat list, each task with its category as a label', async () => {
+    const t = await shop();
+    const items = await menu();
+    expect(items.some((i) => i.startsWith('Group by category'))).toBe(true);
+    expect(items).toContain('Categories…');
+    await ui.click(menuItems().find((b) => b.textContent!.startsWith('Group by'))!);
+    expect(ui.$$('.cat-head').length).toBe(0);
+    expect(ui.$$('.cat-chip').map((c) => c.textContent)).toEqual(expect.arrayContaining(['Produce', 'Dairy']));
+    expect(t.e.prefs(t.list).groupByCategory).toBe(false);
+  });
+
+  it('is managed in a sheet: rename, delete says how many lose it, and the tasks show none', async () => {
+    const t = await shop();
+    await menu();
+    await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+    const inputs = ui.$$('.cat-rows input') as HTMLInputElement[];
+    expect(inputs.map((i) => i.value)).toEqual(['Produce', 'Dairy']);
+    await ui.type(inputs[0], 'Fruit & veg', 'change');
+    expect(t.e.category(t.produce)!.name).toBe('Fruit & veg');
+    const del = ui.$$('.cat-rows .link-btn')[0];
+    expect(del.textContent).toBe('Delete (1 lose it)');
+    await ui.click(del);
+    expect(t.e.categories(t.list).map((c) => c.name)).toEqual(['Dairy']);
+    expect(t.e.categoryOf(t.e.task(t.apples)!)).toBeUndefined();
+  });
+
+  it('adds a Category button to the bar while picking several, and sets them all', async () => {
+    const t = await shop();
+    ui.app.startSelect(t.misc);
+    await ui.settle();
+    ui.app.selected = [t.misc, t.apples];
+    await ui.settle();
+    await ui.click(ui.$('.sb-btn[aria-label="Set the category of the selected tasks"]'));
+    await ui.click(opt('Dairy'));
+    expect(t.e.categoryOf(t.e.task(t.misc)!)!.name).toBe('Dairy');
+    expect(t.e.categoryOf(t.e.task(t.apples)!)!.name).toBe('Dairy');
+  });
+
+  it('is in a task’s quick actions as Category…, naming the current one', async () => {
+    const t = await shop();
+    ui.app.openActions(t.apples);
+    await ui.settle();
+    expect(ui.$$('.action-list button').map((b) => b.textContent)).toContain('Category… (Produce)');
+  });
+});
+
+describe('a list with no categories', () => {
+  it('shows nothing extra: no sections, no chips, no Category buttons, only “Add categories…” in the menu', async () => {
+    ui = await boot();
+    const e = ui.app.engine!;
+    const list = e.createList('Trip');
+    e.addTask(list, 'passport');
+    await ui.go('#/');
+    await ui.go(`#/l/${list}`);
+    expect(ui.$$('.cat-head, .cat-assign, .cat-chip').length).toBe(0);
+    const items = await menu();
+    expect(items).toContain('Add categories…');
+    expect(items.some((m) => m.startsWith('Group by'))).toBe(false);
+    ui.app.openActions(e.tasks(list, null)[0].id);
+    await ui.settle();
+    expect(ui.$$('.action-list button').some((b) => b.textContent!.startsWith('Category'))).toBe(false);
+  });
+});

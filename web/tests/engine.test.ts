@@ -53,7 +53,7 @@ describe('list settings (no server needed)', () => {
   it('default to nothing special, and can be changed one setting at a time', async () => {
     const { e } = await device();
     const list = e.createList('L');
-    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, pins: [], sort: 'manual', color: '', icon: '' });
+    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, pins: [], sort: 'manual', color: '', icon: '', groupByCategory: true });
     e.setPrefs(list, { pinned: true });
     e.setPrefs(list, { color: 'blue', icon: '🎁' });
     expect(e.prefs(list)).toMatchObject({ pinned: true, color: 'blue', icon: '🎁', archived: false });
@@ -586,6 +586,92 @@ describe('works with no server at all', () => {
     // Simulate being demoted: the role comes from the server's list info.
     (e as unknown as { lists: Map<string, { role: string }> }).lists.get(list)!.role = 'viewer';
     expect(() => e.addTask(list, 'nope')).toThrow(/read-only/);
+  });
+});
+
+describe('categories (no server needed)', () => {
+  it('are made, renamed, recoloured and deleted, in their own order, with names unique per list', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const a = e.createCategory(list, 'Produce');
+    const b = e.createCategory(list, ' Dairy ');
+    expect(e.categories(list).map((c) => c.name)).toEqual(['Produce', 'Dairy']);
+    expect(e.category(a)!.color).not.toBe(e.category(b)!.color); // each takes the next colour not in use
+    expect(() => e.createCategory(list, 'produce')).toThrow(/already has/);
+    expect(() => e.createCategory(list, '   ')).toThrow(/needs a name/);
+    expect(() => e.createCategory(list, 'x'.repeat(61))).toThrow(/at most 60/);
+    e.renameCategory(b, 'Milk');
+    e.recolourCategory(b, 'rose');
+    expect(e.category(b)).toMatchObject({ name: 'Milk', color: 'rose' });
+    expect(() => e.renameCategory(b, 'PRODUCE')).toThrow(/already has/);
+    expect(() => e.recolourCategory(b, 'green')).toThrow(/colour/);
+    const other = e.createList('M');
+    expect(e.createCategory(other, 'Produce')).toBeTruthy(); // each list has its own set
+    const { undo } = e.deleteCategory(a);
+    expect(e.categories(list).map((c) => c.name)).toEqual(['Milk']);
+    undo();
+    expect(e.categories(list).map((c) => c.name)).toEqual(['Produce', 'Milk']);
+  });
+
+  it('allow at most 30 live categories in a list', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    for (let i = 0; i < 30; i++) e.createCategory(list, `c${i}`);
+    expect(() => e.createCategory(list, 'one more')).toThrow(/at most 30/);
+    e.deleteCategory(e.categories(list)[0].id);
+    expect(e.createCategory(list, 'one more')).toBeTruthy();
+  });
+
+  it('file tasks, with Undo; a deleted category leaves its tasks with none until Undo', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const cat = e.createCategory(list, 'Produce');
+    const t1 = e.addTask(list, 'apples')!;
+    const t2 = e.addTask(list, 'pears')!;
+    const r = e.setCategory([t1, t2], cat);
+    expect(r.count).toBe(2);
+    expect(e.categoryOf(e.task(t1)!)!.id).toBe(cat);
+    expect(e.setCategory([t1], cat).count).toBe(0); // already there
+    expect(e.categoryUse(list).get(cat)).toBe(2);
+    r.undo();
+    expect(e.categoryOf(e.task(t1)!)).toBeUndefined();
+    e.setCategory([t1], cat);
+    const del = e.deleteCategory(cat);
+    expect(del.count).toBe(1);
+    expect(e.categoryOf(e.task(t1)!)).toBeUndefined();
+    del.undo();
+    expect(e.categoryOf(e.task(t1)!)!.id).toBe(cat);
+    e.setCategory([t1], null);
+    expect(e.categoryOf(e.task(t1)!)).toBeUndefined();
+    expect(() => e.setCategory([t1], 'nope')).toThrow(/not available/);
+    const other = e.createList('M');
+    const t3 = e.addTask(other, 'x')!;
+    expect(() => e.setCategory([t1, t3], cat)).toThrow(/different lists/);
+  });
+
+  it('are copied with a duplicated list, and refused on a list that is read-only', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const cat = e.createCategory(list, 'Produce', 'teal');
+    const t = e.addTask(list, 'apples')!;
+    e.setCategory([t], cat);
+    const copy = e.duplicateList(list, 'L copy');
+    expect(e.categories(copy)).toMatchObject([{ name: 'Produce', color: 'teal' }]);
+    const copied = e.tasks(copy, null)[0];
+    expect(e.categoryOf(copied)!.name).toBe('Produce');
+    expect(e.categoryOf(copied)!.id).not.toBe(cat);
+    (e as unknown as { lists: Map<string, { role: string }> }).lists.get(list)!.role = 'viewer';
+    expect(() => e.createCategory(list, 'More')).toThrow(/read-only/);
+    expect(() => e.setCategory([t], null)).toThrow(/read-only/);
+  });
+
+  it('the group-by-category setting is on until turned off, and the data kind needs epoch 5', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    expect(e.prefs(list).groupByCategory).toBe(true);
+    e.setPrefs(list, { groupByCategory: false });
+    expect(e.prefs(list).groupByCategory).toBe(false);
+    expect(SCHEMA_EPOCH).toBeGreaterThanOrEqual(5);
   });
 });
 

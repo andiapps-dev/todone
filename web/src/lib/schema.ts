@@ -2,7 +2,7 @@
 // Anything not listed here is rejected, so a client can never write fields the
 // server owns.
 
-import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK } from './types';
+import { TYPE_CATEGORY, TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK } from './types';
 import { valid as validPosition } from './fracindex';
 
 export interface FieldSpec {
@@ -85,6 +85,11 @@ export const TASK_REPEATS = ['', 'daily', 'weekly', 'monthly', 'yearly'] as cons
 /** The ways one person can have a list sorted ('manual' is the list's own order). */
 export const SORT_MODES = ['manual', 'alpha', 'due', 'status'] as const;
 export const DONE_MODES = ['', 'group', 'bottom', 'hide'] as const;
+/** The colours a category can be given. Must equal CategoryColors in internal/merge/schema.go. */
+export const CATEGORY_COLORS = ['amber', 'blue', 'purple', 'teal', 'rose'] as const;
+/** How many live categories one list can have, and the longest name. Must equal MaxCategories and MaxCategoryName in internal/merge/schema.go. */
+export const MAX_CATEGORIES = 30;
+export const MAX_CATEGORY_NAME = 60;
 
 const oneOf =
   (allowed: readonly string[]) =>
@@ -195,6 +200,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     completed: { validate: boolean },
     important: { validate: boolean }, // starred; shared by everyone on the list
     on_top: { validate: boolean }, // kept above the others at its level while open; shared by everyone on the list
+    category_id: { validate: nullable(uuid) }, // the category (of this list) it is in; null = none; shared by everyone on the list
     url: { validate: nullable(linkUrl) }, // a saved link (Review/Watch later), web or into another app; null = none
     due_date: { validate: nullable(date) },
     assignee: { validate: nullable(uuid) }, // who it is for (a list member's user id); null = nobody
@@ -206,6 +212,15 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     position: { required: true, validate: position },
     deleted: { validate: boolean },
     trashed: { validate: boolean }, // deleted by a person (not moved or undone), so it is in the Trash
+  },
+  // A category belongs to a list and is the same for everyone on it. Deleting one leaves its tasks pointing at it; they
+  // show no category. Only editors and the owner change them.
+  [TYPE_CATEGORY]: {
+    list_id: { immutable: true, required: true, validate: uuid },
+    name: { required: true, validate: str(1, MAX_CATEGORY_NAME) },
+    color: { validate: oneOf(CATEGORY_COLORS) },
+    position: { required: true, validate: position },
+    deleted: { validate: boolean },
   },
   // A reminder belongs to the user who set it; the server fills in the owner.
   [TYPE_REMINDER]: {
@@ -232,5 +247,6 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     icon: { validate: str(0, 8) },
     done_mode: { validate: oneOf(DONE_MODES) },
     hide_done_subtasks: { validate: boolean },
+    group_by_category: { validate: boolean }, // this person has the list shown in sections by category (absent = yes, if it has any)
   },
 };

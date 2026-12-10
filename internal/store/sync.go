@@ -60,6 +60,10 @@ func (s *Store) resolveList(ctx context.Context, c merge.Change, batch map[[2]st
 		if l, ok := fieldString(c, "list_id"); ok {
 			return l, nil
 		}
+	case merge.TypeCategory:
+		if l, ok := fieldString(c, "list_id"); ok {
+			return l, nil
+		}
 	case merge.TypeReminder:
 		if t, ok := fieldString(c, "task_id"); ok {
 			if l, ok := batch[[2]string{merge.TypeTask, t}]; ok {
@@ -202,6 +206,15 @@ func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int,
 		case merge.TypeTask:
 			if role == "viewer" {
 				reject(res, "this list is read-only for you")
+				continue
+			}
+		case merge.TypeCategory:
+			if role == "viewer" {
+				reject(res, "this list is read-only for you")
+				continue
+			}
+			if role == "helper" {
+				reject(res, "a helper cannot change a list's categories")
 				continue
 			}
 		}
@@ -365,6 +378,18 @@ func (s *Store) checkCreate(ctx context.Context, tx *sql.Tx, userID, listID stri
 			if depth+1 > merge.MaxTaskDepth {
 				return fmt.Sprintf("tasks can be nested at most %d levels deep", merge.MaxTaskDepth), nil
 			}
+		}
+	case merge.TypeCategory:
+		if l, _ := fieldString(c, "list_id"); l != listID {
+			return "list mismatch", nil
+		}
+		var n int
+		if err := tx.QueryRowContext(ctx, `
+SELECT count(*) FROM entities WHERE type='category' AND list_id=$1 AND COALESCE((fields->'deleted'->>'value')::boolean, false) = false`, listID).Scan(&n); err != nil {
+			return "", err
+		}
+		if n >= merge.MaxCategories {
+			return fmt.Sprintf("a list can have at most %d categories", merge.MaxCategories), nil
 		}
 	case merge.TypeListPref:
 		if l, _ := fieldString(c, "list_id"); l != listID {

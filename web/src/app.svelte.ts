@@ -121,10 +121,10 @@ class App {
   selected: string[] = $state([]);
 
   /** Which page of the quick actions to open on ('list' = the move-to-another-list picker). */
-  actionsView: 'menu' | 'move' = $state('menu');
+  actionsView: 'menu' | 'move' | 'category' = $state('menu');
   /** The quick actions were opened from the task's details, so "Open details" has nothing to do there. */
   actionsFromDetails = false;
-  openActions(taskId: string, view: 'menu' | 'move' = 'menu', fromDetails = false): void {
+  openActions(taskId: string, view: 'menu' | 'move' | 'category' = 'menu', fromDetails = false): void {
     this.actionsFromDetails = fromDetails;
     this.actionsView = view;
     this.actionsFor = taskId;
@@ -470,6 +470,19 @@ class App {
       const on = !t.onTop;
       this.engine!.setOnTop(taskId, on);
       this.say(on ? 'Kept on top' : 'No longer kept on top', () => this.run(() => this.engine!.setOnTop(taskId, !on)));
+    });
+  }
+
+  /** Put tasks in a category, or (null) in none, with an Undo. */
+  setCategory(ids: string[], categoryId: string | null): void {
+    this.run(() => {
+      const { count, undo } = this.engine!.setCategory(ids, categoryId);
+      if (count === 0) return;
+      const name = categoryId ? this.engine!.category(categoryId)?.name : '';
+      const message = categoryId
+        ? count === 1 ? `Category: ${name}` : `Category set on ${count} tasks: ${name}`
+        : count === 1 ? 'Category removed' : `Category removed from ${count} tasks`;
+      this.say(message, () => this.run(undo));
     });
   }
 

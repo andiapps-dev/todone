@@ -7,6 +7,7 @@
   import DateMenu from './DateMenu.svelte';
   import Menu from './Menu.svelte';
   import MovePicker from './MovePicker.svelte';
+  import CategoryPicker from './CategoryPicker.svelte';
   import Sheet from './Sheet.svelte';
 
   // `all`: what "Select all" picks, which is every task on screen that can be picked.
@@ -24,6 +25,13 @@
     return tasks.length > 0 && e().moveTargets(tasks[0]!.listId, true).length > 0;
   });
   let moving = $state(false);
+  let categorising = $state(false);
+  /** The picked tasks are all in one list that has categories (what is picked on a page across lists may not be). */
+  const canCategorise = $derived.by(() => {
+    app.version;
+    const t = tasks[0];
+    return !!t && e().canEdit(t.listId) && tasks.every((x) => x!.listId === t.listId) && e().categories(t.listId).length > 0;
+  });
   const open = $derived(tasks.filter((t) => !t!.completed));
   const allKept = $derived(open.length > 0 && open.every((t) => t!.onTop));
   const allStarred = $derived(tasks.length > 0 && tasks.every((t) => t!.important));
@@ -110,10 +118,18 @@
     </Menu>
     <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Not important: remove the selected from Important' : 'Mark the selected as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Not important' : 'Important'}</span></button>
     <button type="button" class="sb-btn" disabled={open.length === 0} aria-pressed={allKept} aria-label={allKept ? 'Not on top: stop keeping the selected on top' : 'On top: keep the selected tasks on top'} onclick={keep}><Icon name="keeptop" /><span>{allKept ? 'Not on top' : 'On top'}</span></button>
+    {#if canCategorise}<button type="button" class="sb-btn" disabled={n === 0} aria-label="Set the category of the selected tasks" onclick={() => (categorising = true)}><Icon name="tag" /><span>Category</span></button>{/if}
     <button type="button" class="sb-btn" disabled={!canMove} aria-label="Move the selected tasks" onclick={() => (moving = true)}><Icon name="move" /><span>Move</span></button>
     <button type="button" class="sb-btn danger" disabled={n === 0} aria-label="Delete the selected tasks" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
   </div>
 </div>
+
+{#if categorising}
+  <Sheet title="Category" onclose={() => (categorising = false)}>
+    <h2 class="actions-title">Category for {n === 1 ? '1 task' : `${n} tasks`}</h2>
+    <CategoryPicker ids={[...app.selected]} onclose={() => { categorising = false; app.endSelect(); }} />
+  </Sheet>
+{/if}
 
 {#if moving}
   <Sheet title="Move tasks" onclose={() => (moving = false)}>

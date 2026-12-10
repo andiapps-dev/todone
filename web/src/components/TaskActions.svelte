@@ -7,6 +7,7 @@
   import DateChips from './DateChips.svelte';
   import { isWide } from '../lib/wide';
   import MovePicker from './MovePicker.svelte';
+  import CategoryPicker from './CategoryPicker.svelte';
   import Sheet from './Sheet.svelte';
 
   let { taskId, onclose }: { taskId: string; onclose: () => void } = $props();
@@ -24,7 +25,16 @@
     return t && !t.deleted ? t : null;
   });
   const canEdit = $derived(task ? e().canEdit(task.listId) : false);
-  let view = $state<'menu' | 'move'>(app.actionsView);
+  let view = $state<'menu' | 'move' | 'category'>(app.actionsView);
+  /** The list has categories to choose from, so the task's own can be changed here. */
+  const hasCats = $derived.by(() => {
+    app.version;
+    return !!task && e().categories(task.listId).length > 0;
+  });
+  const catName = $derived.by(() => {
+    app.version;
+    return task ? e().categoryOf(task)?.name : undefined;
+  });
 
   /** Whether there is anywhere it could be moved to. */
   const canMove = $derived.by(() => {
@@ -107,7 +117,7 @@
   }
 </script>
 
-<Sheet title="Task actions" {onclose} {at} roomy={view === 'move'}>
+<Sheet title="Task actions" {onclose} {at} roomy={view !== 'menu'}>
   {#if task}
     <div class="actions">
       <h2 class="actions-title">{task.title}</h2>
@@ -120,6 +130,7 @@
             <hr class="action-sep" />
             {#if !task.completed}<button type="button" onclick={keep}><Icon name="keeptop" /><span>{task.onTop ? 'Stop keeping on top' : 'Keep on top'}</span></button>{/if}
             {#if inList && place !== null}<button type="button" onclick={toTop}><Icon name="top" /><span>Move to top</span></button>{/if}
+            {#if hasCats}<button type="button" onclick={() => (view = 'category')}><Icon name="tag" /><span>Category…{catName ? ` (${catName})` : ''}</span></button>{/if}
             {#if canMove}<button type="button" onclick={() => (view = 'move')}><Icon name="move" /><span>Move…</span></button>{/if}
             <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
             <button type="button" onclick={pin}><Icon name="pin" /><span>{pinned ? 'Remove shortcut' : 'Pin as shortcut'}</span></button>
@@ -135,6 +146,10 @@
             <button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>
           </div>
         {/if}
+      {:else if view === 'category'}
+        <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
+        <h3 class="cat-title">Category for “{task.title}”</h3>
+        <CategoryPicker ids={[taskId]} {onclose} />
       {:else}
         <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
         <MovePicker ids={[taskId]} onmoved={onclose} />
