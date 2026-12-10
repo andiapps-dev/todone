@@ -223,4 +223,26 @@ describe('showing one category at a time', () => {
     const made = t.e.tasks(t.list, null).find((x) => x.title === 'oat milk')!;
     expect(t.e.categoryOf(made)!.name).toBe('Dairy');
   });
+
+  it('leaves the "No category" view when the last uncategorised task is filed', async () => {
+    const t = await shop();
+    await ui.click(chip('No category'));
+    expect(titles()).toEqual(['batteries']);
+    t.e.setCategory([t.misc], t.produce);
+    await ui.settle();
+    expect(titles().length).toBe(3);
+    expect(chip('All').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('suggests categories while a # is typed, and a tap completes the tag', async () => {
+    const t = await shop();
+    await ui.type(ui.$('.composer input'), 'oat milk #da');
+    const hint = ui.$$('.tag-hints button');
+    expect(hint.map((b) => b.textContent)).toEqual(['#Dairy']);
+    await ui.click(hint[0]);
+    expect(ui.$('.tag-hints')).toBeNull();
+    expect(ui.$('.composer-told')!.textContent).toContain('Goes in “Dairy”');
+    await ui.click(ui.$('.composer-send'));
+    expect(t.e.categoryOf(t.e.tasks(t.list, null).find((x) => x.title === 'oat milk')!)!.name).toBe('Dairy');
+  });
 });
