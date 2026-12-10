@@ -32,6 +32,7 @@
     rowClass = '',
     ontick,
     noReminder = false,
+    grouped = false,
   }: {
     task: Task;
     /** Everything: owner and editors. */
@@ -54,6 +55,8 @@
     ontick?: (done: boolean) => void;
     /** The page says which reminder this row is for, so the row leaves its own out. */
     noReminder?: boolean;
+    /** The list is shown in sections by category, so the row's category is its section, not a label. */
+    grouped?: boolean;
   } = $props();
 
   const today = $derived(app.today());
@@ -97,8 +100,18 @@
    * is still open (a repeating task, or two devices that disagreed), it has a checkbox too, or it could not be ticked.
    */
   const ring = $derived(kidCount > 0 && !task.completed && progress.done < progress.total);
+  const cat = $derived.by(() => {
+    app.version;
+    return app.engine!.categoryOf(task);
+  });
+  /** In a list shown in sections, a task with no category offers to be given one, right where it is. */
+  const offerCategory = $derived.by(() => {
+    app.version;
+    return grouped && !cat && canEdit && !task.completed && !selecting && from === undefined && app.engine!.categories(task.listId).length > 0;
+  });
+  const showCat = $derived(!!cat && !grouped);
   const showDue = $derived(task.due !== null && (task.due !== headingDay || !!task.repeat));
-  const hasMeta = $derived(from !== undefined || !!extra || assignee !== '' || showDue || remindAt !== null || task.url !== null);
+  const hasMeta = $derived(showCat || from !== undefined || !!extra || assignee !== '' || showDue || remindAt !== null || task.url !== null);
   const site = $derived(task.url ? linkLabel(task.url) : '');
   const label = $derived(
     (selecting ? `Select “${task.title}”` : kidCount > 0 ? `Go into “${task.title}”, ${kidCount} ${kidCount === 1 ? 'subtask' : 'subtasks'}, ${progress.done} of ${progress.total} done` : `Open “${task.title}”`) +
@@ -156,6 +169,7 @@
       {#if hasMeta}
         <span class="chips">
           {#if from !== undefined}<span class="chip-s path" title={from}>{from}</span>{/if}
+          {#if showCat}<span class="chip-s cat-chip"><span class="cat-dot" data-cat={cat!.color} aria-hidden="true"></span>{cat!.name}</span>{/if}
           {#if assignee}<WhoChip id={task.assignee} name={assignee} {badges} mine={task.assignee === app.engine!.userId} />{/if}
           {#if task.url}<span class="chip-s">🔗 {site}</span>{/if}
           {#if showDue}<span class="chip-s" class:bad={overdue}>{task.repeat ? '↻ ' : ''}{describeDay(task.due!, today)}</span>{/if}
@@ -168,6 +182,9 @@
       <button class="task-main" onclick={activate} aria-label={label}>{@render body()}</button>
     {:else}
       <a class="task-main" href={listHash(task.listId, { zoom: task.id })} onclick={follow} aria-label={label}>{@render body()}</a>
+    {/if}
+    {#if offerCategory}
+      <button type="button" class="cat-assign" aria-label={`Set a category for “${task.title}”`} onclick={() => app.openActions(task.id, 'category')}><Icon name="tag" size={13} />Category</button>
     {/if}
     {#if from === undefined && task.onTop && !task.completed}
       <span class="kept" role="img" aria-label="Kept on top" title="Kept on top"><Icon name="keeptop" size={16} /></span>

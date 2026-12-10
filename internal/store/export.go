@@ -29,6 +29,8 @@ type ExportList struct {
 	Fields    map[string]any   `json:"fields"`
 	Tasks     []map[string]any `json:"tasks"`
 	Reminders []map[string]any `json:"reminders"`
+	// Categories are the list's own, which a task names by id in its category_id.
+	Categories []map[string]any `json:"categories"`
 }
 
 // ExportAll collects what userID can see. Deleted lists, tasks and reminders are left out.
@@ -83,7 +85,7 @@ ORDER BY e.list_id, e.type, e.id`, userID)
 		}
 		l := byList[listID]
 		if l == nil {
-			l = &ExportList{ID: listID, Role: role, Fields: map[string]any{}, Tasks: []map[string]any{}, Reminders: []map[string]any{}}
+			l = &ExportList{ID: listID, Role: role, Fields: map[string]any{}, Tasks: []map[string]any{}, Reminders: []map[string]any{}, Categories: []map[string]any{}}
 			byList[listID] = l
 			order = append(order, listID)
 		}
@@ -100,6 +102,9 @@ ORDER BY e.list_id, e.type, e.id`, userID)
 		case typ == "reminder":
 			plain["id"] = id
 			l.Reminders = append(l.Reminders, plain)
+		case typ == "category":
+			plain["id"] = id
+			l.Categories = append(l.Categories, plain)
 		}
 	}
 	if err := rows.Err(); err != nil {

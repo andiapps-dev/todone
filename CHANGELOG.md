@@ -5,10 +5,23 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.20.0] — 2026-12-09 — Categories
+
+- **Categories:** a list can have its own named, coloured categories (Produce, Dairy, ...). Give a task one from
+  its hold menu (**Category…**), the grey **Category** button on a task that has none, or the **Category** button
+  while picking several. The list then shows a section per category, with what has none first; tap a heading to
+  collapse it. **Group by category** in the ⋯ menu turns that off for you (each task then shows its category as a
+  label); **Categories…** manages them (rename, recolour, delete, add). Up to 30 per list; each list has its own.
+- Moving a task to another list keeps its category only if that list has one of the same name, and says so when
+  it does not. Duplicating a list copies its categories. Deleting a category leaves its tasks with none, and
+  Undo puts it back with them. Helpers and viewers cannot change categories.
+- Lists without categories look exactly as before. Older apps ignore categories. Nothing existing is changed.
+
 ## [1.19.0] — 2026-12-01 — Keep on top
 
 - **Keep on top:** hold any open task or subtask above the others in its list, several at once, for everyone who
   shares it. Drag to order them; new tasks go below. An icon marks them.
+- **The list's ⋯ menu and the account menu have icons,** the same ones each action has elsewhere.
 
 ## [1.18.3] — 2026-12-01 — Easier to read, and tested in Safari
 

@@ -2,6 +2,7 @@
   import { app } from '../app.svelte';
   import { install } from '../lib/install.svelte';
   import Menu from './Menu.svelte';
+  import Icon from './Icon.svelte';
 
   const appVersion = __APP_VERSION__;
   // Set on the page by the dev instance's server (never on the real one).
@@ -19,23 +20,23 @@
       <b>{app.user?.displayName || app.user?.username}</b>
       <span class="dim small">{app.user?.username}</span>
     </div>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/settings'; }}>Settings</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/settings'; }}><Icon name="settings" />Settings</button>
     {#if install.canOfferInstall}
-      <button role="menuitem" onclick={() => { close(); void install.start(); }}>Install ToDone</button>
+      <button role="menuitem" onclick={() => { close(); void install.start(); }}><Icon name="install" />Install ToDone</button>
     {/if}
     <hr />
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/activity'; }}>Recent activity</button>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}>Trash</button>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}>Stats &amp; storage</button>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/help'; }}>Help</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/activity'; }}><Icon name="activity" />Recent activity</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}><Icon name="trash" />Trash</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}><Icon name="stats" />Stats &amp; storage</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/help'; }}><Icon name="info" />Help</button>
     <hr />
-    <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}>Export my data</a>
+    <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}><Icon name="export" />Export my data</a>
     {#if app.user?.isAdmin}
       <div class="menu-label">Administrator</div>
-      <button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}>People &amp; use</button>
+      <button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}><Icon name="people" />People &amp; use</button>
     {/if}
     <hr />
-    <button role="menuitem" class="danger" onclick={() => { close(); void app.signOut(); }}>Sign out</button>
+    <button role="menuitem" class="danger" onclick={() => { close(); void app.signOut(); }}><Icon name="signout" />Sign out</button>
     <div class="menu-version dim small">ToDone {appVersion}{isDev ? ' · dev' : ''}{serverVersion && serverVersion !== appVersion ? ` · server ${serverVersion}` : ''}</div>
   {/snippet}
 </Menu>

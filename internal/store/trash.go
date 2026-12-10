@@ -71,7 +71,7 @@ func (s *Store) purgeList(ctx context.Context, listID string, cutoff time.Time) 
 	if err := tx.QueryRowContext(ctx, `SELECT version FROM lists WHERE id=$1 FOR UPDATE`, listID).Scan(&version); err != nil {
 		return 0, nil // the list is gone already
 	}
-	rs, err := tx.QueryContext(ctx, `SELECT type, id, fields FROM entities WHERE list_id=$1 AND type IN ('task','list','reminder')`, listID)
+	rs, err := tx.QueryContext(ctx, `SELECT type, id, fields FROM entities WHERE list_id=$1 AND type IN ('task','list','reminder','category')`, listID)
 	if err != nil {
 		return 0, err
 	}
@@ -108,6 +108,11 @@ func (s *Store) purgeList(ctx context.Context, listID string, cutoff time.Time) 
 	for _, e := range all {
 		switch e.typ {
 		case merge.TypeList:
+			if listGone && e.fields["name"].Stamp != "" {
+				gone[e.typ+"/"+e.id] = true
+			}
+		case merge.TypeCategory:
+			// Its name is content, so it goes with the list (a category on its own is only ever hidden, not Trashed).
 			if listGone && e.fields["name"].Stamp != "" {
 				gone[e.typ+"/"+e.id] = true
 			}

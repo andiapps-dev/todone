@@ -37,7 +37,21 @@ const (
 	// colour, icon, how finished tasks are shown). Personal like a reminder: it
 	// is never sent to the list's other members.
 	TypeListPref = "listpref"
+	// TypeCategory is one category a list has (To review, Produce, ...). A list has its own set, shared with
+	// everyone on it; a task names one by id in its category_id, and one with none has no category.
+	TypeCategory = "category"
 )
+
+// MaxCategories is how many live categories one list can have, and the longest name one can have. They are
+// enforced when a category is created (see store.checkCreate) and must equal MAX_CATEGORIES and
+// MAX_CATEGORY_NAME in web/src/lib/schema.ts; a test checks they match.
+const (
+	MaxCategories   = 30
+	MaxCategoryName = 60
+)
+
+// CategoryColors are the colours a category can be given. Fixed so every device draws them the same.
+var CategoryColors = []string{"amber", "blue", "purple", "teal", "rose"}
 
 // Personal reports whether entities of this type belong to the one person who
 // wrote them rather than to the whole list.
@@ -77,6 +91,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"completed":   {Validate: boolean},
 		"important":   {Validate: boolean},           // starred; shared by everyone on the list
 		"on_top":      {Validate: boolean},           // kept above the others at its level while open; shared too
+		"category_id": {Validate: nullable(uuid)},    // the category (of this list) it is in; null = none. Shared too
 		"url":         {Validate: nullable(linkURL)}, // a saved link (Review/Watch later), web or into another app; null = none
 		"due_date":    {Validate: nullable(date)},
 		"assignee":    {Validate: nullable(uuid)}, // who it is for (a list member's id); null = nobody
@@ -90,6 +105,15 @@ var Schemas = map[string]map[string]FieldSpec{
 		"position":     {Required: true, Validate: position},
 		"deleted":      {Validate: boolean},
 		"trashed":      {Validate: boolean}, // see the list's: deleted by a person, so it is in the Trash
+	},
+	// A category belongs to a list. Only editors and the owner change them: it is how the list is organised, which
+	// a helper or viewer may not change. Deleting one leaves its tasks pointing at it; they simply show no category.
+	TypeCategory: {
+		"list_id":  {Immutable: true, Required: true, Validate: uuid},
+		"name":     {Required: true, Validate: str(1, MaxCategoryName)},
+		"color":    {Validate: oneOf(CategoryColors)},
+		"position": {Required: true, Validate: position},
+		"deleted":  {Validate: boolean},
 	},
 	// A reminder belongs to the user who set it; the server fills in the
 	// owner, so it is not a client-writable field.
@@ -131,6 +155,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"icon":               {Validate: str(0, 8)},
 		"done_mode":          {Validate: oneOf(DoneModes)},
 		"hide_done_subtasks": {Validate: boolean},
+		"group_by_category":  {Validate: boolean}, // this person has the list shown in sections by category (absent = yes, if it has any)
 	},
 }
 
@@ -144,7 +169,7 @@ var HelperTaskFields = map[string]bool{"completed": true, "assignee": true, "due
 
 // HelperDeniedTaskFields are the task fields a helper may not write (see HelperTaskFields).
 var HelperDeniedTaskFields = map[string]bool{
-	"list_id": true, "parent_id": true, "title": true, "important": true, "on_top": true, "url": true, "repeat": true, "repeat_every": true,
+	"list_id": true, "parent_id": true, "title": true, "important": true, "on_top": true, "category_id": true, "url": true, "repeat": true, "repeat_every": true,
 	"repeat_days": true, "position": true, "deleted": true, "trashed": true,
 }
 

@@ -87,6 +87,17 @@ export function moveTasks(e: Engine, roots: string[], listId: string, parent: st
   const within = commonList(e, roots) === listId; // read before moving: moved tasks are new ones
   const listName = e.listName(listId);
   const parentTitle = parent ? (e.task(parent)?.title ?? '') : '';
+  // The categories that will not be there: going to another list keeps a category only where it has one of the same name.
+  const lost = new Set<string>();
+  if (!within) {
+    const there = e.categories(listId).map((c) => c.name.toLowerCase());
+    for (const id of roots) {
+      for (const t of [e.task(id)!, ...e.descendants(id)]) {
+        const c = e.categoryOf(t);
+        if (c && !there.includes(c.name.toLowerCase())) lost.add(c.name);
+      }
+    }
+  }
   const undos: (() => void)[] = [];
   const from: (string | null)[] = []; // what they were under, looked at once they have all gone
   let reordered = 0;
@@ -114,6 +125,8 @@ export function moveTasks(e: Engine, roots: string[], listId: string, parent: st
   if (reordered === moved) message = `Moved${what} to the top`;
   else if (!within) message = `Moved${what} to ${listName}${parent ? `, under “${parentTitle}”` : ''}`;
   else message = parent ? `Moved${what} under “${parentTitle}”` : `Moved${what} to the top level`;
+  if (lost.size === 1) message += `. “${[...lost][0]}” is not a category in ${listName}, so those tasks have none`;
+  else if (lost.size > 1) message += `. ${lost.size} of their categories are not in ${listName}, so those tasks have none`;
   return {
     message: alsoDone(message, finished.also),
     undo: () => {

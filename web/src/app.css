@@ -123,6 +123,9 @@ select option { background-color: var(--surface); color: var(--fg); }
 .menu a.menu-link { text-decoration: none; color: inherit; }
 .menu button:hover, .menu a.menu-link:hover { background: var(--bg); }
 .menu button.danger, .menu .danger { color: var(--bad); }
+.menu button .icon, .menu a.menu-link .icon { flex: none; color: var(--dim); }
+.menu button.danger .icon { color: var(--bad); }
+.menu button:not([role='menuitemradio']):has(.icon), .menu a.menu-link:has(.icon) { gap: 12px; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
 .menu-head { display: grid; padding: 8px 12px 10px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
 .menu-version { padding: 8px 12px 4px; margin-top: 4px; border-top: 1px solid var(--line); text-align: center; }
@@ -812,3 +815,32 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 
 /* A task kept on top of its level: the icon is all that marks it. */
 .kept { display: inline-flex; flex: none; color: var(--accent); padding: 0 4px; }
+
+/* ---- Categories: a named, coloured group a list's tasks can be in. The colour is only a dot; the name is the text. */
+:root { --cat-amber: #e0a800; --cat-blue: #3b82f6; --cat-purple: #8e4ec6; --cat-teal: #12a594; --cat-rose: #d6409f; }
+[data-cat='amber'] { --cc: var(--cat-amber); } [data-cat='blue'] { --cc: var(--cat-blue); } [data-cat='purple'] { --cc: var(--cat-purple); }
+[data-cat='teal'] { --cc: var(--cat-teal); } [data-cat='rose'] { --cc: var(--cat-rose); }
+.cat-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--cc, var(--line-strong)); }
+.cat-dot.none { background: none; border: 2px dashed var(--line-strong); box-sizing: border-box; }
+.cat-chip { display: inline-flex; align-items: center; gap: 6px; }
+.cat-section { margin-bottom: 14px; }
+.cat-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 6px; border: 0; background: none; color: var(--fg); font-weight: 700; font-size: 0.95rem; text-align: left; cursor: pointer; }
+.cat-head .cat-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cat-head .cat-count { color: var(--dim); font-weight: 600; font-size: 0.82rem; }
+.cat-head .icon { flex: none; color: var(--dim); transition: transform 0.15s; }
+.cat-head[aria-expanded='false'] .icon { transform: rotate(-90deg); }
+.cat-assign { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border: 1px dashed var(--line-strong); border-radius: 999px; background: none; color: var(--dim); font-size: 0.78rem; cursor: pointer; }
+.cat-opt { justify-content: flex-start; }
+.cat-opt .cat-tick { margin-left: auto; color: var(--accent); font-weight: 800; }
+.cat-title { font-size: 1rem; margin: 6px 0 8px; overflow-wrap: anywhere; }
+.cat-swatch { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--line); background: var(--cc, var(--surface)); color: #fff; font-weight: 800; cursor: pointer; padding: 0; display: grid; place-items: center; }
+.cat-swatch[aria-checked='true'] { outline: 3px solid var(--fg); outline-offset: 2px; }
+.cat-new { display: grid; gap: 10px; margin-top: 10px; }
+.cat-new input, .cat-add input, .cat-rows input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); min-width: 0; }
+.cat-manage { display: grid; gap: 12px; }
+.cat-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cat-rows li { display: flex; align-items: center; gap: 8px; }
+.cat-rows li input { flex: 1; }
+.cat-rows .link-btn.danger { flex: none; color: var(--bad); font-size: 0.8rem; }
+.cat-add { display: flex; gap: 8px; }
+.cat-add input { flex: 1; }

@@ -15,10 +15,10 @@ import { combine, describe, LOST_ACCESS, plainReason, UNSAVED_MAX, type Unsaved 
 import * as frac from './fracindex';
 import { Clock, parse as parseStamp } from './hlc';
 import type { Person } from './whose';
-import { MAX_PINS, MAX_TASK_DEPTH, HELPER_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
+import { CATEGORY_COLORS, MAX_CATEGORIES, MAX_CATEGORY_NAME, MAX_PINS, MAX_TASK_DEPTH, HELPER_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
-import { TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
+import { TYPE_CATEGORY, TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
 import { listPrefId } from './uuid5';
 import { nextDue, type TaskRepeat } from './recurtask';
 import { dueAt } from './when';
@@ -64,6 +64,11 @@ export interface Task {
   important: boolean;
   /** Asked to be kept above the others at its level; it is, for as long as it is open (see keptOnTop). */
   onTop: boolean;
+  /**
+   * The category it names, or null. It may name one that has been deleted, or one that is not this list's: such a task has
+   * no category (see Engine.categoryOf), and this raw value is kept so that bringing the category back brings its tasks too.
+   */
+  categoryId: string | null;
   /** A saved link (Review / Watch later), or null. */
   url: string | null;
   due: string | null; // YYYY-MM-DD
@@ -78,6 +83,16 @@ export interface Task {
   lastDone: string | null;
   position: string;
   deleted: boolean;
+}
+
+/** One of a list's categories: a named, coloured group its tasks can be put in. Each list has its own set. */
+export interface Category {
+  id: string;
+  listId: string;
+  name: string;
+  /** One of CATEGORY_COLORS. */
+  color: string;
+  position: string;
 }
 
 /** A task someone else finished, as it arrived (`by` is their user id; use Engine.personName for a name). */
@@ -123,9 +138,9 @@ const key = (type: string, id: string): string => `${type}/${id}`;
  * On the first start under a new epoch the app therefore re-fetches every list it
  * holds (the one safe way to do that; edits not yet sent are kept and re-applied).
  *   1: before 2026-11-20.  2: tasks gained `important` and `url`.  3: tasks and lists gained `trashed` (the Trash).
- *   4: tasks gained `on_top`.
+ *   4: tasks gained `on_top`.  5: lists gained categories (a new kind of data), and tasks `category_id`.
  */
-export const SCHEMA_EPOCH = 4;
+export const SCHEMA_EPOCH = 5;
 
 /** Whether a task is in the group at the top of its level. A finished one drops out until it is open again. */
 export const keptOnTop = (t: Task): boolean => t.onTop && !t.completed;
@@ -202,6 +217,8 @@ export interface ListPrefs {
   archived: boolean;
   /** What this person types, pastes or says goes to the end of the list rather than the top. */
   addBottom: boolean;
+  /** This person has the list shown in sections, one per category, when it has any. On unless they turned it off. */
+  groupByCategory: boolean;
   /** Tasks of this list this person keeps as shortcuts, in the order they pinned them. */
   pins: string[];
   /** How they have the list sorted. */
@@ -559,6 +576,7 @@ export class Engine {
       completed: val(r, 'completed', false),
       important: val(r, 'important', false),
       onTop: val(r, 'on_top', false),
+      categoryId: val<string | null>(r, 'category_id', null),
       url: val<string | null>(r, 'url', null),
       due: val<string | null>(r, 'due_date', null),
       assignee: val<string | null>(r, 'assignee', null),
@@ -1162,12 +1180,17 @@ export class Engine {
     const look = this.prefs(listId);
     const made = this.createList(name);
     if (look.color || look.icon) this.setPrefs(made, { color: look.color, icon: look.icon });
+    // The same categories, in the same order, and each task in its own.
+    const cats = new Map<string, string>();
+    for (const c of this.categories(listId)) cats.set(c.id, this.createCategory(made, c.name, c.color));
     const copy = (from: string | null, to: string | null): void => {
       for (const t of this.tasks(listId, from, 'manual')) {
         const id = this.addTask(made, t.title, { parent: to, index: -1, url: t.url, description: t.description });
         if (!id) continue;
         if (t.important) this.setImportant(id, true);
         if (t.onTop) this.setOnTop(id, true);
+        const own = this.categoryOf(t);
+        if (own) this.setCategory([id], cats.get(own.id)!);
         copy(t.id, id);
       }
     };
@@ -1441,6 +1464,9 @@ export class Engine {
       if (t.url) kv.push(['url', t.url]);
       if (t.important) kv.push(['important', true]);
       if (t.onTop) kv.push(['on_top', true]);
+      // Its category comes along when the other place has one of the same name (a move within the list always does).
+      const cat = this.categoryFor(t, toListId);
+      if (cat) kv.push(['category_id', cat]);
       if (t.repeat) {
         kv.push(['repeat', t.repeat], ['repeat_every', t.repeatEvery]);
         if (t.repeatDays.length) kv.push(['repeat_days', t.repeatDays]);
@@ -1745,6 +1771,135 @@ export class Engine {
     if (!t) return -1;
     return this.tasks(t.listId, t.parentId, 'manual').filter((s) => keptOnTop(s) === keptOnTop(t)).findIndex((s) => s.id === taskId);
   }
+  // ------------------------------------------------------------- categories
+
+  private catCache = new Map<string, { seq: number; list: Category[] }>();
+
+  /** A list's categories (the ones not deleted), in their own order. */
+  categories(listId: string): Category[] {
+    const hit = this.catCache.get(listId);
+    if (hit && hit.seq === this.seq) return hit.list;
+    const list: Category[] = [];
+    for (const [k, r] of this.rows) {
+      if (r.type !== TYPE_CATEGORY || this.listOf.get(k) !== listId || val(r, 'deleted', false) || r.fields.name === undefined) continue;
+      list.push({ id: r.id, listId, name: val(r, 'name', ''), color: val(r, 'color', CATEGORY_COLORS[0]), position: val(r, 'position', '') });
+    }
+    list.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : 1));
+    this.catCache.set(listId, { seq: this.seq, list });
+    return list;
+  }
+
+  /** How many tasks (not deleted) are in each of a list's categories, by category id. */
+  categoryUse(listId: string): Map<string, number> {
+    const m = new Map<string, number>();
+    for (const t of this.allTasks(listId)) if (!t.deleted && t.categoryId) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
+    return m;
+  }
+
+  /** A category by id, if it is there (not deleted). */
+  category(id: string): Category | undefined {
+    const listId = this.listOf.get(key(TYPE_CATEGORY, id));
+    return listId === undefined ? undefined : this.categories(listId).find((c) => c.id === id);
+  }
+
+  /**
+   * The category a task is in. A task with none, one whose category was deleted, or one that names another list's gets
+   * undefined: it simply shows no category.
+   */
+  categoryOf(t: Task): Category | undefined {
+    if (t.categoryId === null) return undefined;
+    const c = this.category(t.categoryId);
+    return c && c.listId === t.listId ? c : undefined;
+  }
+
+  /** What a category's name must look like: 1 to MAX_CATEGORY_NAME characters, and not one the list already has. */
+  private checkCategoryName(listId: string, name: string, except?: string): string {
+    const n = name.trim();
+    const length = [...n].length;
+    if (length < 1) throw new Error('A category needs a name.');
+    if (length > MAX_CATEGORY_NAME) throw new Error(`A category's name can be at most ${MAX_CATEGORY_NAME} characters.`);
+    if (this.categories(listId).some((c) => c.id !== except && c.name.toLowerCase() === n.toLowerCase())) throw new Error(`This list already has a category called “${n}”.`);
+    return n;
+  }
+
+  /** Make a category at the end of the list's own. The colour is the next one not yet in use here, unless one is given. */
+  createCategory(listId: string, name: string, color?: string): string {
+    this.requireEditable(listId);
+    const have = this.categories(listId);
+    if (have.length >= MAX_CATEGORIES) throw new Error(`A list can have at most ${MAX_CATEGORIES} categories.`);
+    const n = this.checkCategoryName(listId, name);
+    const chosen = color ?? CATEGORY_COLORS.find((c) => !have.some((x) => x.color === c)) ?? CATEGORY_COLORS[have.length % CATEGORY_COLORS.length];
+    const id = crypto.randomUUID();
+    this.commit([this.mk(TYPE_CATEGORY, id, [['list_id', listId], ['name', n], ['color', chosen], ['position', frac.between(have.at(-1)?.position ?? '', '')]])], listId);
+    return id;
+  }
+
+  private requireCategory(id: string): Category {
+    const c = this.category(id);
+    if (!c) throw new Error('That category is not there.');
+    this.requireEditable(c.listId);
+    return c;
+  }
+
+  renameCategory(id: string, name: string): void {
+    const c = this.requireCategory(id);
+    const n = this.checkCategoryName(c.listId, name, id);
+    if (n !== c.name) this.commit([this.mk(TYPE_CATEGORY, id, [['name', n]])], c.listId);
+  }
+
+  recolourCategory(id: string, color: string): void {
+    const c = this.requireCategory(id);
+    if (!(CATEGORY_COLORS as readonly string[]).includes(color)) throw new Error('That is not a colour a category can have.');
+    if (color !== c.color) this.commit([this.mk(TYPE_CATEGORY, id, [['color', color]])], c.listId);
+  }
+
+  /**
+   * Delete a category. The tasks in it are left alone (so they still name it) and show no category; Undo brings the
+   * category back and they are in it again. `count` is how many tasks have no category now because of this.
+   */
+  deleteCategory(id: string): { count: number; undo: () => void } {
+    const c = this.requireCategory(id);
+    const count = this.allTasks(c.listId).filter((t) => !t.deleted && t.categoryId === id).length;
+    this.commit([this.mk(TYPE_CATEGORY, id, [['deleted', true]])], c.listId);
+    return { count, undo: () => this.commit([this.mk(TYPE_CATEGORY, id, [['deleted', false]])], c.listId) };
+  }
+
+  /**
+   * Put tasks of one list in a category, or (null) take them out of any. A task already there is left alone, so `count`
+   * is how many changed, and `undo` puts each back where it was. Editors only: it is how the list is organised.
+   */
+  setCategory(taskIds: string[], categoryId: string | null): { count: number; undo: () => void } {
+    const tasks = taskIds.map((id) => this.task(id));
+    if (tasks.some((t) => !t || t.deleted)) throw new Error('That task is not available.');
+    const listId = tasks[0]?.listId;
+    if (listId === undefined) return { count: 0, undo: () => {} };
+    if (tasks.some((t) => t!.listId !== listId)) throw new Error('Tasks of different lists cannot be put in one category.');
+    this.requireEditable(listId);
+    if (categoryId !== null) {
+      const c = this.category(categoryId);
+      if (!c || c.listId !== listId) throw new Error('That category is not available.');
+    }
+    const changed = tasks.filter((t) => t!.categoryId !== categoryId) as Task[];
+    if (changed.length === 0) return { count: 0, undo: () => {} };
+    this.commit(changed.map((t) => this.mk(TYPE_TASK, t.id, [['category_id', categoryId]])), listId);
+    return {
+      count: changed.length,
+      undo: () => {
+        const back = changed.filter((t) => this.task(t.id));
+        if (back.length > 0) this.commit(back.map((t) => this.mk(TYPE_TASK, t.id, [['category_id', t.categoryId]])), listId);
+      },
+    };
+  }
+
+  /** The category of the same name (any capital letters) in another list: where a task going there keeps its category. */
+  private categoryFor(t: Task, toListId: string): string | null {
+    if (t.categoryId === null) return null;
+    const c = this.categoryOf(t);
+    if (!c) return null;
+    if (c.listId === toListId) return c.id;
+    return this.categories(toListId).find((x) => x.name.toLowerCase() === c.name.toLowerCase())?.id ?? null;
+  }
+
   setUrl = (id: string, url: string | null) => this.edit(id, [['url', url]]);
   /** Set or clear the due date. Reminders set for "the due day" follow it (and wait, without a time, while there is no date). */
   setDue(id: string, due: string | null): void {
@@ -1929,6 +2084,7 @@ export class Engine {
       pinned: val(r, 'pinned', false),
       archived: val(r, 'archived', false),
       addBottom: val(r, 'add_bottom', false),
+      groupByCategory: val(r, 'group_by_category', true),
       pins: val<string[]>(r, 'pins', []),
       sort: this.sortMode(listId),
       color: look('color', ''),
@@ -1956,6 +2112,7 @@ export class Engine {
     if (p.pinned !== undefined) own.push(['pinned', p.pinned]);
     if (p.archived !== undefined) own.push(['archived', p.archived]);
     if (p.addBottom !== undefined) own.push(['add_bottom', p.addBottom]);
+    if (p.groupByCategory !== undefined) own.push(['group_by_category', p.groupByCategory]);
     if (p.pins !== undefined) own.push(['pins', p.pins]);
     if (p.sort !== undefined) own.push(['sort', p.sort]);
     if (own.length > 0) {

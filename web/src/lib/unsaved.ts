@@ -52,12 +52,18 @@ export function describe(c: Change, now: (field: string) => unknown, title: (tas
     if ('completed' in c.fields) return { what: `${sent('completed') ? 'Ticking off' : 'Unticking'} ${t}`, text };
     if ('description' in c.fields) return { what: `Notes on ${t}`, text };
     if ('due_date' in c.fields) return { what: `Due date of ${t}`, text };
+    if ('category_id' in c.fields) return { what: `Category of ${t}`, text };
     return { what: `A change to ${t}`, text };
   }
   if (c.type === 'list') {
     const n = named('name');
     if (deleting) return { what: `Deleting the list ${n}`, text };
     return { what: 'name' in c.fields ? `List name ${n}` : `A change to the list ${n}`, text };
+  }
+  if (c.type === 'category') {
+    const n = named('name');
+    if (deleting) return { what: `Deleting the category ${n}`, text };
+    return { what: 'list_id' in c.fields ? `New category ${n}` : `A change to the category ${n}`, text };
   }
   if (c.type === 'reminder') {
     const task = String(sent('task_id') ?? now('task_id') ?? '');

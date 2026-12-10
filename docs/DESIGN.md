@@ -616,3 +616,23 @@ the page locked.
 - **Sort is per person and follows them** (`sort` in their `listpref`). It used to be kept by each device; a device's
   old choices are carried over after its first pull, and never over a value the account already has.
 - **One details panel on a wide screen.** Choosing another task replaces the history entry rather than adding one.
+
+## Categories (1.20)
+
+A list can have categories: a shared `category` entity (`list_id` immutable, `name` 1-60, `color` one of five, `position`,
+`deleted`), and a task field `category_id`. A person's `group_by_category` list preference (default on) says whether the
+list is shown in sections. Decisions:
+
+- **One category per task, and each list owns its set** (max 30 live). A category is never shared between lists, so a
+  list's rules and members decide who sees it. Cross-list pages show a task's category as a label only.
+- **Editors and owners change categories and file tasks; viewers and helpers cannot** (`category_id` is helper-denied,
+  and the server refuses category writes from both roles).
+- **Deleting a category does not rewrite its tasks.** They keep the stale `category_id` and show none (`Engine.categoryOf`
+  returns undefined), so Undo restores the category and its tasks together, and two devices cannot disagree about it.
+- **Moving a task to another list** keeps its category only when that list has one with the same name (case-insensitive);
+  the move message names the ones lost. Duplicating a list copies its categories.
+- **Data kinds changed, so `SCHEMA_EPOCH` is 5**: each device refetches once. Migration `014_categories.sql` only widens
+  the `entities.type` check. No existing row is rewritten: a task with no `category_id` simply has none.
+- **While grouped, tasks cannot be dragged** (a drop position among a section is not a place in the list); turn grouping
+  off to reorder. Subtask levels (zoomed in) are always flat.
+- Not in release 1: filter chips, the voice "unsure items go to Inbox as To review" setting, `#category` in the add box.
