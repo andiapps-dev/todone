@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // The extension is plain JavaScript (no build step), so it is imported as is.
-import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft, planSave, tidy } from '../public/extension/lib.js';
+import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft, pickCategory, planSave, tidy } from '../public/extension/lib.js';
 
 describe('the extension: connecting', () => {
   it('turns whatever was typed into a server address', () => {
@@ -81,5 +81,34 @@ describe('the extension: save straight to the default list, or ask', () => {
     expect(planSave({}, 'b')).toEqual({ mode: 'form', listId: '', selected: '' });
     expect(planSave(undefined, undefined)).toEqual({ mode: 'form', listId: '', selected: '' });
     expect(planSave({ lists: 'nope' }, 'b').mode).toBe('form');
+  });
+});
+
+describe('the extension: which category a save starts in', () => {
+  const inbox = { id: 'i', name: 'Inbox', categories: [{ id: 'r', name: 'To review' }, { id: 'l', name: 'Look at later' }] };
+
+  it('starts in Look at later (any case) when the list has one and nothing was chosen before', () => {
+    expect(pickCategory(inbox, {})).toBe('l');
+    expect(pickCategory({ id: 'x', categories: [{ id: 'q', name: ' LOOK AT LATER ' }] }, undefined)).toBe('q');
+  });
+
+  it('starts in no category when the list has no Look at later', () => {
+    expect(pickCategory({ id: 'x', categories: [{ id: 'q', name: 'Produce' }] }, {})).toBe('');
+    expect(pickCategory({ id: 'x' }, {})).toBe('');
+    expect(pickCategory(undefined, {})).toBe('');
+  });
+
+  it('remembers what was chosen last in that list, including no category, and forgets a deleted one', () => {
+    expect(pickCategory(inbox, { i: 'r' })).toBe('r');
+    expect(pickCategory(inbox, { i: '' })).toBe('');
+    expect(pickCategory(inbox, { i: 'deleted' })).toBe('l');
+    expect(pickCategory(inbox, { other: 'r' })).toBe('l');
+  });
+
+  it('sends a category only with an existing list', () => {
+    const draft = { title: 'T', url: 'https://example.com/', summary: 'S' };
+    expect(buildPayload(draft, { listId: 'i', categoryId: 'l' })).toEqual({ ...draft, listId: 'i', categoryId: 'l' });
+    expect('categoryId' in buildPayload(draft, { listId: 'i', categoryId: '' })).toBe(false);
+    expect('categoryId' in buildPayload(draft, { newList: 'New', categoryId: 'l' })).toBe(false);
   });
 });

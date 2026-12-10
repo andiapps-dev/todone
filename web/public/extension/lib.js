@@ -55,12 +55,29 @@ export function pageToDraft(page, tab) {
   return { title, url, summary };
 }
 
-/** The request body for POST /api/capture. Exactly one of listId / newList. */
+/** The request body for POST /api/capture. Exactly one of listId / newList; a category only goes with a list. */
 export function buildPayload(draft, choice) {
   const body = { url: draft.url, title: draft.title, summary: draft.summary };
   if (choice.newList && choice.newList.trim()) body.newList = choice.newList.trim();
-  else body.listId = choice.listId;
+  else {
+    body.listId = choice.listId;
+    if (choice.categoryId) body.categoryId = choice.categoryId;
+  }
   return body;
+}
+
+/**
+ * The category a save into `list` (one entry of GET /api/capture/targets, with its categories) starts in: what the
+ * person chose there last time (including "no category", the empty string), else "Look at later" if the list has one,
+ * else none. `lastCategories` maps a list id to the category id chosen last. A remembered category that has since been
+ * deleted does not count.
+ */
+export function pickCategory(list, lastCategories) {
+  const cats = Array.isArray(list?.categories) ? list.categories : [];
+  const last = lastCategories && list && Object.prototype.hasOwnProperty.call(lastCategories, list.id) ? lastCategories[list.id] : undefined;
+  if (last === '') return '';
+  if (last && cats.some((c) => c.id === last)) return last;
+  return cats.find((c) => String(c.name).trim().toLowerCase() === 'look at later')?.id ?? '';
 }
 
 /**

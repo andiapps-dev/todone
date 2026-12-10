@@ -1,6 +1,7 @@
 <script lang="ts">
   // Choosing the category for one task or several: the list's categories, "No category", and a way to make a new one
   // without leaving. Used from a task's menu and from picking several, so both look and behave the same.
+  import { tick } from 'svelte';
   import { app } from '../app.svelte';
   import { CATEGORY_COLORS, MAX_CATEGORIES, MAX_CATEGORY_NAME } from '../lib/schema';
 
@@ -24,6 +25,13 @@
   });
   let adding = $state(false);
   let name = $state('');
+  let nameBox = $state<HTMLInputElement>();
+  /** Open the form for a new category, with the cursor already in its name (a plain autofocus is not honoured by every phone). */
+  async function startAdding(): Promise<void> {
+    adding = true;
+    await tick();
+    nameBox?.focus();
+  }
   let color = $state<string>('');
   const full = $derived(cats.length >= MAX_CATEGORIES);
   // Until one is chosen, a new category has the colour the list would give it next.
@@ -62,7 +70,7 @@
 {#if adding}
   <form class="cat-new" onsubmit={create}>
     <!-- svelte-ignore a11y_autofocus -->
-    <input bind:value={name} maxlength={MAX_CATEGORY_NAME} placeholder="Name of the new category" aria-label="Name of the new category" autofocus />
+    <input bind:this={nameBox} bind:value={name} maxlength={MAX_CATEGORY_NAME} placeholder="Name of the new category" aria-label="Name of the new category" autofocus />
     <div class="swatches" role="radiogroup" aria-label="Colour">
       {#each CATEGORY_COLORS as c (c)}
         <button type="button" role="radio" class="cat-swatch" data-cat={c} aria-checked={(color || suggested) === c} aria-label={c} onclick={() => (color = c)}>{(color || suggested) === c ? '✓' : ''}</button>
@@ -73,5 +81,5 @@
 {:else if full}
   <p class="dim small">A list can have at most {MAX_CATEGORIES} categories.</p>
 {:else}
-  <button type="button" class="link-btn" onclick={() => (adding = true)}>＋ New category…</button>
+  <button type="button" class="link-btn" onclick={startAdding}>＋ New category…</button>
 {/if}

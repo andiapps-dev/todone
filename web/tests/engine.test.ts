@@ -613,6 +613,25 @@ describe('categories (no server needed)', () => {
     expect(e.categories(list).map((c) => c.name)).toEqual(['Produce', 'Milk']);
   });
 
+  it('move up and down one place at a time, which is the order the sections take', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const [a, b, c] = ['A', 'B', 'C'].map((n) => e.createCategory(list, n));
+    const order = () => e.categories(list).map((x) => x.name).join('');
+    expect(e.moveCategory(c, -1)).toBe(1);
+    expect(order()).toBe('ACB');
+    expect(e.moveCategory(c, -1)).toBe(0);
+    expect(order()).toBe('CAB');
+    expect(e.moveCategory(c, -1)).toBeNull(); // already first
+    expect(e.moveCategory(a, 1)).toBe(2);
+    expect(order()).toBe('CBA');
+    expect(e.moveCategory(a, 1)).toBeNull(); // already last
+    expect(e.moveCategory(b, 1)).toBe(2);
+    expect(order()).toBe('CAB');
+    (e as unknown as { lists: Map<string, { role: string }> }).lists.get(list)!.role = 'viewer';
+    expect(() => e.moveCategory(a, -1)).toThrow(/read-only/);
+  });
+
   it('allow at most 30 live categories in a list', async () => {
     const { e } = await device();
     const list = e.createList('L');
@@ -665,7 +684,26 @@ describe('categories (no server needed)', () => {
     expect(() => e.setCategory([t], null)).toThrow(/read-only/);
   });
 
-  it('the group-by-category setting is on until turned off, and the data kind needs epoch 5', async () => {
+  it('a list with two categories of the same name (made on two devices) can still be duplicated', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const a = e.createCategory(list, 'Produce', 'teal');
+    // the second one, as another device would have made it
+    const ex = e as unknown as { commit(c: unknown[], l: string): void; mk(t: string, id: string, kv: [string, unknown][]): unknown };
+    const b = crypto.randomUUID();
+    ex.commit([ex.mk('category', b, [['list_id', list], ['name', 'produce'], ['color', 'rose'], ['position', 'zz']])], list);
+    const t1 = e.addTask(list, 'apples')!;
+    const t2 = e.addTask(list, 'pears')!;
+    e.setCategory([t1], a);
+    e.setCategory([t2], b);
+    const copy = e.duplicateList(list, 'L copy');
+    expect(e.categories(copy)).toHaveLength(1);
+    const tasks = e.tasks(copy, null);
+    expect(tasks).toHaveLength(2);
+    expect(new Set(tasks.map((t) => e.categoryOf(t)?.id)).size).toBe(1);
+  });
+
+  it('the group-by-category setting is on until turned off, and the data kind needs epoch 5 or later', async () => {
     const { e } = await device();
     const list = e.createList('L');
     expect(e.prefs(list).groupByCategory).toBe(true);

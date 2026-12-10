@@ -2,7 +2,7 @@
 // The same four as the phone and watch apps (android/shared/.../Signal.kt):
 //
 //   added   it is in the list            one short, rising
-//   review  look in "Needs review"       two, the same
+//   review  look in the Inbox, under To review       two, the same
 //   saved   kept, to be sent later       one long, low
 //   failed  not added                    three quick, falling
 //

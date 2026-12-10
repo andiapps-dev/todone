@@ -29,12 +29,19 @@ type SayReq struct {
 	ID string `json:"id"`
 	// DefaultList is where items go when the sentence names no destination (made if missing). Default "Inbox".
 	DefaultList string `json:"defaultList"`
-	// ReviewList is where anything uncertain is sent for a second look (made if missing). Default "Needs review".
+	// ReviewList is where anything uncertain is sent for a second look (made if missing). Default: the person's Inbox,
+	// under its "To review" category (a "Needs review" list they still have is used instead).
 	ReviewList string `json:"reviewList"`
 	// TZ is the device's time zone (IANA name, e.g. "America/New_York"): "tomorrow at 9am" means 9am there.
 	// If missing, the person's saved zone is used, then the server's.
 	TZ string `json:"tz"`
 }
+
+// reviewCategoryName and reviewCategoryColor are the Inbox category a doubtful add's note is filed under.
+const (
+	reviewCategoryName  = "To review"
+	reviewCategoryColor = "amber"
+)
 
 // ReviewDelay is how long after saying something the reminder to check a doubtful add comes.
 const ReviewDelay = 5 * time.Minute
@@ -261,23 +268,58 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 	}
 	review := len(doubts) > 0
 
-	// The review list, if needed.
+	// The review list, if needed. A caller that names one gets it (made if missing). Otherwise, as nobody keeps a separate
+	// "Needs review" list any more, the note goes in the person's own Inbox under its "To review" category (both made if
+	// missing); a "Needs review" list they still have (one shared with someone, say) keeps being used.
 	reviewName, reviewListID, newReviewList := "", "", false
+	reviewCat, newReviewCat, reviewCatPos := "", false, ""
+	reviewLabel := ""
 	if review {
 		reviewName = strings.TrimSpace(r.ReviewList)
+		inboxReview := false
 		if reviewName == "" {
 			reviewName = "Needs review"
+			inboxReview = true
+			for _, t := range targets {
+				if strings.EqualFold(t.Name, reviewName) {
+					inboxReview = false // still in use: keep using it
+				}
+			}
+			if inboxReview {
+				reviewName = "Inbox"
+			}
 		}
 		if utf8.RuneCountInString(reviewName) > 200 || strings.ContainsRune(reviewName, 0) {
 			return SayRes{}, bad("a list name is up to 200 characters")
 		}
-		for _, t := range targets {
-			if strings.EqualFold(t.Name, reviewName) {
-				reviewListID, reviewName = t.ID, t.Name
+		var reviewTarget *CaptureTarget
+		for i, t := range targets {
+			if strings.EqualFold(t.Name, reviewName) && (!inboxReview || t.Role == "owner") { // someone else's Inbox is not where my notes go
+				reviewListID, reviewName, reviewTarget = t.ID, t.Name, &targets[i]
+				break
 			}
 		}
 		if reviewListID == "" {
 			reviewListID, newReviewList = uuid.NewString(), true
+		}
+		reviewLabel = reviewName
+		if inboxReview {
+			reviewLabel = reviewName + " · " + reviewCategoryName
+			last := ""
+			if reviewTarget != nil {
+				for _, c := range reviewTarget.Categories {
+					if strings.EqualFold(c.Name, reviewCategoryName) && reviewCat == "" {
+						reviewCat = c.ID
+					}
+					last = max(last, c.Position)
+				}
+				if reviewCat == "" && len(reviewTarget.Categories) >= merge.MaxCategories {
+					reviewLabel = reviewName // no room for another category: the note goes in the Inbox without one
+				}
+			}
+			if reviewCat == "" && reviewLabel != reviewName {
+				reviewCat, newReviewCat, reviewCatPos = uuid.NewString(), true, last
+			}
 		}
 	}
 
@@ -323,6 +365,11 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 	} else if newList != "" {
 		res.ListID = uuid.NewString()
 	}
+	// A first-ever doubtful add can need the Inbox twice (where the items go, and where the note goes): one list, made once.
+	reviewListMadeBelow := false
+	if review && newReviewList && newList != "" && strings.EqualFold(newList, reviewName) {
+		reviewListID, reviewListMadeBelow = res.ListID, true
+	}
 
 	// Which end of the list the items go to. What cannot be placed, and the note asking for a look, stay on top
 	// where they are noticed.
@@ -345,9 +392,21 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 
 	// 1. The review task first, so a failure later never leaves a guess with no flag.
 	if review {
-		if newReviewList {
+		if newReviewList && !reviewListMadeBelow {
 			changes = append(changes, merge.Change{Type: merge.TypeList, ID: reviewListID, Fields: map[string]merge.FieldState{
 				"name": s.serverField(jsonString(reviewName)),
+			}})
+		}
+		if newReviewCat {
+			pos, err := fracindex.Between(reviewCatPos, "")
+			if err != nil {
+				return SayRes{}, err
+			}
+			changes = append(changes, merge.Change{Type: merge.TypeCategory, ID: reviewCat, Fields: map[string]merge.FieldState{
+				"list_id":  s.serverField(jsonString(reviewListID)),
+				"name":     s.serverField(jsonString(reviewCategoryName)),
+				"color":    s.serverField(jsonString(reviewCategoryColor)),
+				"position": s.serverField(jsonString(pos)),
 			}})
 		}
 		first := ""
@@ -372,14 +431,18 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 			note += "Problem: " + d + "\n"
 		}
 		note += "What I did: " + what
+		reviewFields := map[string]merge.FieldState{
+			"list_id":     s.serverField(jsonString(reviewListID)),
+			"parent_id":   s.serverField(json.RawMessage("null")),
+			"title":       s.serverField(jsonString("Review: " + truncate(text, 100))),
+			"description": s.serverField(jsonString(truncate(note, 10000))),
+			"position":    s.serverField(jsonString(pos)),
+		}
+		if reviewCat != "" {
+			reviewFields["category_id"] = s.serverField(jsonString(reviewCat))
+		}
 		changes = append(changes,
-			merge.Change{Type: merge.TypeTask, ID: reviewTaskID, Fields: map[string]merge.FieldState{
-				"list_id":     s.serverField(jsonString(reviewListID)),
-				"parent_id":   s.serverField(json.RawMessage("null")),
-				"title":       s.serverField(jsonString("Review: " + truncate(text, 100))),
-				"description": s.serverField(jsonString(truncate(note, 10000))),
-				"position":    s.serverField(jsonString(pos)),
-			}},
+			merge.Change{Type: merge.TypeTask, ID: reviewTaskID, Fields: reviewFields},
 			// The person's own reminder (personal: nobody else sees it), the same id the apps use.
 			merge.Change{Type: merge.TypeReminder, ID: merge.ReminderID(userID, reviewTaskID), Fields: map[string]merge.FieldState{
 				"task_id":   s.serverField(jsonString(reviewTaskID)),
@@ -469,14 +532,14 @@ func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes
 	res.Review, res.ReviewTaskID = review, reviewTaskID
 	switch {
 	case toReview:
-		res.Message = fmt.Sprintf("I couldn't place %s (%s), so I put %s in “%s” and will remind you in 5 minutes to review it.", what, strings.TrimSuffix(doubts[0], "."), what, reviewName)
+		res.Message = fmt.Sprintf("I couldn't place %s (%s), so I put %s in “%s” and will remind you in 5 minutes to review it.", what, strings.TrimSuffix(doubts[0], "."), what, reviewLabel)
 		if plan.Ambiguous {
-			res.Message = fmt.Sprintf("More than one list or task fits “%s”, so I put %s in “%s” and will remind you in 5 minutes to review it.", plan.Unfound, what, reviewName)
+			res.Message = fmt.Sprintf("More than one list or task fits “%s”, so I put %s in “%s” and will remind you in 5 minutes to review it.", plan.Unfound, what, reviewLabel)
 		} else {
-			res.Message = fmt.Sprintf("I couldn't match “%s” to one of your lists or tasks, so I put %s in “%s” and will remind you in 5 minutes to review it.", plan.Unfound, what, reviewName)
+			res.Message = fmt.Sprintf("I couldn't match “%s” to one of your lists or tasks, so I put %s in “%s” and will remind you in 5 minutes to review it.", plan.Unfound, what, reviewLabel)
 		}
 	case review:
-		res.Message = fmt.Sprintf("Added %s to %s. I wasn't completely sure, so I added a note in “%s” and will remind you in 5 minutes to check it.", what, placed(), reviewName)
+		res.Message = fmt.Sprintf("Added %s to %s. I wasn't completely sure, so I added a note in “%s” and will remind you in 5 minutes to check it.", what, placed(), reviewLabel)
 	default:
 		res.Message = fmt.Sprintf("Added %s to %s.", what, placed())
 	}

@@ -209,6 +209,21 @@ describe('emptying what has been in the Trash too long, on this device', () => {
     expect(rowsOf(e).get(`list/${t.list}`)!.fields['name']).toBeUndefined();
   });
 
+  it('empties a category’s name with its list, and leaves other lists’ categories alone', async () => {
+    const e = await later(0);
+    const t = plan(e);
+    const mine = e.createCategory(t.list, 'Medical');
+    const other = e.createList('Elsewhere');
+    const kept = e.createCategory(other, 'Keep me');
+    e.deleteList(t.list);
+    (e as unknown as { __advance: (d: number) => void }).__advance(31);
+    empty(e);
+    const f = rowsOf(e).get(`category/${mine}`)!.fields;
+    expect(f['name']).toBeUndefined();
+    expect(f['deleted'].value).toBe(true);
+    expect(rowsOf(e).get(`category/${kept}`)!.fields['name'].value).toBe('Keep me');
+  });
+
   it('does nothing to a task that was moved (deleted but not trashed) however old it is', async () => {
     const e = await later(0);
     const t = plan(e);

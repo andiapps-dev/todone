@@ -87,6 +87,19 @@ describe('a list with categories', () => {
     expect(t.e.categoryOf(t.e.task(t.apples)!)).toBeUndefined();
   });
 
+  it('reorders categories in the manager, and the sections follow', async () => {
+    const t = await shop();
+    await menu();
+    await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+    const ups = () => ui.$$('.cat-move.up') as HTMLButtonElement[];
+    expect(ups()[0].disabled).toBe(true); // the first cannot go up
+    await ui.click(ups()[1]); // Dairy up
+    expect(t.e.categories(t.list).map((c) => c.name)).toEqual(['Dairy', 'Produce']);
+    expect((ui.$$('.cat-rows input') as HTMLInputElement[]).map((i) => i.value)).toEqual(['Dairy', 'Produce']);
+    await ui.click(ui.$$('.cat-manage > button.primary')[0]);
+    expect(heads()).toEqual(['No category', 'Dairy', 'Produce']);
+  });
+
   it('adds a Category button to the bar while picking several, and sets them all', async () => {
     const t = await shop();
     ui.app.startSelect(t.misc);
@@ -104,6 +117,52 @@ describe('a list with categories', () => {
     ui.app.openActions(t.apples);
     await ui.settle();
     expect(ui.$$('.action-list button').map((b) => b.textContent)).toContain('Category… (Produce)');
+  });
+});
+
+describe('gaps found in review', () => {
+  it('puts the cursor in the name box when a new category is started from the picker', async () => {
+    await shop();
+    await ui.click(ui.$('.cat-assign'));
+    await ui.click(ui.$$('.sheet button').find((b) => b.textContent!.includes('New category'))!);
+    expect(document.activeElement).toBe(ui.$('.cat-new input'));
+  });
+
+  it('puts the cursor in the add box of the manager, and keeps it there after each one is added', async () => {
+    ui = await boot();
+    const e = ui.app.engine!;
+    const list = e.createList('Inbox');
+    await ui.go('#/');
+    await ui.go(`#/l/${list}`);
+    await menu();
+    await ui.click(menuItems().find((b) => b.textContent === 'Add categories…')!);
+    const box = ui.$('.cat-add input') as HTMLInputElement;
+    expect(document.activeElement).toBe(box);
+    await ui.type(box, 'Read');
+    await ui.click(ui.$('.cat-add button[type="submit"]'));
+    expect(e.categories(list).map((c) => c.name)).toEqual(['Read']);
+    expect(document.activeElement).toBe(ui.$('.cat-add input'));
+    expect((ui.$('.cat-add input') as HTMLInputElement).value).toBe('');
+  });
+
+  it('lets a task’s own details change its category', async () => {
+    const t = await shop();
+    await ui.go(`#/l/${t.list}/t/${t.misc}`);
+    const select = ui.$('select[aria-label="Category"]') as HTMLSelectElement;
+    expect(select.value).toBe('');
+    select.value = t.produce;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await ui.settle();
+    expect(t.e.categoryOf(t.e.task(t.misc)!)!.name).toBe('Produce');
+  });
+
+  it('does not select what is hidden in a collapsed section when selecting all', async () => {
+    const t = await shop();
+    await ui.click(ui.$$('.cat-head')[1]); // Produce
+    ui.app.startSelect(t.misc);
+    await ui.settle();
+    await ui.click(ui.$$('.select-bar .link-btn').find((b) => b.textContent === 'Select all')!);
+    expect([...ui.app.selected].sort()).toEqual([t.misc, t.milk].sort());
   });
 });
 

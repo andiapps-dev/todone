@@ -9,6 +9,7 @@
   import SearchButton from './SearchButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
+  import { inboxId } from '../lib/inbox';
   import { isFinished, reviewItems, smartCounts } from '../lib/views';
 
   const all = $derived.by(() => {
@@ -47,8 +48,15 @@
   });
 
   // Archived wins over everything; then finished lists; pinned ones float to the top.
-  const archived = $derived(all.filter((l) => l.prefs.archived));
-  const live = $derived(all.filter((l) => !l.prefs.archived));
+  // The Inbox sits with Today, Upcoming and Important, so it is not repeated among the lists.
+  const inbox = $derived.by(() => {
+    app.version;
+    const id = inboxId(app.engine!);
+    return id ? (all.find((l) => l.id === id) ?? null) : null;
+  });
+  const rest = $derived(all.filter((l) => l.id !== inbox?.id));
+  const archived = $derived(rest.filter((l) => l.prefs.archived));
+  const live = $derived(rest.filter((l) => !l.prefs.archived));
   const pinned = $derived(live.filter((l) => l.prefs.pinned && !l.complete));
   const active = $derived(live.filter((l) => !l.prefs.pinned && !l.complete));
   const completed = $derived(live.filter((l) => l.complete));
@@ -78,7 +86,7 @@
     return ok;
   }
 
-  // The keyboard moves between the cards (Today, Upcoming, Important, then each list) with the arrow keys or j and k;
+  // The keyboard moves between the cards (Inbox, Today, Upcoming, Important, then each list) with the arrow keys or j and k;
   // Enter opens the one that has the focus.
   function onCardKey(ev: KeyboardEvent): void {
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || isTextEntry(ev.target)) return;
@@ -137,7 +145,10 @@
       <span><b>{counts.review} to review</b><span class="dim small"> — I wasn't sure about {counts.review === 1 ? 'one thing' : 'some things'} you said</span></span>
     </a>
   {/if}
-  <div class="views">
+  <div class="views" class:four={inbox !== null}>
+    {#if inbox}
+      <a class="card view-card" href={`#/l/${inbox.id}`}><span class="view-icon" aria-hidden="true">📥</span><span class="view-name">Inbox</span><span class="view-count" class:zero={inbox.stats.tasksLeft === 0} class:bad={inbox.stats.overdue > 0}>{inbox.stats.tasksLeft}</span></a>
+    {/if}
     <a class="card view-card" href="#/today"><span class="view-icon" aria-hidden="true">☀️</span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0} class:bad={counts.overdue > 0}>{counts.today}</span></a>
     <a class="card view-card" href="#/upcoming"><span class="view-icon" aria-hidden="true">📅</span><span class="view-name">Upcoming</span><span class="view-count" class:zero={counts.upcoming === 0}>{counts.upcoming}</span></a>
     <a class="card view-card" href="#/important"><span class="view-icon" aria-hidden="true">⭐</span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>

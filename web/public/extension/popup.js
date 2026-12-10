@@ -2,7 +2,7 @@
 // There is no background script and no broad permission: it reads the current
 // page only when you click the button (activeTab), and talks to the one server
 // you connected it to.
-import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft, planSave } from './lib.js';
+import { buildPayload, isOlder, isSavable, normalizeServer, pageToDraft, pickCategory, planSave } from './lib.js';
 
 const app = document.getElementById('app');
 const store = chrome.storage.local;
@@ -112,7 +112,7 @@ async function connectScreen(note) {
 // -------------------------------------------------------------------- saving
 
 async function main() {
-  const cfg = await store.get(['server', 'token', 'lastList']);
+  const cfg = await store.get(['server', 'token', 'lastList', 'lastCategories']);
   if (!cfg.server || !cfg.token) return connectScreen();
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -139,7 +139,8 @@ async function main() {
   // A default list is chosen and the person does not want to be asked: put it there and get out of the way.
   if (plan.mode === 'quick') {
     try {
-      const r = await api(cfg, 'POST', '/api/capture', buildPayload(draft, { listId: plan.listId }));
+      const categoryId = pickCategory(lists.find((l) => l.id === plan.listId), cfg.lastCategories);
+      const r = await api(cfg, 'POST', '/api/capture', buildPayload(draft, { listId: plan.listId, categoryId }));
       return savedScreen(cfg, r, draft);
     } catch (e) {
       if (e.kind === 'auth') return connectScreen(e.message + ' Make a new one in ToDone and enter it here.');
@@ -155,7 +156,19 @@ async function main() {
     ...lists.map((l) => el('option', { value: l.id, selected: l.id === plan.selected }, l.name)),
     el('option', { value: NEW, selected: lists.length === 0 }, '＋ New list…'));
   const newName = el('input', { id: 'newlist', placeholder: 'e.g. Watch later', maxlength: '200', hidden: true });
-  const sync = () => (newName.hidden = pick.value !== NEW);
+  // The list's categories (when it has any), starting where the last save there went, or in Look at later.
+  const category = el('select', { id: 'category' });
+  const categoryRow = el('div', { class: 'row' }, el('label', { for: 'category' }, 'Category'), category);
+  const sync = () => {
+    newName.hidden = pick.value !== NEW;
+    const list = lists.find((l) => l.id === pick.value);
+    const cats = list?.categories ?? [];
+    const chosen = pickCategory(list, cfg.lastCategories);
+    category.replaceChildren(
+      el('option', { value: '', selected: chosen === '' }, 'No category'),
+      ...cats.map((c) => el('option', { value: c.id, selected: c.id === chosen }, c.name)));
+    categoryRow.hidden = cats.length === 0;
+  };
   pick.addEventListener('change', sync);
   sync();
   const status = el('div');
@@ -166,9 +179,10 @@ async function main() {
       save.disabled = true;
       status.replaceChildren(message('ok', 'Saving…'));
       try {
-        const r = await api(cfg, 'POST', '/api/capture', buildPayload({ ...draft, title: title.value, summary: summary.value }, creating ? { newList: newName.value } : { listId: pick.value }));
-        await store.set({ lastList: r.listId });
-        status.replaceChildren(message('ok', (r.duplicate ? 'Already in “' : 'Saved to “') + r.listName + '”.' + (r.duplicate ? '' : ' ✓')));
+        const r = await api(cfg, 'POST', '/api/capture', buildPayload({ ...draft, title: title.value, summary: summary.value }, creating ? { newList: newName.value } : { listId: pick.value, categoryId: category.value }));
+        cfg.lastCategories = { ...(cfg.lastCategories ?? {}), ...(creating ? {} : { [r.listId]: category.value }) };
+        await store.set({ lastList: r.listId, lastCategories: cfg.lastCategories });
+        status.replaceChildren(message('ok', (r.duplicate ? 'Already in “' : 'Saved to “') + r.listName + '”' + (r.category && !r.duplicate ? ' · ' + r.category : '') + '.' + (r.duplicate ? '' : ' ✓')));
         save.disabled = false; // saving again is harmless: the server never adds the same page twice
         if (!r.duplicate) setTimeout(() => window.close(), 1200);
       } catch (e) {
@@ -183,6 +197,7 @@ async function main() {
     el('div', { class: 'row' }, el('label', { for: 'title' }, 'Title'), title, el('p', { class: 'url', title: draft.url }, draft.url)),
     el('div', { class: 'row' }, el('label', { for: 'summary' }, 'Summary'), summary),
     el('div', { class: 'row' }, el('label', { for: 'list' }, 'Save to'), pick, newName),
+    categoryRow,
     save,
     status,
     disconnectRow(cfg),
@@ -199,7 +214,7 @@ function savedScreen(cfg, r, draft) {
   show(
     header(),
     el('div', { class: 'saved' },
-      el('p', { class: 'msg ok' }, (r.duplicate ? 'Already in “' : 'Saved to “') + r.listName + '”' + (r.duplicate ? '.' : ' ✓')),
+      el('p', { class: 'msg ok' }, (r.duplicate ? 'Already in “' : 'Saved to “') + r.listName + '”' + (r.category && !r.duplicate ? ' · ' + r.category : '') + (r.duplicate ? '.' : ' ✓')),
       el('p', { class: 'url', title: draft.url }, draft.title || draft.url),
       el('button', { class: 'quiet', onclick: () => chrome.tabs.create({ url: cfg.server + '/#/connect' }) }, 'Change where saved things go')),
     disconnectRow(cfg),

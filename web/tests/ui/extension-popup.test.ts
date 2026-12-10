@@ -37,7 +37,7 @@ beforeEach(() => {
     storage: { local: { get, set: async (o: object) => void Object.assign(w.stored, o), remove: async (k: string[]) => void k.forEach((x) => delete w.stored[x]) } },
     tabs: { query: async () => (w.tab ? [w.tab] : []), create: (o: { url: string }) => void w.created.push(o.url) },
     scripting: { executeScript: async () => [{ result: { title: 'A post', url: 'https://example.com/post', description: 'About the post', selection: '' } }] },
-    runtime: { getURL: (p: string) => p, getManifest: () => ({ version: '1.1.0' }) },
+    runtime: { getURL: (p: string) => p, getManifest: () => ({ version: '1.2.0' }) },
     permissions: { request: async () => true },
   });
   vi.stubGlobal(
@@ -46,7 +46,7 @@ beforeEach(() => {
       const path = String(url).replace('https://todone.test', '');
       const reply = (status: number, json: unknown) => new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } });
       if (path === 'config.json') throw new Error('no config');
-      if (path === '/extension/manifest.json') return reply(200, { version: '1.1.0' });
+      if (path === '/extension/manifest.json') return reply(200, { version: '1.2.0' });
       if (path === '/api/capture/targets') return reply(200, w.targets);
       if (path === '/api/capture' && init.method === 'POST') {
         w.posts.push({ path, body: JSON.parse(String(init.body)) });
@@ -174,5 +174,48 @@ describe('the popup on a page it cannot save', () => {
     await open();
     expect(document.getElementById('code')).not.toBeNull();
     expect(w.posts).toHaveLength(0);
+  });
+});
+
+describe('the popup with categories', () => {
+  const inbox = { id: 'i', name: 'Inbox', role: 'owner', categories: [{ id: 'r', name: 'To review', color: 'teal' }, { id: 'l', name: 'Look at later', color: 'blue' }] };
+  const category = () => document.getElementById('category') as HTMLSelectElement;
+
+  it('saves straight into Look at later and says so', async () => {
+    w.targets = { lists: [inbox], defaultList: 'i', ask: false };
+    w.captureReply = () => ({ status: 201, json: { listId: 'i', listName: 'Inbox', taskId: 't1', duplicate: false, category: 'Look at later' } });
+    await open();
+    expect(w.posts[0].body).toMatchObject({ listId: 'i', categoryId: 'l' });
+    expect(text()).toContain('Saved to “Inbox” · Look at later ✓');
+  });
+
+  it('offers the list’s categories, starting in Look at later, and remembers a different choice', async () => {
+    w.targets = { lists: [inbox, { id: 'p', name: 'Plain', role: 'owner', categories: [] }], defaultList: 'i', ask: true };
+    w.captureReply = () => ({ status: 201, json: { listId: 'i', listName: 'Inbox', taskId: 't1', duplicate: false } });
+    await open();
+    expect(category().selectedOptions[0].textContent).toBe('Look at later');
+    expect([...category().options].map((o) => o.textContent)).toEqual(['No category', 'To review', 'Look at later']);
+    category().value = 'r';
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save')!.click();
+    for (let i = 0; i < 10; i++) await vi.advanceTimersByTimeAsync(0);
+    expect(w.posts[0].body).toMatchObject({ listId: 'i', categoryId: 'r' });
+    expect(w.stored.lastCategories).toEqual({ i: 'r' });
+    // next time it starts where the last save went
+    document.body.innerHTML = '<main id="app"></main>';
+    w.posts = [];
+    await open();
+    expect(category().selectedOptions[0].textContent).toBe('To review');
+  });
+
+  it('hides the category choice for a list without categories and for a new list', async () => {
+    w.targets = { lists: [inbox, { id: 'p', name: 'Plain', role: 'owner', categories: [] }], defaultList: '', ask: false };
+    await open();
+    const pick = document.getElementById('list') as HTMLSelectElement;
+    pick.value = 'p';
+    pick.dispatchEvent(new Event('change'));
+    expect((category().closest('.row') as HTMLElement).hidden).toBe(true);
+    pick.value = 'i';
+    pick.dispatchEvent(new Event('change'));
+    expect((category().closest('.row') as HTMLElement).hidden).toBe(false);
   });
 });

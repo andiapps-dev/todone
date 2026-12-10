@@ -10,7 +10,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **List appearance** (menu item, window title and heading) | Look & feel, "Colour, icon & view" | The menu item and the window it opens have the same name. |
 | **Save links & connect apps** (link in Settings, and page title) | Save links from Chrome | The page makes connection codes for the browser extension *and* the Android voice app, and it is not only Chrome. |
 | **Replaced edits** (the page), "See them" (the notice) | Review changes | "Review" is reserved for the voice feature (below). |
-| **Needs review** / "to review" | | A sentence the voice pipeline was not sure about is filed as a "Review: …" task in the Needs review list. |
+| **Needs review** / "to review" | | A sentence the voice pipeline was not sure about is filed as a "Review: …" task in the Inbox, under the To review category. |
 | **Install ToDone** | Install app | The menu item, the sheet and the banner say the same. |
 | **Automatic** (Appearance: Automatic, Light, Dark) | Match my phone | The usual name; it follows the device, whichever device that is. |
 | **Subtask** for any task nested under another, at any depth; **task** for one directly in the list | step, sub-step, child | One word at every level. The trail at the top of a subtask's details says "Part of …" and names each task above it. |

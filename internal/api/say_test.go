@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -205,21 +206,21 @@ func TestWhatCannotBePlacedGoesToReviewWithANoteAndAReminder(t *testing.T) {
 
 	before := time.Now()
 	code, r := e.say(tok, map[string]any{"text": "add paint and brushes and tape to the garage list"})
-	if code != 201 || !r.Review || r.ReviewTaskID == "" || r.ListName != "Needs review" || r.ParentID != r.ReviewTaskID || len(r.Tasks) != 3 {
+	if code != 201 || !r.Review || r.ReviewTaskID == "" || r.ListName != "Inbox" || r.ParentID != r.ReviewTaskID || len(r.Tasks) != 3 {
 		t.Fatalf("%d %+v", code, r)
 	}
 	if !strings.Contains(r.Message, "couldn't match “the garage list”") || !strings.Contains(r.Message, "remind you in 5 minutes") {
 		t.Fatalf("message %q", r.Message)
 	}
-	// Nothing was invented or guessed: no garage list, nothing in Groceries, no Inbox.
+	// Nothing was invented or guessed: no garage list, nothing in Groceries; the note goes in the Inbox, under To review.
 	if _, ok := sam.listNamed(tok, "garage"); ok {
 		t.Fatal("a list was invented from a mis-heard name")
 	}
 	if got := sam.tasksOf(groc); len(got) != 0 {
 		t.Fatalf("something was guessed into Groceries: %v", got)
 	}
-	if _, ok := sam.listNamed(tok, "Inbox"); ok {
-		t.Fatal("the review items must not also go to the default list")
+	if cat := sam.categoryOf(r.ReviewTaskID); cat != "To review" {
+		t.Fatalf("the review note is in category %q, want To review", cat)
 	}
 
 	review := r.ListID
@@ -268,7 +269,7 @@ func TestAClosebutNotExactMatchIsPlacedAndFlagged(t *testing.T) {
 	if got := ordered(sam.tasksOf(groc), shop); !eq(got, []string{"milk", "eggs", "bread"}) {
 		t.Fatalf("placed under Shoprite: %v", got)
 	}
-	review, ok := sam.listNamed(tok, "Needs review")
+	review, ok := sam.listNamed(tok, "Inbox")
 	if !ok {
 		t.Fatal("no review list for a guess")
 	}
@@ -300,7 +301,7 @@ func TestAnExactMatchMakesNoFuss(t *testing.T) {
 			t.Fatalf("%q was flagged: %+v", s, r)
 		}
 	}
-	if _, ok := sam.listNamed(tok, "Needs review"); ok {
+	if _, ok := sam.listNamed(tok, "Inbox"); ok {
 		t.Fatal("a review list was made when nothing needed review")
 	}
 }
@@ -313,7 +314,7 @@ func TestTwoEqualMatchesAreNeverGuessedBetween(t *testing.T) {
 	sam.addTask(a, "Costco")
 	sam.addTask(b, "Costco")
 	code, r := e.say(tok, map[string]any{"text": "add eggs to costco"})
-	if code != 201 || !r.Review || r.ListName != "Needs review" || !strings.Contains(r.Message, "More than one list or task fits “costco”") {
+	if code != 201 || !r.Review || r.ListName != "Inbox" || !strings.Contains(r.Message, "More than one list or task fits “costco”") {
 		t.Fatalf("%d %+v", code, r)
 	}
 	for _, l := range []string{a, b} {
@@ -335,7 +336,7 @@ func TestANoteIsMadeWhenItWasUnsureHowToSplit(t *testing.T) {
 	if code != 201 || !r.Review || r.ListID != groc || len(r.Tasks) != 1 {
 		t.Fatalf("%d %+v", code, r)
 	}
-	review, _ := sam.listNamed(tok, "Needs review")
+	review, _ := sam.listNamed(tok, "Inbox")
 	rows := sam.tasksOf(review)
 	if len(rows) != 1 || !strings.Contains(sam.description(rows[0].ID), "one task or several") {
 		t.Fatalf("review rows %v", rows)
@@ -379,7 +380,7 @@ func TestARetryOfADoubtfulAddMakesOneReviewAndOneReminder(t *testing.T) {
 	if code != 200 || !r2.Duplicate || r2.ReviewTaskID != r1.ReviewTaskID {
 		t.Fatalf("retry: %d %+v (first %+v)", code, r2, r1)
 	}
-	review, _ := sam.listNamed(tok, "Needs review")
+	review, _ := sam.listNamed(tok, "Inbox")
 	rows := sam.tasksOf(review)
 	if got := ordered(rows, ""); len(got) != 1 {
 		t.Fatalf("%d review tasks after a retry: %v", len(got), got)
@@ -602,10 +603,8 @@ func TestADateOrTimeItWasUnsureOfIsFlaggedForReview(t *testing.T) {
 	if code != 201 || !r.Review || r.RemindAt != "2026-11-18T23:00:00Z" {
 		t.Fatalf("%d %+v", code, r)
 	}
-	review, _ := sam.listNamed(tok, "Needs review")
-	rows := sam.tasksOf(review)
-	if len(rows) != 1 || !strings.Contains(sam.description(rows[0].ID), "No AM or PM was given for “at 6”; I used 6:00 PM.") {
-		t.Fatalf("review note: %q", sam.description(rows[0].ID))
+	if note := sam.description(r.ReviewTaskID); !strings.Contains(note, "No AM or PM was given for “at 6”; I used 6:00 PM.") {
+		t.Fatalf("review note: %q", note)
 	}
 	// A time that has already passed today: a due date but no reminder, flagged.
 	_, r = e.say(tok, map[string]any{"text": "add pay rent today at 9am", "tz": "America/New_York"})
@@ -683,5 +682,166 @@ func TestASpokenRepeatMakesARepeatingTask(t *testing.T) {
 		if string(en.Fields["repeat"].Value) != `"weekly"` || string(en.Fields["repeat_every"].Value) != "1" || string(en.Fields["repeat_days"].Value) != "[2]" {
 			t.Fatalf("fields %+v", en.Fields)
 		}
+	}
+}
+
+// categoryOf is the name of the category a task is in ("" for none).
+func (p *person) categoryOf(task string) string {
+	p.e.t.Helper()
+	pr := p.pull(nil)
+	var id string
+	for _, en := range pr.Entities {
+		if en.Type == "task" && en.ID == task {
+			var v any
+			_ = jsonUnmarshal(en.Fields["category_id"].Value, &v)
+			id, _ = v.(string)
+		}
+	}
+	for _, en := range pr.Entities {
+		if en.Type == "category" && en.ID == id && id != "" {
+			var n string
+			_ = jsonUnmarshal(en.Fields["name"].Value, &n)
+			return n
+		}
+	}
+	return ""
+}
+
+func (p *person) categoryCount(list, name string) int {
+	p.e.t.Helper()
+	n := 0
+	for _, en := range p.pull(nil).Entities {
+		if en.Type != "category" || en.ListID != list {
+			continue
+		}
+		var nm string
+		var del bool
+		_ = jsonUnmarshal(en.Fields["name"].Value, &nm)
+		_ = jsonUnmarshal(en.Fields["deleted"].Value, &del)
+		if nm == name && !del {
+			n++
+		}
+	}
+	return n
+}
+
+// Where a doubtful add's note goes: the Inbox under To review (both made if missing), never a new "Needs review" list,
+// unless the person still has such a list or the caller names one.
+func TestADoubtfulAddsNoteGoesToTheInboxUnderToReview(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	inbox := sam.newList("Inbox")
+	for i := 0; i < 2; i++ { // twice: the category is made once, not once per note
+		_, r := e.say(tok, map[string]any{"text": "add paint to the garage list"})
+		if !r.Review || r.ListID != inbox || r.ListName != "Inbox" || !strings.Contains(r.Message, "“Inbox · To review”") {
+			t.Fatalf("%+v", r)
+		}
+		if got := sam.categoryOf(r.ReviewTaskID); got != "To review" {
+			t.Fatalf("note %d is in category %q", i, got)
+		}
+	}
+	if n := sam.categoryCount(inbox, "To review"); n != 1 {
+		t.Fatalf("%d To review categories, want 1", n)
+	}
+	if _, ok := sam.listNamed(tok, "Needs review"); ok {
+		t.Fatal("a Needs review list was made")
+	}
+}
+
+func TestTheInboxsOwnToReviewCategoryIsReused(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	inbox := sam.newList("Inbox")
+	cat := newID()
+	sam.push(sam.change("category", cat, "list_id", inbox, "name", "to REVIEW", "color", "rose", "position", "V"))
+	_, r := e.say(tok, map[string]any{"text": "add paint to the garage list"})
+	if got := sam.categoryOf(r.ReviewTaskID); got != "to REVIEW" || sam.categoryCount(inbox, "To review")+sam.categoryCount(inbox, "to REVIEW") != 1 {
+		t.Fatalf("category %q, want the existing one reused", got)
+	}
+}
+
+func TestANeedsReviewListThePersonStillHasKeepsBeingUsed(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	sam.newList("Inbox")
+	review := sam.newList("Needs review")
+	_, r := e.say(tok, map[string]any{"text": "add paint to the garage list"})
+	if r.ListID != review || sam.categoryOf(r.ReviewTaskID) != "" {
+		t.Fatalf("%+v category %q: the note belongs in the list they still have", r, sam.categoryOf(r.ReviewTaskID))
+	}
+}
+
+func TestACallerThatNamesAReviewListGetsIt(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	sam.newList("Inbox")
+	_, r := e.say(tok, map[string]any{"text": "add paint to the garage list", "reviewList": "Check these"})
+	if r.ListName != "Check these" || sam.categoryOf(r.ReviewTaskID) != "" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestAnotherPersonsInboxIsNeverWhereMyNotesGo(t *testing.T) {
+	e := newEnv(t)
+	sam, kim := e.signIn("sam"), e.signIn("kim")
+	theirs := kim.newList("Inbox")
+	if r := kim.share(theirs, sam, "editor"); r.code != 204 && r.code != 200 {
+		t.Fatalf("share: %d %s", r.code, r.body)
+	}
+	tok := sam.mintToken("Watch")
+	_, r := e.say(tok, map[string]any{"text": "add paint to the garage list"})
+	if r.ListID == theirs {
+		t.Fatal("the note went into Kim's Inbox, which Sam can edit but does not own")
+	}
+	if r.ListName != "Inbox" {
+		t.Fatalf("%+v: expected Sam's own new Inbox", r)
+	}
+}
+
+func TestAnInboxAtTheCategoryLimitStillTakesTheNote(t *testing.T) {
+	e := newEnv(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	inbox := sam.newList("Inbox")
+	for i := 0; i < 30; i++ {
+		sam.push(sam.change("category", newID(), "list_id", inbox, "name", "c"+strconv.Itoa(i), "color", "teal", "position", "V"+string(rune('a'+i/26))+string(rune('a'+i%26))))
+	}
+	code, r := e.say(tok, map[string]any{"text": "add paint to the garage list"})
+	if code != 201 || r.ListID != inbox || sam.categoryOf(r.ReviewTaskID) != "" {
+		t.Fatalf("%d %+v: the note should still be saved, with no category", code, r)
+	}
+}
+
+// A first-ever doubtful add needs the Inbox twice (where the items go, and where the note goes). It must be one list.
+func TestAFirstDoubtfulAddMakesOneInboxHoldingBothTheItemsAndTheNote(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	code, r := e.say(tok, map[string]any{"text": "add call mom at 6", "tz": "America/New_York"})
+	if code != 201 || !r.Review {
+		t.Fatalf("%d %+v", code, r)
+	}
+	inboxes := 0
+	for _, en := range sam.pull(nil).Entities {
+		if en.Type == "list" {
+			var n string
+			_ = jsonUnmarshal(en.Fields["name"].Value, &n)
+			if n == "Inbox" {
+				inboxes++
+			}
+		}
+	}
+	if inboxes != 1 {
+		t.Fatalf("%d lists named Inbox, want 1", inboxes)
+	}
+	rows := sam.tasksOf(r.ListID)
+	titles := ordered(rows, "")
+	if len(titles) != 2 || sam.categoryOf(r.ReviewTaskID) != "To review" {
+		t.Fatalf("Inbox holds %v; the note is in %q", titles, sam.categoryOf(r.ReviewTaskID))
 	}
 }

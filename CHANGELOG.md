@@ -5,6 +5,24 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.20.1] — 2026-12-10 — Save to a category
+
+- **The Inbox is a card at the top**, beside Today, Upcoming and Important (and first in the sidebar on a wide screen),
+  with how many tasks are left in it. It opens your Inbox and is no longer repeated among your lists. The card is
+  shown when you have a list you own named Inbox; two by two on a phone, four across on a wider screen.
+- **Saving a link can file it in a category.** The Chrome extension (now 1.2.0: update it as usual) has a **Category**
+  choice under "Save to" when the list has categories. It starts in **Look at later** the first time, then wherever
+  you last saved to that list; "No category" is remembered too. Saving straight to your default list uses the same
+  choice and says which category it went into. The phone's share sheet files what you share in the list's **Look at
+  later** category when it has one. This was missing after the Inbox change, which made Look at later a category.
+- **Voice no longer brings back "Needs review".** When voice isn't sure about something, its "Review: …" note now goes
+  in your **Inbox** under **To review** (made if missing), instead of re-creating the list that the Inbox change
+  folded away. A "Needs review" list you still have (for example one shared with someone) is still used. Spoken
+  messages, Help and the apps say "Inbox · To review".
+- For apps and scripts using the capture API: `GET /api/capture/targets` now lists each list's categories, and
+  `POST /api/capture` takes an optional `categoryId` (a category of that list). One that is gone or belongs to
+  another list is ignored and the link is still saved; the reply says which category it went into.
+
 ## [1.20.0] — 2026-12-09 — Categories
 
 - **Categories:** a list can have its own named, coloured categories (Produce, Dairy, ...). Give a task one from
@@ -12,9 +30,17 @@ versions below group the history (`git log`) into releases after the fact.
   while picking several. The list then shows a section per category, with what has none first; tap a heading to
   collapse it. **Group by category** in the ⋯ menu turns that off for you (each task then shows its category as a
   label); **Categories…** manages them (rename, recolour, delete, add). Up to 30 per list; each list has its own.
+- **Categories can be reordered** in the Categories sheet (▲▼ on each); the sections follow that order.
+- A task's details have a **Category** field too, and **Select all** skips what is hidden in a collapsed section.
 - Moving a task to another list keeps its category only if that list has one of the same name, and says so when
   it does not. Duplicating a list copies its categories. Deleting a category leaves its tasks with none, and
   Undo puts it back with them. Helpers and viewers cannot change categories.
+- **One Inbox:** when the server starts on this version it folds everyone's own **Look at later** and **Needs review**
+  lists (not shared with anyone) into their **Inbox** (made if missing), once, for everybody. Their tasks keep their
+  subtasks and reminders and get the category **Look at later** or **To review**; Inbox's own tasks are left as they
+  are, and the emptied lists go to the Trash. Every Inbox gets those two categories. If saved links (the Chrome
+  extension and the phone's share sheet) went to one of those lists, they now go to the Inbox. It does not depend on
+  any device, and every device downloads everything again the first time it opens after the update.
 - Lists without categories look exactly as before. Older apps ignore categories. Nothing existing is changed.
 
 ## [1.19.0] — 2026-12-01 — Keep on top

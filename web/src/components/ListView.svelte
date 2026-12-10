@@ -289,8 +289,23 @@
   });
 
   const shown = $derived(view ? (hideDone ? view.rows.filter((r) => !r.task.completed) : view.rows) : []);
+  // Categories: a list that has some is shown in a section for each (and one for what has none), unless this person
+  // turned that off. A list with none looks exactly as it always did. Collapsing a section is only for this visit.
+  const listCats = $derived.by(() => {
+    app.version;
+    return app.engine!.categories(id);
+  });
+  const grouped = $derived(!!view && !zoom && view.prefs.groupByCategory && listCats.length > 0);
+  const secs = $derived.by(() => {
+    app.version;
+    return grouped ? sections(shown.map((r) => r.task), listCats, (t) => app.engine!.categoryOf(t)) : [];
+  });
+  const collapsed = new SvelteSet<string>();
+  let showCats = $state(false);
+  const toggleGroup = (): void => app.run(() => app.engine!.setPrefs(id, { groupByCategory: !view!.prefs.groupByCategory }));
+
   /** What "Select all" picks: what is on screen, less parents shown only to reach the filtered person's tasks. */
-  const pickable = $derived(shown.map((r) => r.task.id).filter((t) => !view?.matching || view.matching.includes(t)));
+  const pickable = $derived((grouped ? secs.filter((s) => !collapsed.has(s.key)).flatMap((s) => s.tasks) : shown.map((r) => r.task)).map((t) => t.id).filter((t) => !view?.matching || view.matching.includes(t)));
 
   const look = $derived.by(() => {
     app.version;
@@ -327,20 +342,6 @@
     if (t?.deleted) app.closeTask(id, zoom?.id);
   });
 
-  // Categories: a list that has some is shown in a section for each (and one for what has none), unless this person
-  // turned that off. A list with none looks exactly as it always did. Collapsing a section is only for this visit.
-  const listCats = $derived.by(() => {
-    app.version;
-    return app.engine!.categories(id);
-  });
-  const grouped = $derived(!!view && !zoom && view.prefs.groupByCategory && listCats.length > 0);
-  const secs = $derived.by(() => {
-    app.version;
-    return grouped ? sections(shown.map((r) => r.task), listCats, (t) => app.engine!.categoryOf(t)) : [];
-  });
-  const collapsed = new SvelteSet<string>();
-  let showCats = $state(false);
-  const toggleGroup = (): void => app.run(() => app.engine!.setPrefs(id, { groupByCategory: !view!.prefs.groupByCategory }));
 
   // Drag handles are always there while the list is in its own order (there is nothing to switch on). They go while done
   // tasks are hidden (what is on screen is then not every task, so a drop position would mean the wrong place), in any

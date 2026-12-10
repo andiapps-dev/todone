@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
                 "“Add call mom on friday at 9 AM” — due Friday, reminder at 9",
                 "“Add check the oven tonight at 6 PM”",
             ).forEach { addView(Ui.body(this@MainActivity, "• $it", 13f).apply { setPadding(0, dp(this@MainActivity, 8), 0, 0) }) }
-            addView(Ui.muted(this@MainActivity, "If it can't tell where something belongs, it goes in “Needs review” with a reminder 5 minutes later. Nothing is guessed.").apply { setPadding(0, dp(this@MainActivity, 12), 0, 0) })
+            addView(Ui.muted(this@MainActivity, "If it can't tell where something belongs, it goes in your Inbox under “To review” with a reminder 5 minutes later. Nothing is guessed.").apply { setPadding(0, dp(this@MainActivity, 12), 0, 0) })
         })
 
         content.addView(Ui.pill(this, "Admin", filled = false).apply {
