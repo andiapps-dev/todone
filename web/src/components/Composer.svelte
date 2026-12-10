@@ -31,7 +31,7 @@
   import { looksLikeAList } from '../lib/bulk';
   import { followKeyboard } from '../lib/keyboardgap';
   import { extract, type Spoken } from '../lib/spoken';
-  import { findTag } from '../lib/categorytag';
+  import { findTag, suggestTags } from '../lib/categorytag';
   import QuickPreview from './QuickPreview.svelte';
   import SayPanel from './SayPanel.svelte';
   import Icon from './Icon.svelte';
@@ -48,6 +48,13 @@
   // and shown, so nothing is decided silently; the ✕ keeps the words exactly as typed.
   let literal = $state(false);
   const tag = $derived(findTag(text, categories));
+  // While a "#" is being typed, offer the categories it could mean (a tap completes it).
+  const tagHints = $derived(tag ? null : suggestTags(text, categories));
+  function pickTag(name: string): void {
+    if (!tagHints) return;
+    text = text.slice(0, tagHints.from) + '#' + name + ' ';
+    input?.focus();
+  }
   const said = $derived.by((): Spoken | null => {
     if (!smart || literal) return null;
     const p = extract(tag ? tag.text : text, new Date());
@@ -99,6 +106,14 @@
 </script>
 
 <form class="composer" onsubmit={submit}>
+  {#if tagHints}
+    <div class="tag-hints" role="group" aria-label="Categories">
+      {#each tagHints.matches as c (c.id)}
+        <!-- Pressing it must not take the cursor, or the keyboard would drop. -->
+        <button type="button" class="cat-chip-btn" onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => pickTag(c.name)}>#{c.name}</button>
+      {/each}
+    </div>
+  {/if}
   {#if said}<QuickPreview {said} onkeep={() => (literal = true)} />{/if}
   <!-- Always in the page, so that a screen reader hears the words put into it. -->
   <span class="composer-told" class:on={(told !== '' || !!tag) && !said} role="status">{tag ? `Goes in “${tag.category.name}”` : told}</span>

@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.21.1] — 2026-12-10 — Category chip fix and #tag suggestions
+
+- **Typing `#` suggests your categories.** In the add box, `#` (or the start of a name after it) shows the matching
+  categories above the box; tap one to finish the tag.
+- **Fixed:** while showing "No category", filing the last uncategorised task left an empty list with nothing
+  highlighted. It now goes back to showing everything.
+
 ## [1.21.0] — 2026-12-10 — Category chips, #tags and spoken categories
 
 - **Show one category at a time.** A list with categories has a row of chips above it: **All**, **No category** (when

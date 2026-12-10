@@ -292,7 +292,10 @@
   let filterCat = $state<string | null>(null);
   const activeCat = $derived.by(() => {
     app.version;
-    return filterCat === null ? null : (filterCat === NO_CATEGORY || app.engine!.categories(id).some((c) => c.id === filterCat) ? filterCat : null);
+    if (filterCat === null) return null;
+    // "No category" has a chip only while something is in it: filing the last one ends that view, rather than leaving an empty list.
+    if (filterCat === NO_CATEGORY) return view?.rows.some((r) => !r.task.completed && inCat(r.task) === NO_CATEGORY) ? filterCat : null;
+    return app.engine!.categories(id).some((c) => c.id === filterCat) ? filterCat : null;
   });
   const inCat = (t: Task): string => {
     app.version;

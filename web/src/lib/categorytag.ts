@@ -34,3 +34,19 @@ export function findTag(text: string, categories: TagCategory[]): Tagged | null 
   }
   return null;
 }
+
+export interface TagSuggestions {
+  /** Where the "#" being typed starts, so a pick can replace it. */
+  from: number;
+  matches: TagCategory[];
+}
+
+/** Categories offered while a "#" is being typed at the end of the text ("buy paint #lo"); null when none is. */
+export function suggestTags(text: string, categories: TagCategory[], max = 6): TagSuggestions | null {
+  const from = text.lastIndexOf('#');
+  if (from === -1 || categories.length === 0) return null;
+  if (from > 0 && !/\s/.test(text[from - 1])) return null;
+  const typed = squash(text.slice(from + 1));
+  const matches = categories.filter((c) => squash(c.name).startsWith(typed)).slice(0, max);
+  return matches.length > 0 ? { from, matches } : null;
+}
