@@ -167,3 +167,24 @@ func TestNextFloatingFollowsTheZoneItIsReadIn(t *testing.T) {
 		t.Fatal("ValidZone is wrong")
 	}
 }
+
+func TestTooManyDaysAreNotValidAndAreIgnoredWhenFloating(t *testing.T) {
+	many := make([]int, 32)
+	if ValidDays("monthly", many) {
+		t.Fatal("32 days accepted")
+	}
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	// Invalid days fall back to the day (or weekday) of the original time instead of failing.
+	for _, repeat := range []string{"weekly", "monthly"} {
+		got, ok := NextFloating(repeat, many, "09:00", "UTC", at, at)
+		if !ok || !got.After(at) {
+			t.Fatalf("%s: %v %v", repeat, got, ok)
+		}
+	}
+	if got, _ := NextFloating("weekly", nil, "09:00", "UTC", at, at); got.Weekday() != at.Weekday() {
+		t.Fatalf("no days named: %v", got)
+	}
+	if got, _ := NextFloating("monthly", nil, "09:00", "UTC", at, at); got.Day() != at.Day() {
+		t.Fatalf("no days named: %v", got)
+	}
+}

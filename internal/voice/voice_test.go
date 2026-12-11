@@ -315,3 +315,9 @@ func TestMatchName(t *testing.T) {
 		t.Error("two equal names must not be guessed between")
 	}
 }
+
+func TestALoneItemWithATrailingCommaStaysAsSaid(t *testing.T) {
+	if got := Items("milk,"); len(got) != 1 || got[0] != "milk," {
+		t.Fatalf("got %q", got)
+	}
+}

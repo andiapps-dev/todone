@@ -2,6 +2,7 @@
 // Categories in a list: sections, the chips, the picker and the manager. A list with none looks as it always did.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { boot } from './harness';
+import { moveTasks } from '../../src/lib/moves';
 
 let ui: Awaited<ReturnType<typeof boot>>;
 afterEach(() => {
@@ -244,5 +245,23 @@ describe('showing one category at a time', () => {
     expect(ui.$('.composer-told')!.textContent).toContain('Goes in “Dairy”');
     await ui.click(ui.$('.composer-send'));
     expect(t.e.categoryOf(t.e.tasks(t.list, null).find((x) => x.title === 'oat milk')!)!.name).toBe('Dairy');
+  });
+});
+
+describe('moving tasks to a list that lacks their categories', () => {
+  it('names the one it loses, or says how many', async () => {
+    const t = await shop();
+    const there = t.e.createList('Elsewhere');
+    const one = moveTasks(t.e, [t.apples], there)!;
+    expect(one.message).toContain('“Produce” is not a category in Elsewhere');
+    const two = moveTasks(t.e, [t.milk, t.misc], there)!;
+    expect(two.message).toContain('“Dairy” is not a category in Elsewhere'); // batteries has none
+    const back = t.e.createList('Back');
+    t.e.createCategory(back, 'Other');
+    const apples = t.e.tasks(there, null).find((x) => x.title === 'apples')!;
+    t.e.setCategory([apples.id], t.e.createCategory(there, 'Produce'));
+    t.e.setCategory([t.e.tasks(there, null).find((x) => x.title === 'milk')!.id], t.e.createCategory(there, 'Dairy'));
+    const both = moveTasks(t.e, t.e.tasks(there, null).map((x) => x.id), back)!;
+    expect(both.message).toContain('2 of their categories are not in Back');
   });
 });

@@ -1,0 +1,331 @@
+package store
+
+import (
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"todone-web-api/internal/merge"
+)
+
+// Each scenario sets up real data, then runs one operation while the Nth database statement fails (see faultdb_test.go).
+
+var faultUsers atomic.Int64
+
+func faultUser(t *testing.T, s *Store, prefix string) User {
+	t.Helper()
+	return mkUser(t, s, fmt.Sprintf("%s%d", prefix, faultUsers.Add(1)))
+}
+
+// world: an owner with a list holding a task, a category and a subtask, shared with an editor and a helper.
+type faultWorld struct {
+	s             *Store
+	owner, editor User
+	helper        User
+	list, task    string
+	category, kid string
+	d             *dev
+}
+
+func newFaultWorld(t *testing.T) *faultWorld {
+	t.Helper()
+	s := testStore
+	w := &faultWorld{s: s, d: newDev(t, "fault")}
+	w.owner, w.editor, w.helper = faultUser(t, s, "own"), faultUser(t, s, "edit"), faultUser(t, s, "help")
+	w.list, w.task, w.category, w.kid = newID(), newID(), newID(), newID()
+	mustOK(t, push(t, s, w.owner, w.d.list(w.list, "Groceries"), w.d.change(merge.TypeCategory, w.category, "list_id", w.list, "name", "Dairy", "color", "blue", "position", "V"),
+		w.d.task(w.task, w.list, "milk", "V", nil), w.d.task(w.kid, w.list, "oat", "W", w.task)))
+	if err := s.SetMember(ctx, w.owner.ID, w.list, w.editor.ID, "editor"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMember(ctx, w.owner.ID, w.list, w.helper.ID, "helper"); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func TestFaultsInPush(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "Push", func() func(*Store) error {
+		w := newFaultWorld(t)
+		l2, t2, rem, pref := newID(), newID(), merge.ReminderID(w.editor.ID, w.task), merge.ListPrefID(w.editor.ID, w.list)
+		return func(s *Store) error {
+			_, err := s.Push(ctx, w.editor.ID, []merge.Change{
+				w.d.list(l2, "Other"),
+				w.d.task(t2, w.list, "eggs", "X", nil),
+				w.d.change(merge.TypeTask, t2, "category_id", w.category, "assignee", w.owner.ID, "title", "eggs!"),
+				w.d.change(merge.TypeTask, w.task, "title", "milk 2", "completed", true),
+				w.d.change(merge.TypeReminder, rem, "task_id", w.task, "remind_at", time.Now().Add(time.Hour).UTC().Format(time.RFC3339)),
+				w.d.change(merge.TypeListPref, pref, "list_id", w.list, "sort", "alpha"),
+				w.d.change(merge.TypeTask, w.kid, "title", "oat 2"),
+			})
+			if err == nil { // a second, older edit by the owner: a conflict is recorded
+				old := w.d.change(merge.TypeTask, w.task, "title", "milk 3")
+				_, err = s.Push(ctx, w.owner.ID, []merge.Change{old})
+			}
+			return err
+		}
+	}, true)
+}
+
+func TestFaultsInPull(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "Pull", func() func(*Store) error {
+		w := newFaultWorld(t)
+		return func(s *Store) error {
+			_, err := s.Pull(ctx, w.editor.ID, nil)
+			if err == nil {
+				_, err = s.Pull(ctx, w.owner.ID, map[string]int64{w.list: 1})
+			}
+			return err
+		}
+	}, true)
+}
+
+func TestFaultsInSharingAndAdmin(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "sharing", func() func(*Store) error {
+		w := newFaultWorld(t)
+		extra := faultUser(t, w.s, "extra")
+		return func(s *Store) error {
+			if err := s.SetMember(ctx, w.owner.ID, w.list, extra.ID, "viewer"); err != nil {
+				return err
+			}
+			if _, err := s.ListMembers(ctx, w.owner.ID, w.list); err != nil {
+				return err
+			}
+			if _, err := s.SearchPeople(ctx, w.owner.ID, "ex"); err != nil {
+				return err
+			}
+			if _, err := s.Conflicts(ctx, w.owner.ID); err != nil {
+				return err
+			}
+			if err := s.RemoveMember(ctx, w.owner.ID, w.list, extra.ID); err != nil {
+				return err
+			}
+			if err := s.RevokeUser(ctx, extra.ID); err != nil {
+				return err
+			}
+			if err := s.RestoreUser(ctx, extra.ID); err != nil {
+				return err
+			}
+			if _, err := s.AdminUsers(ctx); err != nil {
+				return err
+			}
+			if _, _, err := s.CreateToken(ctx, w.owner.ID, "watch"); err != nil {
+				return err
+			}
+			ts, err := s.Tokens(ctx, w.owner.ID)
+			if err != nil || len(ts) == 0 {
+				return err
+			}
+			return s.DeleteToken(ctx, w.owner.ID, ts[0].ID)
+		}
+	}, true)
+}
+
+func TestFaultsInCaptureAndSay(t *testing.T) {
+	requireDB(t)
+	sayings := []string{
+		"add milk to groceries",      // a list
+		"add oat to milk groceries",  // a task in a list
+		"add bread to dairy",         // a category of the Inbox
+		"add paint to the garage",    // nothing matches: review note
+		"buy stamps tomorrow at 9am", // no destination, with a date
+	}
+	for _, say := range sayings {
+		sweepFaults(t, "say "+say, func() func(*Store) error {
+			w := newFaultWorld(t)
+			inbox := newID()
+			mustOK(t, push(t, w.s, w.owner, w.d.list(inbox, "Inbox"), w.d.change(merge.TypeCategory, newID(), "list_id", inbox, "name", "Dairy", "color", "blue", "position", "V")))
+			return func(s *Store) error {
+				_, err := s.CaptureSay(ctx, w.owner.ID, SayReq{Text: say, ID: newID()})
+				return err
+			}
+		}, false) // reading the person's time zone falls back to the server's on purpose
+	}
+	// A new default list and a named review list, both made on the spot, and a near-miss destination.
+	for _, say := range []string{"add stamps", "add paint to the garage", "add oat to milk groseries", "add milk and eggs to groceries every friday at 5pm"} {
+		sweepFaults(t, "say, new lists: "+say, func() func(*Store) error {
+			w := newFaultWorld(t)
+			return func(s *Store) error {
+				_, err := s.CaptureSay(ctx, w.owner.ID, SayReq{Text: say, ID: newID(), DefaultList: "Errands", ReviewList: "Check these", TZ: "America/New_York"})
+				return err
+			}
+		}, false)
+	}
+	sweepFaults(t, "capture", func() func(*Store) error {
+		w := newFaultWorld(t)
+		return func(s *Store) error {
+			if _, err := s.CaptureTargets(ctx, w.editor.ID); err != nil {
+				return err
+			}
+			_, err := s.Capture(ctx, w.editor.ID, CaptureReq{URL: "https://example.org/a", Title: "A", ListID: w.list, CategoryID: w.category, Due: "2030-01-02", ID: newID()})
+			if err == nil {
+				_, err = s.Capture(ctx, w.editor.ID, CaptureReq{URL: "https://example.org/b", Title: "B", NewList: "Later", ID: newID()})
+			}
+			return err
+		}
+	}, false) // the list's name is looked up after the save, and a failure there only leaves the name out of the reply
+	sweepFaults(t, "undo say", func() func(*Store) error {
+		w := newFaultWorld(t)
+		id := newID()
+		if _, err := w.s.CaptureSay(ctx, w.owner.ID, SayReq{Text: "add milk to groceries", ID: id}); err != nil {
+			t.Fatal(err)
+		}
+		return func(s *Store) error {
+			_, err := s.UndoSay(ctx, w.owner.ID, id)
+			return err
+		}
+	}, true)
+}
+
+func TestFaultsInCompletingExportingAndTheTidyUp(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "complete", func() func(*Store) error {
+		w := newFaultWorld(t)
+		return func(s *Store) error { return s.CompleteTask(ctx, w.owner.ID, w.list, w.task) }
+	}, false) // reading the person's time zone falls back to the server's on purpose, so statement 1 is not an error
+	sweepFaults(t, "export", func() func(*Store) error {
+		w := newFaultWorld(t)
+		return func(s *Store) error { _, err := s.ExportAll(ctx, w.owner.ID, "test"); return err }
+	}, true)
+	sweepFaults(t, "digest", func() func(*Store) error {
+		newFaultWorld(t)
+		return func(s *Store) error {
+			cs, err := s.DigestCandidates(ctx)
+			if err != nil {
+				return err
+			}
+			for _, c := range cs {
+				if _, err := s.DigestTasks(ctx, c.UserID, "2030-01-02"); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}, false)
+	sweepFaults(t, "fold", func() func(*Store) error {
+		requireDB(t) // the tidy-up visits everyone, so start from nobody each time
+		w := newFaultWorld(t)
+		l := newID()
+		mustOK(t, push(t, w.s, w.owner, w.d.list(l, "Look at later"), w.d.task(newID(), l, "read", "V", nil)))
+		if _, err := w.s.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE name=$1`, FoldMarker); err != nil {
+			t.Fatal(err)
+		}
+		return func(s *Store) error { _, err := s.FoldIntoInbox(ctx); return err }
+	}, false)
+	sweepFaults(t, "trash", func() func(*Store) error {
+		w := newFaultWorld(t)
+		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeTask, w.task, "deleted", true)))
+		return func(s *Store) error {
+			s.now = func() time.Time { return time.Now().AddDate(1, 0, 0) }
+			_, err := s.PurgeTrash(ctx)
+			return err
+		}
+	}, false)
+}
+
+func TestFaultsInRicherPushesAndTheTrash(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "Push, structure", func() func(*Store) error {
+		w := newFaultWorld(t)
+		cat2, sub, subsub, tooDeep := newID(), newID(), newID(), newID()
+		return func(s *Store) error {
+			_, err := s.Push(ctx, w.editor.ID, []merge.Change{
+				w.d.change(merge.TypeCategory, cat2, "list_id", w.list, "name", "Fruit", "color", "rose", "position", "X"),
+				w.d.task(sub, w.list, "sub", "V", w.task),
+				w.d.task(subsub, w.list, "subsub", "V", sub),
+				w.d.task(tooDeep, w.list, "too deep", "V", subsub), // refused, which is also a path worth walking
+				w.d.change(merge.TypeTask, w.task, "assignee", w.helper.ID, "category_id", cat2),
+			})
+			if err == nil {
+				_, err = s.Push(ctx, w.helper.ID, []merge.Change{w.d.change(merge.TypeTask, w.task, "completed", true)})
+			}
+			if err == nil {
+				_, err = s.Push(ctx, w.owner.ID, []merge.Change{w.d.change(merge.TypeList, w.list, "name", "Shopping", "color", "teal"), w.d.change(merge.TypeCategory, w.category, "deleted", true)})
+			}
+			return err
+		}
+	}, true)
+
+	sweepFaults(t, "trash, lists and categories", func() func(*Store) error {
+		w := newFaultWorld(t)
+		gone := newID()
+		mustOK(t, push(t, w.s, w.owner, w.d.list(gone, "Old"), w.d.task(newID(), gone, "stale", "V", nil),
+			w.d.change(merge.TypeCategory, newID(), "list_id", gone, "name", "Old", "color", "blue", "position", "V")))
+		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeList, gone, "deleted", true, "trashed", true),
+			w.d.change(merge.TypeTask, w.kid, "deleted", true, "trashed", true), w.d.change(merge.TypeTask, w.task, "deleted", true, "trashed", true)))
+		return func(s *Store) error {
+			s.now = func() time.Time { return time.Now().AddDate(1, 0, 0) }
+			_, err := s.PurgeTrash(ctx)
+			return err
+		}
+	}, false)
+
+	sweepFaults(t, "migrate", func() func(*Store) error {
+		return func(s *Store) error { return MigrateOnly(ctx, s.db, nil) }
+	}, false) // releasing the advisory lock at the end is best effort
+}
+
+func TestFaultsInTickingAndReminders(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "complete, repeating and nested", func() func(*Store) error {
+		w := newFaultWorld(t)
+		rep, remID := newID(), merge.ReminderID(w.owner.ID, w.kid)
+		mustOK(t, push(t, w.s, w.owner,
+			w.d.change(merge.TypeTask, rep, "list_id", w.list, "parent_id", nil, "title", "bins", "position", "Y", "repeat", "weekly", "repeat_every", 1, "due_date", "2026-11-25"),
+			w.d.change(merge.TypeReminder, merge.ReminderID(w.owner.ID, rep), "task_id", rep, "remind_at", "2026-11-25T12:00:00Z"),
+			w.d.change(merge.TypeReminder, remID, "task_id", w.kid, "remind_at", "2026-11-25T12:00:00Z")))
+		return func(s *Store) error {
+			if err := s.CompleteTask(ctx, w.owner.ID, w.list, rep); err != nil {
+				return err
+			}
+			return s.CompleteTask(ctx, w.owner.ID, w.list, w.kid) // finishing the last child finishes the parent
+		}
+	}, false)
+
+	sweepFaults(t, "reminders", func() func(*Store) error {
+		w := newFaultWorld(t)
+		at := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeReminder, merge.ReminderID(w.owner.ID, w.task), "task_id", w.task, "remind_at", at, "repeat", "daily")))
+		return func(s *Store) error {
+			if err := s.SaveSubscription(ctx, w.owner.ID, "https://push.example/1", "p", "a", "phone", "ua"); err != nil {
+				return err
+			}
+			s.TouchSubscription(ctx, "https://push.example/1")
+			if _, err := s.Subscriptions(ctx, w.owner.ID); err != nil {
+				return err
+			}
+			due, err := s.DueReminders(ctx, time.Now())
+			if err != nil {
+				return err
+			}
+			for _, d := range due {
+				if err := s.RetryReminder(ctx, d.ID, d.At, time.Now()); err != nil {
+					return err
+				}
+				if err := s.SnoozeReminder(ctx, d.OwnerID, d.ID, time.Now().Add(time.Hour)); err != nil {
+					return err
+				}
+				if err := s.AdvanceReminder(ctx, d, time.Now()); err != nil {
+					return err
+				}
+				if err := s.MarkReminder(ctx, d.ID, d.At); err != nil {
+					return err
+				}
+				if err := s.CompleteReminderTask(ctx, d.OwnerID, d.ID); err != nil {
+					return err
+				}
+			}
+			if _, err := s.SetZone(ctx, w.owner.ID, "America/New_York", time.Now()); err != nil {
+				return err
+			}
+			if err := s.DeleteSubscription(ctx, w.owner.ID, "https://push.example/1"); err != nil {
+				return err
+			}
+			return s.DropSubscription(ctx, "https://push.example/1")
+		}
+	}, false)
+}

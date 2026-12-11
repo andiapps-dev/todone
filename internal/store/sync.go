@@ -42,12 +42,19 @@ func fieldString(c merge.Change, name string) (string, bool) {
 // the list lock. batch holds the lists of entities created earlier in the
 // same push: a device that creates a task and edits it offline sends both
 // together, and the edit must find the task that is only about to exist.
+// refusal is a change the server will not take (it names something that is not there, or is malformed). Any other
+// error from resolveList is the database failing, which must not be told to the device as "refused": a refused
+// change is dropped from its queue, so a passing outage would lose what the person typed.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
 func (s *Store) resolveList(ctx context.Context, c merge.Change, batch map[[2]string]string) (string, error) {
 	if _, ok := merge.Schemas[c.Type]; !ok {
-		return "", fmt.Errorf("unknown entity type %q", c.Type)
+		return "", refusal(fmt.Sprintf("unknown entity type %q", c.Type))
 	}
 	if !merge.ValidID(c.ID) {
-		return "", fmt.Errorf("invalid id %q", c.ID)
+		return "", refusal(fmt.Sprintf("invalid id %q", c.ID))
 	}
 	switch c.Type {
 	case merge.TypeList:
@@ -72,7 +79,7 @@ func (s *Store) resolveList(ctx context.Context, c merge.Change, batch map[[2]st
 			var l string
 			err := s.db.QueryRowContext(ctx, `SELECT list_id FROM entities WHERE type='task' AND id=$1`, t).Scan(&l)
 			if errors.Is(err, sql.ErrNoRows) {
-				return "", errors.New("task not found")
+				return "", refusal("task not found")
 			}
 			return l, err
 		}
@@ -84,7 +91,7 @@ func (s *Store) resolveList(ctx context.Context, c merge.Change, batch map[[2]st
 	var l string
 	err := s.db.QueryRowContext(ctx, `SELECT list_id FROM entities WHERE type=$1 AND id=$2`, c.Type, c.ID).Scan(&l)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", errors.New("unknown entity")
+		return "", refusal("unknown entity")
 	}
 	return l, err
 }
@@ -99,9 +106,13 @@ func (s *Store) Push(ctx context.Context, userID string, changes []merge.Change)
 	for i, c := range changes {
 		results[i] = ChangeResult{Type: c.Type, ID: c.ID}
 		listID, err := s.resolveList(ctx, c, batch)
-		if err != nil {
+		var refused refusal
+		if errors.As(err, &refused) {
 			reject(&results[i], "%v", err)
 			continue
+		}
+		if err != nil {
+			return results, err
 		}
 		if _, known := batch[[2]string{c.Type, c.ID}]; !known {
 			batch[[2]string{c.Type, c.ID}] = listID

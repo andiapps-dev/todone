@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.21.2] — 2026-12-10 — Database blips no longer drop queued changes
+
+- **Fixed:** if the database hiccupped at the wrong moment while your phone was syncing, the server could tell the
+  phone a change was "refused", and the phone would throw that change away. Now the sync simply fails and the phone
+  tries again, so nothing you typed is lost.
+- Behind the scenes: test coverage is up to 96% for both the server and the web app.
+
 ## [1.21.1] — 2026-12-10 — Category chip fix and #tag suggestions
 
 - **Typing `#` suggests your categories.** In the add box, `#` (or the start of a name after it) shows the matching

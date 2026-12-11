@@ -104,3 +104,10 @@ func TestRandomInsertsKeepOrderAndUniqueness(t *testing.T) {
 		seen[k] = true
 	}
 }
+
+func TestBetweenNeighbouringDigitsShortensTheUpperKey(t *testing.T) {
+	got, err := Between("a", "bz")
+	if err != nil || !("a" < got && got < "bz") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
