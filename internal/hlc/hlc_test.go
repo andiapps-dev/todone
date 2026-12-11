@@ -104,3 +104,9 @@ func TestCounterOverflowStaysAValidStamp(t *testing.T) {
 		prev = s
 	}
 }
+
+func TestAMalformedStampHasNoNode(t *testing.T) {
+	if n := Stamp("garbage").Node(); n != "" {
+		t.Fatalf("got %q", n)
+	}
+}

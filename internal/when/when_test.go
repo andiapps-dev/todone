@@ -165,3 +165,19 @@ func TestNothingLeftDanglingWhenWordsAreRemoved(t *testing.T) {
 		}
 	}
 }
+
+func TestPickYearRefusesDatesThatDoNotExist(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2028, time.March, 10, 9, 0, 0, 0, loc)
+	for _, c := range []struct {
+		m time.Month
+		d int
+	}{{0, 5}, {time.March, 0}, {time.March, 32}, {time.February, 30}, {time.February, 29}} { // 29 Feb 2028 has passed and 2029 has none
+		if got, ok := pickYear(now, c.m, c.d, loc); ok {
+			t.Errorf("%v %d: got %v", c.m, c.d, got)
+		}
+	}
+	if got, ok := pickYear(now, time.February, 28, loc); !ok || got.Year() != 2029 {
+		t.Errorf("28 Feb has passed this year: %v %v", got, ok)
+	}
+}

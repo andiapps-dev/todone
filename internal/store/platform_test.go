@@ -14,8 +14,11 @@ func TestPlatformLabels(t *testing.T) {
 		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7; rv:130.0) Gecko/20100101 Firefox/130.0":                                                  "Mac · Firefox",
 		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36":                                       "Linux · Chrome",
 		"Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 SamsungBrowser/24.0 Chrome/117.0 Mobile Safari/537.36":                                "Android · Samsung Internet",
-		"curl/8.5.0": "Unknown",
-		"":           "Unknown",
+		"Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/130.0 Safari/537.36":                                                  "Chromebook · Chrome",
+		"Mozilla/5.0 (Windows NT 10.0)": "Windows",
+		"SomethingElse Firefox/130.0":   "Firefox",
+		"curl/8.5.0":                    "Unknown",
+		"":                              "Unknown",
 	}
 	for ua, want := range cases {
 		if got := platformOf(ua); got != want {

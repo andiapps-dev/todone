@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseShare } from '../src/lib/share';
+import { canonicalLink, describeLink, hostOf, parseShare, stripTracking } from '../src/lib/share';
 
 const q = (o: Record<string, string>) => '?' + new URLSearchParams(o).toString();
 
@@ -111,5 +111,24 @@ describe('when the share comes with nothing but a link', () => {
     const r = parseShare(q({ title: 'Real title', url: 'https://www.reddit.com/r/aww/comments/1abc23/my_cat_found_a_box/' }));
     expect(r.title).toBe('Real title');
     expect(r.summary).toBe('');
+  });
+});
+
+describe('the corners of link handling', () => {
+  it('leaves an address with no tracking, or that cannot be read, as it was', () => {
+    expect(stripTracking('https://example.org/a?x=1')).toBe('https://example.org/a?x=1');
+    expect(stripTracking('not a url')).toBe('not a url');
+    expect(canonicalLink('not a url')).toBe('not a url');
+    expect(hostOf('not a url')).toBe('not a url');
+    expect(describeLink('not a url')).toBeNull();
+  });
+  it('describes Reddit links that have no readable title, and says nothing of ones it cannot place', () => {
+    expect(describeLink('https://www.reddit.com/r/cooking/comments/abc123/')).toEqual({ title: 'Reddit post in r/cooking', summary: 'A post in r/cooking on Reddit' });
+    expect(describeLink('https://www.reddit.com/r/cooking/s/AbCdEf')).toEqual({ title: 'Reddit post in r/cooking', summary: 'A post in r/cooking on Reddit' });
+    expect(describeLink('https://www.reddit.com/')).toBeNull();
+  });
+  it('cuts an overlong shared summary', () => {
+    const p = parseShare('?url=https%3A%2F%2Fexample.org%2F&text=' + 'x'.repeat(12000));
+    expect(p.summary.length).toBeLessThanOrEqual(10000);
   });
 });
