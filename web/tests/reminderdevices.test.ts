@@ -17,13 +17,20 @@ interface Device {
   api: Api;
   net: { offline: boolean };
 }
-async function device(user: string): Promise<Device> {
+// Reminders repeat while their task is open (nagging). Most tests here are about WHICH reminders are announced after a
+// task is ticked, so those people have the repeats switched off; the nagging tests at the end use their own person.
+const quieted = new Set<string>();
+async function device(user: string, opts: { nag?: boolean } = {}): Promise<Device> {
   const net = { offline: false };
   const api = new Api({
     base: BASE,
     headers: { Cookie: `todone_session=${USERS[user].token}` },
     fetch: (...a) => (net.offline ? Promise.reject(new TypeError('offline')) : fetch(...a)),
   });
+  if (!opts.nag && !quieted.has(user)) {
+    await api.saveSettings({ ...(await api.getSettings()), nagOff: true });
+    quieted.add(user);
+  }
   const e = await Engine.open({ api, dbName: `remdev-${process.pid}-${Date.now()}-${n++}`, userId: USERS[user].id });
   live.push(e);
   return { e, api, net };
@@ -190,6 +197,7 @@ interface Sent {
   user: string;
   title: string;
   id: string;
+  repeat: boolean;
 }
 async function pass(local: string): Promise<Sent[]> {
   const now = new Date(local).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -274,5 +282,54 @@ describe('what the server notifies after a repeating task is ticked', () => {
     const sent = (await pass(`${D1}T19:01:00`)).filter((s) => s.id === oneOff || s.id === hers);
     // hers moved with her tick; his was not hers to move, so it still goes off for him, and only for him
     expect(sent).toEqual([expect.objectContaining({ id: oneOff, user: 'rex' })]);
+  });
+});
+
+// Nagging, through the real client, server, database and scheduler: a reminder that went out and whose task is still
+// open is announced again, and ticking the task off (on any device) ends it.
+describe('reminders that keep asking until the task is done', () => {
+  const when = (clock: string) => `${D1}T${clock}:00`;
+  async function setup(dev: Device, title: string) {
+    const list = dev.e.createList('Nagging');
+    const t = dev.e.addTask(list, title, { due: D1 })!;
+    const r = dev.e.addReminder(t, atNum(D1));
+    await dev.e.sync();
+    return { t, r };
+  }
+  const mine = (sent: Sent[], id: string) => sent.filter((s) => s.id === id).map((s) => (s.repeat ? 'repeat' : 'first'));
+
+  it_('goes out again an hour later and says it is a repeat, then stops at the limit', async () => {
+    const nell = await device('nell', { nag: true });
+    expect(await nell.api.getSettings()).toMatchObject({ nagOff: false, nagMinutes: 60 }); // on by default
+    const { r } = await setup(nell, 'Nag me');
+    expect(mine(await pass(when("19:01")), r)).toEqual(['first']);
+    expect(mine(await pass(when('19:30')), r)).toEqual([]);
+    expect(mine(await pass(when('20:02')), r)).toEqual(['repeat']);
+    expect(mine(await pass(when('21:03')), r)).toEqual(['repeat']);
+    expect(mine(await pass(when('22:04')), r)).toEqual(['repeat']);
+    expect(mine(await pass(when('23:05')), r)).toEqual([]); // the limit: three repeats
+  });
+
+  it_('ticking the task on another device ends it', async () => {
+    const phone = await device('nell', { nag: true });
+    const laptop = await device('nell', { nag: true });
+    const { t, r } = await setup(phone, 'Tick me elsewhere');
+    expect(mine(await pass(when('19:01')), r)).toEqual(['first']);
+    await laptop.e.sync();
+    laptop.e.complete(t, true, D1);
+    await laptop.e.sync();
+    expect(mine(await pass(when('20:02')), r)).toEqual([]);
+  });
+
+  it_('uses the gap the person chose, and none at all when they turn it off', async () => {
+    const nell = await device('nell', { nag: true });
+    await nell.api.saveSettings({ ...(await nell.api.getSettings()), nagMinutes: 30 });
+    const a = await setup(nell, 'Half hourly');
+    expect(mine(await pass(when('19:01')), a.r)).toEqual(['first']);
+    expect(mine(await pass(when('19:32')), a.r)).toEqual(['repeat']);
+
+    await nell.api.saveSettings({ ...(await nell.api.getSettings()), nagOff: true });
+    expect(mine(await pass(when('20:03')), a.r)).toEqual([]);
+    await nell.api.saveSettings({ ...(await nell.api.getSettings()), nagOff: false, nagMinutes: 60 });
   });
 });

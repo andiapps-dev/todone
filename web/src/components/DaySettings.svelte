@@ -12,6 +12,12 @@
   let saved = $state('');
 
   const SNOOZES = [5, 10, 15, 30, 60, 120];
+  /** How far apart repeats of an unanswered reminder are, and how many follow (the server's limit). */
+  const NAGS = [30, 60, 120, 240];
+  const MAX_NAGS = 3;
+  const gap = (m: number): string => (m < 60 ? `${m} minutes` : m === 60 ? 'hour' : `${m / 60} hours`);
+  // A value set some other way (another client) still shows as itself rather than as the first choice.
+  const nagChoices = (m: number): number[] => (NAGS.includes(m) ? NAGS : [...NAGS, m].sort((a, b) => a - b));
   const zone = (): string => {
     try {
       return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
@@ -80,6 +86,19 @@
         <label>From <input class="pref-input" type="time" value={s.quietStart || '22:00'} aria-label="Quiet hours start" onchange={(ev) => { s!.quietStart = ev.currentTarget.value; void save(); }} /></label>
         <label>Until <input class="pref-input" type="time" value={s.quietEnd || '07:00'} aria-label="Quiet hours end" onchange={(ev) => { s!.quietEnd = ev.currentTarget.value; void save(); }} /></label>
       </div>
+    {/if}
+
+    <label class="switch-row">
+      <input type="checkbox" checked={!s.nagOff} onchange={(ev) => { s!.nagOff = !ev.currentTarget.checked; void save(); }} />
+      <span class="sw-text"><span>Keep reminding me until it's done</span><span class="dim small">If you don't tick the task off, the reminder is sent again, up to {MAX_NAGS} more times. Snoozing or ticking it off stops them.</span></span>
+    </label>
+    {#if !s.nagOff}
+      <label class="stack-left snooze">
+        <span class="sw-text"><span>Remind me again every</span></span>
+        <select class="pref-input" aria-label="Remind me again every" value={s.nagMinutes} onchange={(ev) => { s!.nagMinutes = Number(ev.currentTarget.value); void save(); }}>
+          {#each nagChoices(s.nagMinutes) as m (m)}<option value={m}>{m === 60 ? '1 hour' : gap(m)}</option>{/each}
+        </select>
+      </label>
     {/if}
 
     <label class="stack-left snooze">

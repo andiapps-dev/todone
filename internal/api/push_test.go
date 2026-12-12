@@ -260,7 +260,7 @@ func TestNotificationSettingsAreKeptPerPersonAndValidated(t *testing.T) {
 		t.Fatalf("defaults = %+v", def)
 	}
 
-	mine := store.Settings{PushEnabled: false, QuietStart: "22:00", QuietEnd: "07:00", TZ: "America/New_York", SnoozeMinutes: 30, DigestEnabled: true, DigestTime: "06:30"}
+	mine := store.Settings{PushEnabled: false, QuietStart: "22:00", QuietEnd: "07:00", TZ: "America/New_York", SnoozeMinutes: 30, DigestEnabled: true, DigestTime: "06:30", NagMinutes: 120}
 	if r := sam.do("PUT", "/api/settings", mine); r.code != 200 {
 		t.Fatalf("put: %d %s", r.code, r.body)
 	}
@@ -291,6 +291,33 @@ func TestNotificationSettingsAreKeptPerPersonAndValidated(t *testing.T) {
 	sam.do("GET", "/api/settings", nil).json(t, &kept)
 	if !kept.DigestEnabled || kept.DigestTime != "06:30" || kept.SnoozeMinutes != 15 {
 		t.Fatalf("an old client changed the summary: %+v", kept)
+	}
+
+	// Repeating a reminder until the task is done: on by default, every hour, and an older copy of the app that does
+	// not send the fields leaves the person's choice alone.
+	if def.NagOff || def.NagMinutes != 60 {
+		t.Fatalf("nagging default is %+v, want on every 60 minutes", def)
+	}
+	if kept.NagOff || kept.NagMinutes != 120 {
+		t.Fatalf("an old client changed how often reminders repeat: %+v", kept)
+	}
+	nagOff := map[string]any{"pushEnabled": true, "snoozeMinutes": 15, "nagOff": true, "nagMinutes": 30}
+	if r := sam.do("PUT", "/api/settings", nagOff); r.code != 200 {
+		t.Fatalf("turning nagging off: %d %s", r.code, r.body)
+	}
+	sam.do("GET", "/api/settings", nil).json(t, &kept)
+	if !kept.NagOff || kept.NagMinutes != 30 {
+		t.Fatalf("nagging settings not kept: %+v", kept)
+	}
+	if r := sam.do("PUT", "/api/settings", map[string]any{"pushEnabled": true, "snoozeMinutes": 15, "nagMinutes": 2}); r.code != 400 {
+		t.Fatalf("a repeat every 2 minutes was accepted: %d %s", r.code, r.body)
+	}
+	if r := sam.do("PUT", "/api/settings", map[string]any{"pushEnabled": true, "snoozeMinutes": 15, "nagMinutes": 5000}); r.code != 400 {
+		t.Fatalf("a repeat every 5000 minutes was accepted: %d %s", r.code, r.body)
+	}
+	sam.do("GET", "/api/settings", nil).json(t, &kept)
+	if kept.NagMinutes != 30 {
+		t.Fatalf("a refused save changed the setting: %+v", kept)
 	}
 
 	for name, bad := range map[string]any{

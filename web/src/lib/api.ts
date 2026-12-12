@@ -38,6 +38,10 @@ export interface NotificationSettings {
   /** The morning summary of what is due today, sent at digestTime ("HH:MM") in the person's zone. */
   digestEnabled: boolean;
   digestTime: string;
+  /** Repeating a reminder that went out while its task is still open (stored inverted so an older app leaves it on). */
+  nagOff: boolean;
+  /** Minutes between repeats. */
+  nagMinutes: number;
 }
 
 export interface Person {

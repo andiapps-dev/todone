@@ -18,7 +18,7 @@ import (
 // at a chosen time.
 //
 //	POST /__test/pass?now=2026-11-23T19:00:00Z   run one scheduler pass as if it were that moment;
-//	                                             replies {"sent":[{"user":"sam","title":"...","id":"..."}]}
+//	                                             replies {"sent":[{"user":"sam","title":"...","id":"...","repeat":false}]}
 //	POST /__test/build?id=1.9.0-other            make the server report that build, as if it had just been redeployed
 //	                                             (an empty id restores nothing: ask for the real id from /build.json)
 
@@ -33,13 +33,15 @@ type sentNote struct {
 	Title string `json:"title"`
 	ID    string `json:"id"`
 	URL   string `json:"url"`
+	// Repeat is true for a repeat of a reminder that was already announced (see reminders/nag.go).
+	Repeat bool `json:"repeat"`
 }
 
 func (r *recorder) Send(_ context.Context, sub store.Subscription, payload []byte) (int, error) {
 	var p reminders.Payload
 	_ = json.Unmarshal(payload, &p)
 	r.mu.Lock()
-	r.sent = append(r.sent, sentNote{User: strings.TrimPrefix(sub.Endpoint, endpointPrefix), Title: p.Title, ID: p.ID, URL: p.URL})
+	r.sent = append(r.sent, sentNote{User: strings.TrimPrefix(sub.Endpoint, endpointPrefix), Title: p.Title, ID: p.ID, URL: p.URL, Repeat: p.Renotify})
 	r.mu.Unlock()
 	return http.StatusCreated, nil
 }

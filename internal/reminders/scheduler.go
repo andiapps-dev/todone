@@ -77,13 +77,14 @@ func (s *Scheduler) Run(ctx context.Context) {
 
 // RunOnce announces everything due right now and returns how many pushes were
 // accepted by a push service.
-// The reminders and the daily summaries are separate: a failure in one does not stop the other.
+// The reminders, their repeats and the daily summaries are separate: a failure in one does not stop the other.
 func (s *Scheduler) RunOnce(ctx context.Context) (int, error) {
 	sent, rerr := s.reminderPass(ctx)
+	nags, nerr := s.nagPass(ctx)
 	n, derr := s.digestPass(ctx)
-	err := errors.Join(rerr, derr)
+	err := errors.Join(rerr, nerr, derr)
 	s.Health.pass(s.now(), err)
-	return sent + n, err
+	return sent + nags + n, err
 }
 
 // reminderPass announces the due reminders. A problem with one is reported at the end, after the others were tried.
@@ -151,6 +152,12 @@ func (s *Scheduler) reminderPass(ctx context.Context) (int, error) {
 		// Done if any device took it, or nothing is worth retrying (all gone or refused for good).
 		if delivered || !transient || (d.Repeat != "" && perr == nil && now.Sub(at) >= repeatRetryFor) {
 			finish(d)
+			// Announced and the task is still open: ask again a little later, unless the person turned that off.
+			if delivered && !d.Prefs.NagOff {
+				if err := s.Store.StartNag(ctx, d.ID, d.At, now, store.NagEvery(d.Prefs.NagMinutes)); err != nil {
+					failed = append(failed, fmt.Errorf("start repeats of reminder %s: %w", d.ID, err))
+				}
+			}
 		} else if err := s.Store.RetryReminder(ctx, d.ID, d.At, now); err != nil {
 			failed = append(failed, fmt.Errorf("schedule retry of reminder %s: %w", d.ID, err))
 		}

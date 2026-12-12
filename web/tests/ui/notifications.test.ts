@@ -142,7 +142,7 @@ describe('your day, in Settings', () => {
   it('load the person\'s settings and save each change', async () => {
     ui = await boot({ hash: '#/settings' });
     const boxes = ui.$$<HTMLInputElement>('section[aria-label="Your day"] input[type="checkbox"]');
-    expect(boxes).toHaveLength(3);
+    expect(boxes).toHaveLength(4);
     expect(boxes[0].checked).toBe(true); // notifications on by default
     expect(ui.$<HTMLSelectElement>('select[aria-label="Snooze length"]')!.value).toBe('10');
 
@@ -157,6 +157,44 @@ describe('your day, in Settings', () => {
     snooze.dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
     expect(saved().at(-1)).toMatchObject({ snoozeMinutes: 30 });
+  });
+
+  it('keep reminding until it is done: on by default, a gap to choose, and a switch to turn it off', async () => {
+    ui = await boot({ hash: '#/settings' });
+    ui.server.on('/api/settings', (body, method) => (method === 'PUT' ? { json: body } : undefined));
+    const box = () => ui.$$<HTMLInputElement>('section[aria-label="Your day"] input[type="checkbox"]')[3];
+    expect(ui.text()).toContain("Keep reminding me until it's done");
+    expect(box().checked).toBe(true);
+    const gap = () => ui.$<HTMLSelectElement>('select[aria-label="Remind me again every"]')!;
+    expect(gap().value).toBe('60');
+    expect([...gap().options].map((o) => o.text)).toEqual(['30 minutes', '1 hour', '2 hours', '4 hours']);
+
+    gap().value = '240';
+    gap().dispatchEvent(new Event('change', { bubbles: true }));
+    await ui.settle();
+    expect(saved().at(-1)).toMatchObject({ nagOff: false, nagMinutes: 240 });
+
+    box().checked = false;
+    box().dispatchEvent(new Event('change', { bubbles: true }));
+    await ui.settle();
+    expect(saved().at(-1)).toMatchObject({ nagOff: true, nagMinutes: 240 });
+    expect(ui.$('select[aria-label="Remind me again every"]')).toBeNull(); // nothing to choose while it is off
+
+    box().checked = true;
+    box().dispatchEvent(new Event('change', { bubbles: true }));
+    await ui.settle();
+    expect(saved().at(-1)).toMatchObject({ nagOff: false });
+    expect(gap().value).toBe('240'); // the choice is remembered while it was off
+  });
+
+  it('show a gap set by another app that is not one of the usual choices', async () => {
+    ui = await boot({
+      hash: '#/settings',
+      setup: (server) => server.on('/api/settings', () => ({ json: { pushEnabled: true, quietStart: '', quietEnd: '', tz: '', snoozeMinutes: 10, nagOff: false, nagMinutes: 45, digestEnabled: true, digestTime: '07:00' } })),
+    });
+    const gap = ui.$<HTMLSelectElement>('select[aria-label="Remind me again every"]')!;
+    expect(gap.value).toBe('45');
+    expect([...gap.options].map((o) => o.text)).toEqual(['30 minutes', '45 minutes', '1 hour', '2 hours', '4 hours']);
   });
 
   it('have a morning summary that is on at 7am, can be moved, and can be switched off', async () => {
