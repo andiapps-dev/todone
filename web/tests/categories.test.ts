@@ -15,6 +15,13 @@ describe('sections', () => {
     expect(sections([task('1', 'a')], cats, of).map((x) => x.key)).toEqual(['a']);
     expect(sections([], cats, of)).toEqual([]);
   });
+  it('puts the tasks with no category after the first N categories, and last if N is large', () => {
+    const t = [task('1', null), task('2', 'a'), task('3', 'b')];
+    expect(sections(t, cats, of, 1).map((x) => x.key)).toEqual(['a', NO_CATEGORY, 'b']);
+    expect(sections(t, cats, of, 2).map((x) => x.key)).toEqual(['a', 'b', NO_CATEGORY]);
+    expect(sections(t, cats, of, 9).map((x) => x.key)).toEqual(['a', 'b', NO_CATEGORY]);
+    expect(sections([task('2', 'a')], cats, of, 1).map((x) => x.key)).toEqual(['a']); // nothing without one: no section
+  });
   it('counts the open tasks, or says all done', () => {
     expect(sectionCount([task('1', null), task('2', null, true)])).toBe('1');
     expect(sectionCount([task('1', null, true)])).toBe('all done');

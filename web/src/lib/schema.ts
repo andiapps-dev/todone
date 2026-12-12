@@ -85,8 +85,10 @@ export const TASK_REPEATS = ['', 'daily', 'weekly', 'monthly', 'yearly'] as cons
 /** The ways one person can have a list sorted ('manual' is the list's own order). */
 export const SORT_MODES = ['manual', 'alpha', 'due', 'status'] as const;
 export const DONE_MODES = ['', 'group', 'bottom', 'hide'] as const;
-/** The colours a category can be given. Must equal CategoryColors in internal/merge/schema.go. */
-export const CATEGORY_COLORS = ['amber', 'blue', 'purple', 'teal', 'rose'] as const;
+/** The colours a category can have. Must equal CategoryColors in internal/merge/schema.go. */
+export const CATEGORY_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray', 'amber', 'rose'] as const;
+/** The ones offered when choosing: the list colours. Amber and rose are only kept for categories made before. */
+export const CATEGORY_CHOICES = CATEGORY_COLORS.slice(0, 9);
 /** How many live categories one list can have, and the longest name. Must equal MaxCategories and MaxCategoryName in internal/merge/schema.go. */
 export const MAX_CATEGORIES = 30;
 export const MAX_CATEGORY_NAME = 60;
@@ -248,5 +250,6 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     done_mode: { validate: oneOf(DONE_MODES) },
     hide_done_subtasks: { validate: boolean },
     group_by_category: { validate: boolean }, // this person has the list shown in sections by category (absent = yes, if it has any)
+    none_after: { validate: intBetween(0, 30) }, // how many categories this person has before the "No category" section (absent = none: it is first)
   },
 };

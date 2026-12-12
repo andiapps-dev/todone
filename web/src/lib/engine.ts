@@ -15,7 +15,8 @@ import { combine, describe, LOST_ACCESS, plainReason, UNSAVED_MAX, type Unsaved 
 import * as frac from './fracindex';
 import { Clock, parse as parseStamp } from './hlc';
 import type { Person } from './whose';
-import { CATEGORY_COLORS, MAX_CATEGORIES, MAX_CATEGORY_NAME, MAX_PINS, MAX_TASK_DEPTH, HELPER_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
+import { NO_CATEGORY } from './categories';
+import { CATEGORY_CHOICES, CATEGORY_COLORS, MAX_CATEGORIES, MAX_CATEGORY_NAME, MAX_PINS, MAX_TASK_DEPTH, HELPER_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
 import { TYPE_CATEGORY, TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
@@ -221,6 +222,8 @@ export interface ListPrefs {
   addBottom: boolean;
   /** This person has the list shown in sections, one per category, when it has any. On unless they turned it off. */
   groupByCategory: boolean;
+  /** How many categories this person has before the "No category" section (0: it comes first). */
+  noneAfter: number;
   /** Tasks of this list this person keeps as shortcuts, in the order they pinned them. */
   pins: string[];
   /** How they have the list sorted. */
@@ -1795,7 +1798,7 @@ export class Engine {
     const list: Category[] = [];
     for (const [k, r] of this.rows) {
       if (r.type !== TYPE_CATEGORY || this.listOf.get(k) !== listId || val(r, 'deleted', false) || r.fields.name === undefined) continue;
-      list.push({ id: r.id, listId, name: val(r, 'name', ''), color: val(r, 'color', CATEGORY_COLORS[0]), position: val(r, 'position', '') });
+      list.push({ id: r.id, listId, name: val(r, 'name', ''), color: val(r, 'color', CATEGORY_CHOICES[0]), position: val(r, 'position', '') });
     }
     list.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.id < b.id ? -1 : 1));
     this.catCache.set(listId, { seq: this.seq, list });
@@ -1841,7 +1844,7 @@ export class Engine {
     const have = this.categories(listId);
     if (have.length >= MAX_CATEGORIES) throw new Error(`A list can have at most ${MAX_CATEGORIES} categories.`);
     const n = this.checkCategoryName(listId, name);
-    const chosen = color ?? CATEGORY_COLORS.find((c) => !have.some((x) => x.color === c)) ?? CATEGORY_COLORS[have.length % CATEGORY_COLORS.length];
+    const chosen = color ?? CATEGORY_CHOICES.find((c) => !have.some((x) => x.color === c)) ?? CATEGORY_CHOICES[have.length % CATEGORY_CHOICES.length];
     const id = crypto.randomUUID();
     this.commit([this.mk(TYPE_CATEGORY, id, [['list_id', listId], ['name', n], ['color', chosen], ['position', frac.between(have.at(-1)?.position ?? '', '')]])], listId);
     return id;
@@ -1882,6 +1885,40 @@ export class Engine {
     const after = without[to]?.position ?? '';
     this.commit([this.mk(TYPE_CATEGORY, id, [['position', frac.between(before, after)]])], c.listId);
     return to;
+  }
+
+  /**
+   * Put one row of the categories sheet (a category's id, or NO_CATEGORY for the section of tasks with none) at `index`
+   * among the other rows, as the list shows them to this person. The categories keep one order for everyone; where
+   * "No category" sits is this person's own, as a count of categories before it.
+   */
+  placeCategoryRow(listId: string, rowKey: string, index: number): void {
+    const cats = this.categories(listId);
+    const after = Math.min(this.prefs(listId).noneAfter, cats.length);
+    const rows: string[] = cats.map((c) => c.id);
+    rows.splice(after, 0, NO_CATEGORY);
+    const from = rows.indexOf(rowKey);
+    if (from < 0) throw new Error('That category is not there.');
+    const to = Math.max(0, Math.min(index, rows.length - 1));
+    if (to === from) return;
+    rows.splice(from, 1);
+    rows.splice(to, 0, rowKey);
+    const changes: Change[] = [];
+    if (rowKey !== NO_CATEGORY) {
+      this.requireCategory(rowKey);
+      const order = rows.filter((k) => k !== NO_CATEGORY);
+      const at = order.indexOf(rowKey);
+      const pos = (k: string | undefined) => (k === undefined ? '' : cats.find((c) => c.id === k)!.position);
+      changes.push(this.mk(TYPE_CATEGORY, rowKey, [['position', frac.between(pos(order[at - 1]), pos(order[at + 1]))]]));
+    }
+    const noneAt = rows.indexOf(NO_CATEGORY);
+    if (noneAt !== after) {
+      const k = this.prefKey(listId);
+      const own: [string, unknown][] = [['none_after', noneAt]];
+      if (!this.rows.has(k)) own.unshift(['list_id', listId]);
+      changes.push(this.mk(TYPE_LISTPREF, k.slice(TYPE_LISTPREF.length + 1), own));
+    }
+    if (changes.length > 0) this.commit(changes, listId);
   }
 
   /**
@@ -2116,6 +2153,7 @@ export class Engine {
       archived: val(r, 'archived', false),
       addBottom: val(r, 'add_bottom', false),
       groupByCategory: val(r, 'group_by_category', true),
+      noneAfter: val(r, 'none_after', 0),
       pins: val<string[]>(r, 'pins', []),
       sort: this.sortMode(listId),
       color: look('color', ''),
@@ -2144,6 +2182,7 @@ export class Engine {
     if (p.archived !== undefined) own.push(['archived', p.archived]);
     if (p.addBottom !== undefined) own.push(['add_bottom', p.addBottom]);
     if (p.groupByCategory !== undefined) own.push(['group_by_category', p.groupByCategory]);
+    if (p.noneAfter !== undefined) own.push(['none_after', p.noneAfter]);
     if (p.pins !== undefined) own.push(['pins', p.pins]);
     if (p.sort !== undefined) own.push(['sort', p.sort]);
     if (own.length > 0) {

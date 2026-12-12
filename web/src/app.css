@@ -826,8 +826,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 
 /* ---- Categories: a named, coloured group a list's tasks can be in. The colour is only a dot; the name is the text. */
 :root { --cat-amber: #e0a800; --cat-blue: #3b82f6; --cat-purple: #8e4ec6; --cat-teal: #12a594; --cat-rose: #d6409f; }
-[data-cat='amber'] { --cc: var(--cat-amber); } [data-cat='blue'] { --cc: var(--cat-blue); } [data-cat='purple'] { --cc: var(--cat-purple); }
-[data-cat='teal'] { --cc: var(--cat-teal); } [data-cat='rose'] { --cc: var(--cat-rose); }
+[data-cat='amber'] { --cc: var(--cat-amber); }
+[data-cat='blue'] { --cc: var(--c-blue); } [data-cat='purple'] { --cc: var(--c-purple); }
+[data-cat='teal'] { --cc: var(--c-teal); } [data-cat='rose'] { --cc: var(--cat-rose); }
+/* The list colours too: a category is offered the same set a list is. */
+[data-cat='red'] { --cc: var(--c-red); } [data-cat='orange'] { --cc: var(--c-orange); } [data-cat='yellow'] { --cc: var(--c-yellow); }
+[data-cat='green'] { --cc: var(--c-green); } [data-cat='pink'] { --cc: var(--c-pink); } [data-cat='gray'] { --cc: var(--c-gray); }
 .cat-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--cc, var(--line-strong)); }
 .cat-dot.none { background: none; border: 2px solid var(--line-strong); box-sizing: border-box; }
 .cat-chip { display: inline-flex; align-items: center; gap: 6px; }
@@ -852,10 +856,14 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .cat-rows .link-btn.danger { flex: none; white-space: nowrap; color: var(--bad); font-size: 0.8rem; }
 .cat-add { display: flex; gap: 8px; }
 .cat-add input { flex: 1; }
-.cat-order { flex: none; display: inline-flex; flex-direction: column; }
-.cat-move { width: 36px; height: 24px; display: grid; place-items: center; border: 0; background: none; color: var(--dim); cursor: pointer; padding: 0; }
-.cat-move.up .icon { transform: rotate(180deg); }
-.cat-move:disabled { opacity: 0.3; cursor: default; }
+.cat-rows li { position: relative; background: var(--bg); }
+.cat-rows li.dragging { z-index: 2; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.cat-rows li.cat-none-row { min-height: 44px; }
+.cat-rows .cat-none-name { flex: 1; color: var(--dim); padding-left: 4px; }
+.cat-handle { flex: none; border: 0; background: none; padding: 0; font: inherit; }
+.cat-rows .cat-count { flex: none; color: var(--dim); font-size: 0.8rem; white-space: nowrap; }
+.cat-swatch.current { width: 32px; height: 32px; }
+.cat-pop { position: absolute; z-index: 3; top: calc(100% + 4px); left: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 280px; padding: 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
 
 /* Category chips above a list: show one category at a time. */
 .cat-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none; }

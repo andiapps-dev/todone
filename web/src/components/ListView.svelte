@@ -312,7 +312,7 @@
   const grouped = $derived(!!view && !zoom && view.prefs.groupByCategory && listCats.length > 0);
   const secs = $derived.by(() => {
     app.version;
-    return grouped ? sections(shown.map((r) => r.task), listCats, (t) => app.engine!.categoryOf(t)) : [];
+    return grouped ? sections(shown.map((r) => r.task), listCats, (t) => app.engine!.categoryOf(t), view?.prefs.noneAfter ?? 0) : [];
   });
   // The chips: every category (even a new empty one, so it is seen to exist) with its open tasks, and what has none.
   const chips = $derived.by(() => {

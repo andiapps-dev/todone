@@ -13,12 +13,12 @@ export interface Section {
 export const NO_CATEGORY = 'none';
 
 /**
- * Split the tasks on screen into sections: the ones with no category first (they are what is waiting to be organised),
- * then one per category in the list's own order. A section with nothing in it is left out. Tasks keep the order they
+ * Split the tasks on screen into sections: one per category in the list's own order, with the tasks that have no category
+ * after the first `noneAfter` of the categories (0 puts them first: they are what is waiting to be organised). A section with nothing in it is left out. Tasks keep the order they
  * were given in, within their section. `categoryOf` is how the engine says which category a task is in (none, if its
  * category was deleted).
  */
-export function sections(tasks: Task[], categories: Category[], categoryOf: (t: Task) => Category | undefined): Section[] {
+export function sections(tasks: Task[], categories: Category[], categoryOf: (t: Task) => Category | undefined, noneAfter = 0): Section[] {
   const none: Task[] = [];
   const by = new Map<string, Task[]>();
   for (const t of tasks) {
@@ -27,11 +27,16 @@ export function sections(tasks: Task[], categories: Category[], categoryOf: (t: 
     else (by.get(c.id) ?? by.set(c.id, []).get(c.id)!).push(t);
   }
   const out: Section[] = [];
-  if (none.length > 0) out.push({ key: NO_CATEGORY, category: null, tasks: none });
-  for (const c of categories) {
+  const noneAt = Math.min(noneAfter, categories.length);
+  const put = (i: number) => {
+    if (i === noneAt && none.length > 0) out.push({ key: NO_CATEGORY, category: null, tasks: none });
+  };
+  categories.forEach((c, i) => {
+    put(i);
     const own = by.get(c.id);
     if (own) out.push({ key: c.id, category: c, tasks: own });
-  }
+  });
+  put(categories.length);
   return out;
 }
 

@@ -82,23 +82,75 @@ describe('a list with categories', () => {
     await ui.type(inputs[0], 'Fruit & veg', 'change');
     expect(t.e.category(t.produce)!.name).toBe('Fruit & veg');
     const del = ui.$$('.cat-rows .link-btn')[0];
-    expect(del.textContent).toBe('Delete (1 lose it)');
+    expect(del.textContent).toBe('Delete');
+    expect(ui.$$('.cat-rows .cat-count')[0].textContent).toBe('1 task'); // how many it holds, said apart from the button
+    expect(del.getAttribute('aria-label')).toBe('Delete “Fruit & veg”; its task will have no category');
     await ui.click(del);
     expect(t.e.categories(t.list).map((c) => c.name)).toEqual(['Dairy']);
     expect(t.e.categoryOf(t.e.task(t.apples)!)).toBeUndefined();
   });
 
-  it('reorders categories in the manager, and the sections follow', async () => {
+  it('reorders by a drag handle, with the arrow keys too, and "No category" is a row that moves like the others', async () => {
     const t = await shop();
     await menu();
     await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
-    const ups = () => ui.$$('.cat-move.up') as HTMLButtonElement[];
-    expect(ups()[0].disabled).toBe(true); // the first cannot go up
-    await ui.click(ups()[1]); // Dairy up
+    const rowNames = () => ui.$$('.cat-rows li').map((li) => (li.querySelector('input') as HTMLInputElement | null)?.value ?? 'No category');
+    expect(rowNames()).toEqual(['No category', 'Produce', 'Dairy']);
+    expect(ui.$$('.cat-move').length).toBe(0); // no arrow buttons any more
+    const handles = () => ui.$$('.cat-rows [data-handle]') as HTMLButtonElement[];
+    expect(handles().length).toBe(3);
+    const key = async (el: HTMLElement, k: string) => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+      await ui.settle();
+    };
+    await key(handles()[2], 'ArrowUp'); // Dairy up
     expect(t.e.categories(t.list).map((c) => c.name)).toEqual(['Dairy', 'Produce']);
-    expect((ui.$$('.cat-rows input') as HTMLInputElement[]).map((i) => i.value)).toEqual(['Dairy', 'Produce']);
+    expect(rowNames()).toEqual(['No category', 'Dairy', 'Produce']);
+    await key(handles()[0], 'ArrowUp'); // already first: nothing
+    expect(rowNames()).toEqual(['No category', 'Dairy', 'Produce']);
+    await key(handles()[0], 'ArrowDown'); // No category below Dairy
+    expect(rowNames()).toEqual(['Dairy', 'No category', 'Produce']);
+    await key(handles()[1], 'ArrowDown');
+    await key(handles()[2], 'Enter'); // other keys do nothing
+    expect(rowNames()).toEqual(['Dairy', 'Produce', 'No category']);
     await ui.click(ui.$$('.cat-manage > button.primary')[0]);
-    expect(heads()).toEqual(['No category', 'Dairy', 'Produce']);
+    expect(heads()).toEqual(['Dairy', 'Produce', 'No category']);
+  });
+
+  it('with a single category, it can still go above or below "No category"', async () => {
+    const t = await shop();
+    t.e.deleteCategory(t.e.categories(t.list)[1].id);
+    await menu();
+    await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+    expect(ui.$$('.cat-rows [data-handle]').length).toBe(2);
+    t.e.placeCategoryRow(t.list, 'none', 1);
+    await ui.settle();
+    expect(ui.$$('.cat-rows li').map((li) => (li.querySelector('input') as HTMLInputElement | null)?.value ?? 'No category')).toEqual(['Produce', 'No category']);
+  });
+
+  it('changes a colour from a popup of the list colours, which closes on a choice, Escape or a tap elsewhere', async () => {
+    const t = await shop();
+    await menu();
+    await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+    expect(ui.$('.cat-pop')).toBeNull();
+    await ui.click(ui.$$('.cat-swatch.current')[0]);
+    const options = ui.$$('.cat-pop [role="radio"]');
+    expect(options.map((o) => o.getAttribute('aria-label'))).toEqual(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray']);
+    await ui.click(options[3]);
+    expect(t.e.category(t.produce)!.color).toBe('green');
+    expect(ui.$('.cat-pop')).toBeNull();
+    await ui.click(ui.$$('.cat-swatch.current')[0]);
+    expect(ui.$('.cat-pop')).not.toBeNull();
+    await ui.click(ui.$$('.cat-swatch.current')[0]); // the same dot again closes it
+    expect(ui.$('.cat-pop')).toBeNull();
+    await ui.click(ui.$$('.cat-swatch.current')[1]);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await ui.settle();
+    expect(ui.$('.cat-pop')).toBeNull();
+    await ui.click(ui.$$('.cat-swatch.current')[1]);
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await ui.settle();
+    expect(ui.$('.cat-pop')).toBeNull();
   });
 
   it('adds a Category button to the bar while picking several, and sets them all', async () => {
