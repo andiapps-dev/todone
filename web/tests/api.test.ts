@@ -81,7 +81,7 @@ describe('every call goes to the documented route with the documented body', () 
     { name: 'reportZone', run: (a) => a.reportZone('UTC'), method: 'PUT', path: '/api/settings/zone', body: { tz: 'UTC' }, reply: { changed: true } },
     { name: 'people (query is escaped)', run: (a) => a.people('k&m'), method: 'GET', path: '/api/people?q=k%26m', reply: { people: [] } },
     { name: 'getSettings', run: (a) => a.getSettings(), method: 'GET', path: '/api/settings', reply: {} },
-    { name: 'saveSettings', run: (a) => a.saveSettings({ pushEnabled: true, quietStart: '', quietEnd: '', tz: 'UTC', snoozeMinutes: 10, digestEnabled: true, digestTime: '07:00' }), method: 'PUT', path: '/api/settings', body: { pushEnabled: true, quietStart: '', quietEnd: '', tz: 'UTC', snoozeMinutes: 10, digestEnabled: true, digestTime: '07:00' }, reply: {} },
+    { name: 'saveSettings', run: (a) => a.saveSettings({ pushEnabled: true, quietStart: '', quietEnd: '', tz: 'UTC', snoozeMinutes: 10, nagOff: false, nagMinutes: 60, digestEnabled: true, digestTime: '07:00' }), method: 'PUT', path: '/api/settings', body: { pushEnabled: true, quietStart: '', quietEnd: '', tz: 'UTC', snoozeMinutes: 10, nagOff: false, nagMinutes: 60, digestEnabled: true, digestTime: '07:00' }, reply: {} },
     { name: 'shareSettings', run: (a) => a.shareSettings(), method: 'GET', path: '/api/settings/share', reply: { listId: '', ask: false } },
     { name: 'saveShareSettings', run: (a) => a.saveShareSettings({ listId: 'l1', ask: false }), method: 'PUT', path: '/api/settings/share', body: { listId: 'l1', ask: false }, reply: {} },
     { name: 'unshare', run: (a) => a.unshare('l1', 'u2'), method: 'DELETE', path: '/api/lists/l1/members/u2', reply: {} },

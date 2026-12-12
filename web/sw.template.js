@@ -78,6 +78,7 @@ self.addEventListener('push', (event) => {
     tag: d.tag || undefined,
     vibrate: [200, 100, 200],
     requireInteraction: !!d.id, // a reminder stays until you act on it
+    renotify: !!d.renotify && !!d.tag, // a repeat replaces the earlier notification but still alerts (needs a tag)
     data: { url: d.url || '/', id: d.id || '' },
   };
   if (d.id) {

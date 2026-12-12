@@ -62,6 +62,11 @@ func TestEveryStoreMethodReportsADeadDatabase(t *testing.T) {
 		"DueReminders":       func() error { _, e := dead.DueReminders(ctx, now); return e },
 		"MarkReminder":       func() error { return dead.MarkReminder(ctx, rem, "2030-01-01T00:00:00Z") },
 		"RetryReminder":      func() error { return dead.RetryReminder(ctx, rem, "2030-01-01T00:00:00Z", time.Now()) },
+		"StartNag":           func() error { return dead.StartNag(ctx, rem, "2030-01-01T00:00:00Z", now, time.Hour) },
+		"StopNag":            func() error { return dead.StopNag(ctx, rem) },
+		"NagSent":            func() error { return dead.NagSent(ctx, rem, "2030-01-01T00:00:00Z", now, time.Hour) },
+		"NagLater":           func() error { return dead.NagLater(ctx, rem, "2030-01-01T00:00:00Z", now) },
+		"DueNags":            func() error { _, e := dead.DueNags(ctx, now); return e },
 		"Ping":               func() error { return dead.Ping(ctx) },
 		"SnoozeReminder":     func() error { return dead.SnoozeReminder(ctx, u, rem, now.Add(time.Hour)) },
 		"AdvanceReminder": func() error {

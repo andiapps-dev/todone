@@ -27,7 +27,7 @@ async function open(opts: { due?: string | null; settings?: 'ok' | 'fail'; morni
       server.on('/api/settings', () =>
         opts.settings === 'fail'
           ? { status: 500, json: { error: 'down' } }
-          : { json: { pushEnabled: true, quietStart: '', quietEnd: '', tz: '', snoozeMinutes: 10, digestEnabled: true, digestTime: opts.morning ?? '07:00' } },
+          : { json: { pushEnabled: true, quietStart: '', quietEnd: '', tz: '', snoozeMinutes: 10, nagOff: false, nagMinutes: 60, digestEnabled: true, digestTime: opts.morning ?? '07:00' } },
       );
     },
   });

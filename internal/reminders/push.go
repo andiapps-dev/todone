@@ -25,6 +25,7 @@ type Payload struct {
 	ID          string `json:"id,omitempty"`          // the reminder id; present => show Done/Snooze
 	SnoozeLabel string `json:"snoozeLabel,omitempty"` // e.g. "Snooze 10m"
 	NoDone      bool   `json:"noDone,omitempty"`      // read-only list: offer Snooze but not Done
+	Renotify    bool   `json:"renotify,omitempty"`    // a repeat of a reminder: replace the earlier notification, but make a sound again
 }
 
 // Sender delivers one encrypted payload to one registered device and reports the

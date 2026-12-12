@@ -91,6 +91,7 @@
     <ul>
       <li>Open a task and use <b>Remind me</b>. The bell at the top lists what is due.</li>
       <li>To be notified, open <a href="#/notifications">Settings → This device</a> and turn reminders on. iPhones need ToDone added to the Home Screen first.</li>
+      <li>If you don't tick a task off, its reminder is sent again an hour later, up to 3 more times. Tick it off, snooze it, or turn this off or change the gap in <a href="#/settings">Settings → Your day</a>.</li>
       <li><a href="#/settings">Settings → Your day</a> sets your morning summary and quiet hours.</li>
     </ul>
   </details>

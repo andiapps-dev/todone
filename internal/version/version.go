@@ -4,4 +4,4 @@
 package version
 
 // Version is the current release.
-const Version = "1.21.2"
+const Version = "1.22.0"

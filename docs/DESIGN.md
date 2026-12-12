@@ -487,7 +487,22 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   alone; snoozing a one-off moves it.
 - **Preferences** (`/api/settings`): notifications on/off (reminders still show in
   the app and repeats still advance, nothing is replayed later), quiet hours
-  (held until they end, overnight windows work) and snooze length.
+  (held until they end, overnight windows work), snooze length and nagging.
+- **Nagging** (`internal/reminders/nag.go`, `internal/store/nag.go`, 1.22.0). When a reminder has been announced
+  and its task is still open, it is announced again after the person's gap (default 1 hour; 5 to 1440 minutes, the
+  app offers 30 min to 4 h), up to `MaxNags` = 3 more times and for at most `NagWindow` = 24 hours. On by default for
+  everyone, switchable in Settings → Your day. State is in `reminder_state` (`nag_for` = the occurrence that went
+  out, `nag_count`, `nag_started_at`, `nag_next_at`), so it survives restarts and a repeating reminder that has
+  already moved on to its next time still nags about the one that fired (matched through `last_due`). A series
+  starts only when a push was actually delivered, and ends when: the task is done, deleted, or hidden by a deleted
+  list or ancestor; the person acknowledges, snoozes (`SnoozeReminder` ends it) or moves the reminder; they turn
+  nagging or notifications off; or the limits are reached. It is not an end if the task is reopened inside the
+  window (it is the same unanswered reminder). Rules shared with reminders: quiet hours hold a repeat without using
+  it up; a failed send is retried after 5 minutes and is not counted; a gone device or no device ends the series;
+  only the reminder's owner is ever notified, and a viewer still gets no Done button. A repeat uses the same
+  notification tag as the first (it replaces it) with `renotify`, so Android alerts again instead of swapping it
+  silently. The switch is stored inverted (`nag_off`) and `PUT /api/settings` starts from the saved values, so an
+  older cached app that does not know the fields can neither turn nagging off nor fail validation.
 - **Morning summary** (`internal/reminders/digest.go`, in the same pass as reminders). For each person with a device
   it works out their local day and time of day from the zone their device last reported, and sends one notification
   (no id, so no Done/Snooze, tag `daily-summary`, opens Today) once that time has come, if they have it on. The local

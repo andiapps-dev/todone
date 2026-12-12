@@ -1,14 +1,24 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { format } from '../../src/lib/hlc';
 import { boot } from './harness';
 
 vi.setConfig({ testTimeout: 20_000 });
 
 let ui: Awaited<ReturnType<typeof boot>>;
+// The sample activity is dated "today, a few seconds after midnight" and "N days back". Run on the real clock, those
+// moments are still in the future for the first minute after midnight, and the page then sorts and groups them
+// differently (this failed a release run at 00:01 UTC). Pin the date, and only the date, to the middle of the day.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  vi.setSystemTime(noon);
+});
 afterEach(() => {
   ui?.close();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const OLGA = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';

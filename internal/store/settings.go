@@ -20,18 +20,22 @@ type Settings struct {
 	// The morning summary of what is due today (see DigestDue): when on, it is sent at DigestTime in TZ.
 	DigestEnabled bool   `json:"digestEnabled"`
 	DigestTime    string `json:"digestTime"` // "HH:MM"
+	// Nagging: a reminder that went out and whose task is still open is sent again every NagMinutes, up to MaxNags
+	// times (see nag.go). It is stored as NagOff so that a client that does not know the setting leaves it on.
+	NagOff     bool `json:"nagOff"`
+	NagMinutes int  `json:"nagMinutes"`
 }
 
 // DefaultSettings applies until a person changes something.
 // DefaultDigestTime is when the morning summary goes out unless the person picks another time.
 const DefaultDigestTime = "07:00"
 
-var DefaultSettings = Settings{PushEnabled: true, SnoozeMinutes: 10, DigestEnabled: true, DigestTime: DefaultDigestTime}
+var DefaultSettings = Settings{PushEnabled: true, SnoozeMinutes: 10, DigestEnabled: true, DigestTime: DefaultDigestTime, NagMinutes: DefaultNagMinutes}
 
 func (s *Store) Settings(ctx context.Context, userID string) (Settings, error) {
 	var st Settings
-	err := s.db.QueryRowContext(ctx, `SELECT push_enabled, quiet_start, quiet_end, tz, snooze_minutes, digest_enabled, digest_time FROM user_settings WHERE user_id=$1`, userID).
-		Scan(&st.PushEnabled, &st.QuietStart, &st.QuietEnd, &st.TZ, &st.SnoozeMinutes, &st.DigestEnabled, &st.DigestTime)
+	err := s.db.QueryRowContext(ctx, `SELECT push_enabled, quiet_start, quiet_end, tz, snooze_minutes, digest_enabled, digest_time, nag_off, nag_minutes FROM user_settings WHERE user_id=$1`, userID).
+		Scan(&st.PushEnabled, &st.QuietStart, &st.QuietEnd, &st.TZ, &st.SnoozeMinutes, &st.DigestEnabled, &st.DigestTime, &st.NagOff, &st.NagMinutes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DefaultSettings, nil
 	}
@@ -65,6 +69,9 @@ func ValidateSettings(st Settings) error {
 	if st.SnoozeMinutes < 1 || st.SnoozeMinutes > 1440 {
 		return fmt.Errorf("%w: snooze must be 1 to 1440 minutes", ErrBadRequest)
 	}
+	if st.NagMinutes != 0 && (st.NagMinutes < MinNagMinutes || st.NagMinutes > 1440) { // 0 means the default
+		return fmt.Errorf("%w: repeat a reminder every %d to 1440 minutes", ErrBadRequest, MinNagMinutes)
+	}
 	return nil
 }
 
@@ -75,6 +82,9 @@ func (s *Store) SaveSettings(ctx context.Context, userID string, st Settings) er
 	if st.DigestTime == "" {
 		st.DigestTime = DefaultDigestTime
 	}
+	if st.NagMinutes == 0 {
+		st.NagMinutes = DefaultNagMinutes
+	}
 	var old string
 	if err := s.db.QueryRowContext(ctx, `SELECT tz FROM user_settings WHERE user_id=$1`, userID).Scan(&old); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -83,9 +93,9 @@ func (s *Store) SaveSettings(ctx context.Context, userID string, st Settings) er
 		return fmt.Errorf("%w: unknown time zone", ErrBadRequest)
 	}
 	if _, err := s.db.ExecContext(ctx, `
-INSERT INTO user_settings(user_id,push_enabled,quiet_start,quiet_end,tz,snooze_minutes,digest_enabled,digest_time) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-ON CONFLICT (user_id) DO UPDATE SET push_enabled=$2, quiet_start=$3, quiet_end=$4, tz=$5, snooze_minutes=$6, digest_enabled=$7, digest_time=$8`,
-		userID, st.PushEnabled, st.QuietStart, st.QuietEnd, st.TZ, st.SnoozeMinutes, st.DigestEnabled, st.DigestTime); err != nil {
+INSERT INTO user_settings(user_id,push_enabled,quiet_start,quiet_end,tz,snooze_minutes,digest_enabled,digest_time,nag_off,nag_minutes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+ON CONFLICT (user_id) DO UPDATE SET push_enabled=$2, quiet_start=$3, quiet_end=$4, tz=$5, snooze_minutes=$6, digest_enabled=$7, digest_time=$8, nag_off=$9, nag_minutes=$10`,
+		userID, st.PushEnabled, st.QuietStart, st.QuietEnd, st.TZ, st.SnoozeMinutes, st.DigestEnabled, st.DigestTime, st.NagOff, st.NagMinutes); err != nil {
 		return err
 	}
 	// A changed zone moves reminders that follow the person to it.

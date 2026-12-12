@@ -64,7 +64,7 @@ export async function boot(opts: { user?: { id: string; username: string; displa
       if (path === '/api/conflicts') return respond(200, { conflicts: [] });
       if (path === '/api/settings/share') return respond(200, { listId: '', ask: false });
       if (path === '/api/push/config') return respond(200, { enabled: false });
-      if (path === '/api/settings') return respond(200, { pushEnabled: true, quietStart: '', quietEnd: '', tz: '', snoozeMinutes: 10, digestEnabled: true, digestTime: '07:00' });
+      if (path === '/api/settings') return respond(200, { pushEnabled: true, quietStart: '', quietEnd: '', tz: '', snoozeMinutes: 10, nagOff: false, nagMinutes: 60, digestEnabled: true, digestTime: '07:00' });
       if (path.startsWith('/api/people')) return respond(200, { people: [] });
       if (path === '/api/tokens') return respond(200, { tokens: [] });
       if (path === '/api/version') return respond(200, { version: '0.0.0-test' });

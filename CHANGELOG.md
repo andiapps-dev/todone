@@ -5,6 +5,18 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.22.0] — 2026-12-11 — Reminders that keep asking until it's done
+
+- **Reminders keep asking until the task is done.** If a reminder goes out and you don't tick the task off, ToDone
+  sends it again an hour later, and up to 3 more times (never for more than a day). The repeat replaces the earlier
+  notification and makes a sound again, so it doesn't pile up. It stops the moment you tick the task off, press Done
+  or Snooze on the notification, or acknowledge the reminder in the app. Quiet hours hold a repeat until they end.
+- **On by default, and yours to change.** Settings → Your day has **Keep reminding me until it's done**, with a choice of
+  every 30 minutes, 1, 2 or 4 hours. It only repeats reminders that go out from now on; nothing already sent is
+  repeated.
+- A repeating reminder (daily, weekly…) repeats about the occurrence that just went out; the next day's occurrence
+  starts its own set of repeats.
+
 ## [1.21.2] — 2026-12-10 — Database blips no longer drop queued changes
 
 - **Fixed:** if the database hiccupped at the wrong moment while your phone was syncing, the server could tell the

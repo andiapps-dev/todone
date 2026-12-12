@@ -112,7 +112,7 @@ SELECT e.id::text, e.owner_id::text, t.id::text, t.list_id::text,
        COALESCE(t.fields->'due_date'->>'value',''), e.fields->'remind_at'->>'value',
        COALESCE(e.fields->'repeat'->>'value',''), COALESCE(e.fields->'tz'->>'value',''), COALESCE(e.fields->'repeat_days'->>'value','[]'), COALESCE(e.fields->'tz_mode'->>'value',''), COALESCE(e.fields->'wall'->>'value',''),
        EXISTS (SELECT 1 FROM list_members rm WHERE rm.list_id = t.list_id AND rm.user_id = e.owner_id AND rm.role = 'viewer'),
-       COALESCE(us.push_enabled, true), COALESCE(us.quiet_start,''), COALESCE(us.quiet_end,''), COALESCE(us.tz,''), COALESCE(us.snooze_minutes, 10)
+       COALESCE(us.push_enabled, true), COALESCE(us.quiet_start,''), COALESCE(us.quiet_end,''), COALESCE(us.tz,''), COALESCE(us.snooze_minutes, 10), COALESCE(us.nag_off, false), COALESCE(us.nag_minutes, 60)
 FROM entities e
 JOIN entities t ON t.type='task' AND t.id = (e.fields->'task_id'->>'value')::uuid
 LEFT JOIN entities l ON l.type='list' AND l.id = t.list_id
@@ -145,7 +145,7 @@ LIMIT 200`, now, merge.TimestampPattern)
 	for rows.Next() {
 		var d DueReminder
 		var days string
-		if err := rows.Scan(&d.ID, &d.OwnerID, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.ParentTitle, &d.DueDate, &d.At, &d.Repeat, &d.TZ, &days, &d.Mode, &d.Wall, &d.ReadOnly, &d.Prefs.PushEnabled, &d.Prefs.QuietStart, &d.Prefs.QuietEnd, &d.Prefs.TZ, &d.Prefs.SnoozeMinutes); err != nil {
+		if err := rows.Scan(&d.ID, &d.OwnerID, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.ParentTitle, &d.DueDate, &d.At, &d.Repeat, &d.TZ, &days, &d.Mode, &d.Wall, &d.ReadOnly, &d.Prefs.PushEnabled, &d.Prefs.QuietStart, &d.Prefs.QuietEnd, &d.Prefs.TZ, &d.Prefs.SnoozeMinutes, &d.Prefs.NagOff, &d.Prefs.NagMinutes); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(days), &d.Days) // bad data just means "no named days"
@@ -288,6 +288,10 @@ func (s *Store) SnoozeReminder(ctx context.Context, userID, reminderID string, u
 		return err
 	}
 	_ = json.Unmarshal(fields["repeat"].Value, &repeat)
+	// Snoozing answers the reminder: the repeats that would have followed it are not wanted any more.
+	if err := s.StopNag(ctx, reminderID); err != nil {
+		return err
+	}
 	if repeat == "" {
 		return s.serverEdit(ctx, userID, merge.TypeReminder, reminderID, map[string]json.RawMessage{"remind_at": at})
 	}
