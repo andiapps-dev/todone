@@ -50,8 +50,9 @@ const (
 	MaxCategoryName = 60
 )
 
-// CategoryColors are the colours a category can be given. Fixed so every device draws them the same.
-var CategoryColors = []string{"amber", "blue", "purple", "teal", "rose"}
+// CategoryColors are the colours a category can be given: the same ones a list has, plus amber and rose, which the first
+// version offered and which categories already made still use. Fixed so every device draws them the same.
+var CategoryColors = []string{"red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray", "amber", "rose"}
 
 // Personal reports whether entities of this type belong to the one person who
 // wrote them rather than to the whole list.
@@ -156,6 +157,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"done_mode":          {Validate: oneOf(DoneModes)},
 		"hide_done_subtasks": {Validate: boolean},
 		"group_by_category":  {Validate: boolean}, // this person has the list shown in sections by category (absent = yes, if it has any)
+		"none_after":         {Validate: intBetween(0, 30)}, // how many categories this person has before the "No category" section (absent = none: it is first)
 	},
 }
 

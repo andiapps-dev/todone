@@ -53,7 +53,7 @@ describe('list settings (no server needed)', () => {
   it('default to nothing special, and can be changed one setting at a time', async () => {
     const { e } = await device();
     const list = e.createList('L');
-    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, pins: [], sort: 'manual', color: '', icon: '', groupByCategory: true });
+    expect(e.prefs(list)).toEqual({ pinned: false, archived: false, addBottom: false, pins: [], sort: 'manual', color: '', icon: '', groupByCategory: true, noneAfter: 0 });
     e.setPrefs(list, { pinned: true });
     e.setPrefs(list, { color: 'blue', icon: '🎁' });
     expect(e.prefs(list)).toMatchObject({ pinned: true, color: 'blue', icon: '🎁', archived: false });
@@ -604,13 +604,45 @@ describe('categories (no server needed)', () => {
     e.recolourCategory(b, 'rose');
     expect(e.category(b)).toMatchObject({ name: 'Milk', color: 'rose' });
     expect(() => e.renameCategory(b, 'PRODUCE')).toThrow(/already has/);
-    expect(() => e.recolourCategory(b, 'green')).toThrow(/colour/);
+    expect(() => e.recolourCategory(b, 'mauve')).toThrow(/colour/);
+    e.recolourCategory(b, 'green'); // the list colours are all there
+    expect(e.category(b)!.color).toBe('green');
     const other = e.createList('M');
     expect(e.createCategory(other, 'Produce')).toBeTruthy(); // each list has its own set
     const { undo } = e.deleteCategory(a);
     expect(e.categories(list).map((c) => c.name)).toEqual(['Milk']);
     undo();
     expect(e.categories(list).map((c) => c.name)).toEqual(['Produce', 'Milk']);
+  });
+
+  it('can be put anywhere among the sections by dragging, including "No category", which is a personal choice', async () => {
+    const { e } = await device();
+    const list = e.createList('L');
+    const [a, b, c] = ['A', 'B', 'C'].map((n) => e.createCategory(list, n));
+    const order = () => {
+      const keys: string[] = e.categories(list).map((x) => x.name);
+      keys.splice(e.prefs(list).noneAfter, 0, '-');
+      return keys.join('');
+    };
+    expect(order()).toBe('-ABC');
+    e.placeCategoryRow(list, 'none', 3); // No category last
+    expect(order()).toBe('ABC-');
+    e.placeCategoryRow(list, 'none', 1); // and back between A and B
+    expect(order()).toBe('A-BC');
+    e.placeCategoryRow(list, c, 0); // C first: No category keeps its neighbours, so it is now after two
+    expect(order()).toBe('CA-B');
+    e.placeCategoryRow(list, a, 0);
+    expect(order()).toBe('AC-B');
+    e.placeCategoryRow(list, a, 0); // already there: nothing changes
+    expect(order()).toBe('AC-B');
+    e.placeCategoryRow(list, b, 99); // past the end is the end
+    expect(order()).toBe('AC-B');
+    e.placeCategoryRow(list, b, 0);
+    expect(order()).toBe('BAC-');
+    expect(() => e.placeCategoryRow(list, '00000000-0000-4000-8000-000000000000', 0)).toThrow(/not there/);
+    // The categories' own order is shared; only the place of No category is personal.
+    expect(e.categories(list).map((x) => x.name).join('')).toBe('BAC');
+    expect(e.prefs(list).noneAfter).toBe(3);
   });
 
   it('move up and down one place at a time, which is the order the sections take', async () => {

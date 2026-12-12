@@ -3,8 +3,9 @@
   // without a category (and says how many), and Undo brings it back with them.
   import { onMount } from 'svelte';
   import { app } from '../app.svelte';
-  import Icon from './Icon.svelte';
-  import { CATEGORY_COLORS, MAX_CATEGORIES, MAX_CATEGORY_NAME } from '../lib/schema';
+  import { dragSort } from '../lib/dragsort';
+  import { NO_CATEGORY } from '../lib/categories';
+  import { CATEGORY_CHOICES, MAX_CATEGORIES, MAX_CATEGORY_NAME } from '../lib/schema';
 
   let { listId, onclose }: { listId: string; onclose: () => void } = $props();
 
@@ -35,15 +36,45 @@
       }
     });
   }
-  function recolour(id: string, now: string): void {
-    const next = CATEGORY_COLORS[(CATEGORY_COLORS.indexOf(now as (typeof CATEGORY_COLORS)[number]) + 1) % CATEGORY_COLORS.length];
+  // Which row has its colours open: one popup at a time, closed by choosing, by Escape, or by touching anywhere else.
+  let picking = $state<string | null>(null);
+  function recolour(id: string, next: string): void {
+    picking = null;
     app.run(() => e().recolourCategory(id, next));
   }
-  function move(id: string, by: -1 | 1): void {
+  // Escape closes the popup first (and only it): in the capture phase, so the sheet around it does not also close.
+  function escape(ev: KeyboardEvent): void {
+    if (ev.key !== 'Escape' || !picking) return;
+    picking = null;
+    ev.stopPropagation();
+  }
+  function outside(ev: PointerEvent): void {
+    if (picking && !(ev.target as HTMLElement).closest('.cat-pop, .cat-swatch.current')) picking = null;
+  }
+  // The rows as this person sees the sections: "No category" is one of them, and can be moved like the others.
+  const noneAfter = $derived.by(() => {
+    app.version;
+    return Math.min(e().prefs(listId).noneAfter, cats.length);
+  });
+  const rows = $derived.by(() => {
+    const keys: string[] = cats.map((c) => c.id);
+    keys.splice(noneAfter, 0, NO_CATEGORY);
+    return keys;
+  });
+  function place(key: string, to: number): void {
     app.run(() => {
-      const to = e().moveCategory(id, by);
-      if (to !== null) app.announce(`${e().category(id)?.name}: now ${to + 1} of ${cats.length}`);
+      e().placeCategoryRow(listId, key, to);
+      const at = rows.indexOf(key);
+      const name = key === NO_CATEGORY ? 'No category' : e().category(key)?.name;
+      if (to !== at) app.announce(`${name}: now ${to + 1} of ${rows.length}`);
     });
+  }
+  function handleKey(ev: KeyboardEvent, key: string): void {
+    const by = ev.key === 'ArrowUp' ? -1 : ev.key === 'ArrowDown' ? 1 : 0;
+    const at = rows.indexOf(key);
+    if (!by || at + by < 0 || at + by >= rows.length) return;
+    ev.preventDefault();
+    place(key, at + by);
   }
   function remove(id: string): void {
     const name = e().category(id)?.name ?? '';
@@ -64,23 +95,37 @@
   }
 </script>
 
+<svelte:window onpointerdown={outside} onkeydowncapture={escape} />
+
 <div class="cat-manage">
   <h2 class="actions-title">Categories in {e().listName(listId)}</h2>
-  <p class="dim small">Each list has its own. A task is in one category at a time. The order here is the order of the sections. While a list is shown in sections its tasks can’t be dragged; turn off Group by category in the ⋯ menu to reorder them.</p>
-  <ul class="cat-rows">
-    {#each cats as c, i (c.id)}
-      {@const n = counts.get(c.id) ?? 0}
-      <li>
-        <button type="button" class="cat-swatch" data-cat={c.color} aria-label={`Colour of “${c.name}”: ${c.color}. Tap for the next`} onclick={() => recolour(c.id, c.color)}></button>
-        <input value={c.name} maxlength={MAX_CATEGORY_NAME} aria-label={`Name of category “${c.name}”`} onchange={(ev) => rename(c.id, ev)} />
-        {#if cats.length > 1}
-          <span class="cat-order">
-            <button type="button" class="cat-move up" disabled={i === 0} aria-label={`Move “${c.name}” up`} onclick={() => move(c.id, -1)}><Icon name="chevron" size={16} /></button>
-            <button type="button" class="cat-move" disabled={i === cats.length - 1} aria-label={`Move “${c.name}” down`} onclick={() => move(c.id, 1)}><Icon name="chevron" size={16} /></button>
-          </span>
-        {/if}
-        <button type="button" class="link-btn danger" aria-label={`Delete “${c.name}”${n > 0 ? `; ${n} ${n === 1 ? 'task loses' : 'tasks lose'} it` : ''}`} onclick={() => remove(c.id)}>{n > 0 ? `Delete (${n} lose it)` : 'Delete'}</button>
-      </li>
+  <p class="dim small">Each list has its own. A task is in one category at a time. Drag ⠿ to put the sections in the order you want, including “No category”. While a list is shown in sections its tasks can’t be dragged; turn off Group by category in the ⋯ menu to reorder them.</p>
+  <ul class="cat-rows" use:dragSort={{ enabled: rows.length > 1, onDrop: place }}>
+    {#each rows as key, i (key)}
+      {#if key === NO_CATEGORY}
+        <li data-id={key} class="cat-none-row">
+          {#if rows.length > 1}<button type="button" class="handle cat-handle" data-handle aria-label={`Move “No category”: now ${i + 1} of ${rows.length}. Drag, or use the up and down arrow keys`} title="Drag to reorder" onkeydown={(ev) => handleKey(ev, key)}>⠿</button>{/if}
+          <span class="cat-dot none" aria-hidden="true"></span>
+          <span class="cat-none-name">No category</span>
+        </li>
+      {:else}
+        {@const c = cats.find((x) => x.id === key)!}
+        {@const n = counts.get(c.id) ?? 0}
+        <li data-id={key}>
+          {#if rows.length > 1}<button type="button" class="handle cat-handle" data-handle aria-label={`Move “${c.name}”: now ${i + 1} of ${rows.length}. Drag, or use the up and down arrow keys`} title="Drag to reorder" onkeydown={(ev) => handleKey(ev, key)}>⠿</button>{/if}
+          <button type="button" class="cat-swatch current" data-cat={c.color} aria-haspopup="true" aria-expanded={picking === c.id} aria-label={`Colour of “${c.name}”: ${c.color}. Change`} onclick={() => (picking = picking === c.id ? null : c.id)}></button>
+          <input value={c.name} maxlength={MAX_CATEGORY_NAME} aria-label={`Name of category “${c.name}”`} onchange={(ev) => rename(c.id, ev)} />
+          {#if n > 0}<span class="cat-count">{n} {n === 1 ? 'task' : 'tasks'}</span>{/if}
+          <button type="button" class="link-btn danger" aria-label={`Delete “${c.name}”${n > 0 ? `; ${n === 1 ? 'its task' : `its ${n} tasks`} will have no category` : ''}`} onclick={() => remove(c.id)}>Delete</button>
+          {#if picking === c.id}
+            <div class="cat-pop" role="radiogroup" aria-label={`Colour of “${c.name}”`}>
+              {#each CATEGORY_CHOICES as col (col)}
+                <button type="button" role="radio" class="cat-swatch" data-cat={col} aria-checked={c.color === col} aria-label={col} onclick={() => recolour(c.id, col)}>{c.color === col ? '✓' : ''}</button>
+              {/each}
+            </div>
+          {/if}
+        </li>
+      {/if}
     {/each}
   </ul>
   {#if cats.length < MAX_CATEGORIES}

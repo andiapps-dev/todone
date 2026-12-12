@@ -3,7 +3,7 @@
   // without leaving. Used from a task's menu and from picking several, so both look and behave the same.
   import { tick } from 'svelte';
   import { app } from '../app.svelte';
-  import { CATEGORY_COLORS, MAX_CATEGORIES, MAX_CATEGORY_NAME } from '../lib/schema';
+  import { CATEGORY_CHOICES, MAX_CATEGORIES, MAX_CATEGORY_NAME } from '../lib/schema';
 
   let { ids, onclose }: { ids: string[]; onclose: () => void } = $props();
 
@@ -35,7 +35,7 @@
   let color = $state<string>('');
   const full = $derived(cats.length >= MAX_CATEGORIES);
   // Until one is chosen, a new category has the colour the list would give it next.
-  const suggested = $derived(CATEGORY_COLORS.find((c) => !cats.some((k) => k.color === c)) ?? CATEGORY_COLORS[cats.length % CATEGORY_COLORS.length]);
+  const suggested = $derived(CATEGORY_CHOICES.find((c) => !cats.some((k) => k.color === c)) ?? CATEGORY_CHOICES[cats.length % CATEGORY_CHOICES.length]);
 
   function pick(categoryId: string | null): void {
     const list = [...ids];
@@ -72,7 +72,7 @@
     <!-- svelte-ignore a11y_autofocus -->
     <input bind:this={nameBox} bind:value={name} maxlength={MAX_CATEGORY_NAME} placeholder="Name of the new category" aria-label="Name of the new category" autofocus />
     <div class="swatches" role="radiogroup" aria-label="Colour">
-      {#each CATEGORY_COLORS as c (c)}
+      {#each CATEGORY_CHOICES as c (c)}
         <button type="button" role="radio" class="cat-swatch" data-cat={c} aria-checked={(color || suggested) === c} aria-label={c} onclick={() => (color = c)}>{(color || suggested) === c ? '✓' : ''}</button>
       {/each}
     </div>

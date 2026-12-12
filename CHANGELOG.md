@@ -5,6 +5,17 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.23.0] — 2026-12-12 — Easier category colours and ordering
+
+- **Pick a category's colour from a popup.** Tap the dot beside a category to open a small panel of the same colours
+  lists use, instead of cycling through them one tap at a time.
+- **Reorder categories by dragging.** Each category has a ⠿ handle to drag it (or use the Up and Down arrow keys on
+  it), replacing the little up and down buttons.
+- **"No category" can go anywhere.** It is now a row you can drag among your categories, so it can sit above, between
+  or below them, even when a list has only one category. Where it sits is your own choice and doesn't change it for
+  anyone else on the list.
+- **Gentler Delete.** The button says just "Delete", and how many tasks a category holds is shown beside its name.
+
 ## [1.22.0] — 2026-12-11 — Reminders that keep asking until it's done
 
 - **Reminders keep asking until the task is done.** If a reminder goes out and you don't tick the task off, ToDone
