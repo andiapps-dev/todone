@@ -38,17 +38,38 @@ func sessionAs(token, userAgent string) (context.Context, func()) {
 	return ctx, func() { c3(); c2(); c1() }
 }
 
-// expandWhen makes the task sheet's reminder time field available. The due date, repeat and reminders are always on
-// view; only the "Custom…" time field is opened on request, and it closes again once a time has been set.
+// expandWhen opens the reminders' picker (the other quick times, a calendar, a time, repeat and time zone). The due
+// date, repeat and reminders are always on view; only the picker is opened on request, and it closes once a reminder is set.
 func expandWhen(ctx context.Context) {
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "the due date and reminders section")
-	eval(ctx, `(() => { if (document.querySelector('input[aria-label="Reminder time"]')) return; const b = [...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(x => x.innerText.startsWith('Custom')); if (b) b.click(); })()`, nil)
+	eval(ctx, `(() => { if (document.querySelector('.rem-picker')) return; const b = [...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(x => x.innerText.startsWith('Pick date')); if (b) b.click(); })()`, nil)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-picker`, chromedp.ByQuery)), "the reminder picker")
 }
 
-// openMoreOptions opens the reminders' "More options" (the other quick times, repeat this reminder, time zone).
-func openMoreOptions(ctx context.Context) {
-	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "the reminders section")
-	eval(ctx, `(() => { const b = [...document.querySelectorAll('button.field-row')].find(x => x.innerText.includes('More options')); if (b && b.getAttribute('aria-expanded') === 'false') b.click(); })()`, nil)
+// pickDue picks a task's due date from its "Pick date…" calendar, turning to the month first.
+func pickDue(ctx context.Context, day string) {
+	eval(ctx, `(() => { if (!document.querySelector('.date-chips .cal')) document.querySelector('.date-chips .pick-date').click() })()`, nil)
+	for range 200 {
+		var at string // "" when the day is on show, otherwise which way to turn
+		eval(ctx, fmt.Sprintf(`(() => { if (document.querySelector('.date-chips [data-day="%[1]s"]')) return ''; return '%[1]s' < document.querySelector('.date-chips [data-day]').dataset.day ? 'Previous' : 'Next' })()`, day), &at)
+		if at == "" {
+			break
+		}
+		click(ctx, fmt.Sprintf(`document.querySelector('.date-chips [aria-label="%s month"]')`, at))
+	}
+	click(ctx, fmt.Sprintf(`document.querySelector('.date-chips [data-day="%s"]')`, day))
+}
+
+// pickTime presses the hour and minute buttons inside `within`, on whichever clock the browser writes.
+func pickTime(ctx context.Context, within string, hour, minute int) {
+	eval(ctx, fmt.Sprintf(`(() => { const half = [...document.querySelectorAll('%s .ampm .pick')]; if (half.length) half[%d].click(); })()`, within, hour/12), nil)
+	var twelve bool
+	eval(ctx, fmt.Sprintf(`!!document.querySelector('%s .ampm')`, within), &twelve)
+	if twelve {
+		hour = (hour+11)%12 + 1
+	}
+	click(ctx, fmt.Sprintf(`document.querySelector('%s [data-hour="%d"]')`, within, hour))
+	eval(ctx, fmt.Sprintf(`(() => { const m = document.querySelector('%s [aria-label="Exact minute"]'); m.value = '%d'; m.dispatchEvent(new Event('input', {bubbles: true})) })()`, within, minute), nil)
 }
 
 func click(ctx context.Context, js string) {

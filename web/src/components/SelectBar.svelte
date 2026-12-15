@@ -96,7 +96,7 @@
     });
   }
   function key(ev: KeyboardEvent): void {
-    if (ev.key === 'Escape') app.endSelect();
+    if (ev.key === 'Escape' && !app.datePick) app.endSelect(); // Escape on the calendar only closes the calendar
   }
 </script>
 

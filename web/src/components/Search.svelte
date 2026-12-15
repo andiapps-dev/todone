@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import SelectBar from './SelectBar.svelte';
   import Bell from './Bell.svelte';
   import { onViewKey } from '../lib/viewkeys';
@@ -31,6 +32,11 @@
   const idle = $derived(f.query.trim() === '' && !hasActiveFilters(f));
   const today = $derived(app.today());
 
+  // The cursor starts in the box. `autofocus` is not enough: a browser ignores it when something else already has the
+  // focus, such as the sidebar link that was last clicked.
+  let box = $state<HTMLInputElement>();
+  onMount(() => box?.focus());
+
   function toggle(id: string, done: boolean): void {
     app.toggleDone(id, done);
   }
@@ -44,8 +50,7 @@
 </TopBar>
 
 <div class="search-box">
-  <!-- svelte-ignore a11y_autofocus -->
-  <input type="search" bind:value={f.query} placeholder={listId ? 'Search this list' : 'Search all lists'} aria-label="Search" autofocus enterkeyhint="search" autocomplete="off" />
+  <input bind:this={box} type="search" bind:value={f.query} placeholder={listId ? 'Search this list' : 'Search all lists'} aria-label="Search" enterkeyhint="search" autocomplete="off" />
   <button class="btn small" class:primary={active} aria-expanded={showFilters} onclick={() => (showFilters = !showFilters)}>Filters{active ? ' •' : ''}</button>
 </div>
 

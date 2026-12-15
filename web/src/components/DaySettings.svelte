@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TimeField from './TimeField.svelte';
   import { onMount, tick } from 'svelte';
   import { app } from '../app.svelte';
   import type { NotificationSettings } from '../lib/api';
@@ -73,7 +74,7 @@
     </label>
     {#if s.digestEnabled}
       <div class="quiet-times">
-        <label>Send it at <input class="pref-input" type="time" value={s.digestTime || '07:00'} aria-label="Morning summary time" onchange={(ev) => { s!.digestTime = ev.currentTarget.value || '07:00'; void save(); }} /></label>
+        <TimeField text="Send it at" label="Morning summary time" value={s.digestTime || '07:00'} onsave={(c) => { s!.digestTime = c; void save(); }} />
       </div>
     {/if}
 
@@ -83,8 +84,8 @@
     </label>
     {#if quiet}
       <div class="quiet-times">
-        <label>From <input class="pref-input" type="time" value={s.quietStart || '22:00'} aria-label="Quiet hours start" onchange={(ev) => { s!.quietStart = ev.currentTarget.value; void save(); }} /></label>
-        <label>Until <input class="pref-input" type="time" value={s.quietEnd || '07:00'} aria-label="Quiet hours end" onchange={(ev) => { s!.quietEnd = ev.currentTarget.value; void save(); }} /></label>
+        <TimeField text="From" label="Quiet hours start" value={s.quietStart || '22:00'} onsave={(c) => { s!.quietStart = c; void save(); }} />
+        <TimeField text="Until" label="Quiet hours end" value={s.quietEnd || '07:00'} onsave={(c) => { s!.quietEnd = c; void save(); }} />
       </div>
     {/if}
 

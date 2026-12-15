@@ -173,6 +173,130 @@ describe('a list with categories', () => {
   });
 });
 
+// The drag itself, as the pointer does it: press the ⠿ handle, move, let go. Rows are 40 high, stacked from the top.
+async function drag(row: number, to: number): Promise<void> {
+  const rows = ui.$$('.cat-rows li');
+  rows.forEach((li, i) => {
+    li.getBoundingClientRect = () => ({ top: i * 40, height: 40, bottom: i * 40 + 40, left: 0, right: 300, width: 300, x: 0, y: i * 40, toJSON() {} }) as DOMRect;
+  });
+  const ptr = (type: string, y: number) => {
+    const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientY: y, button: 0 });
+    Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+    return ev;
+  };
+  rows[row].querySelector('[data-handle]')!.dispatchEvent(ptr('pointerdown', row * 40 + 20));
+  const y = to * 40 + (to > row ? 30 : 10); // a little past the middle of the place, so it counts as past the row there
+  window.dispatchEvent(ptr('pointermove', y));
+  window.dispatchEvent(ptr('pointerup', y));
+  await ui.settle();
+}
+const manageRows = () => ui.$$('.cat-rows li').map((li) => (li.querySelector('input') as HTMLInputElement | null)?.value ?? 'No category');
+async function openManager() {
+  await menu();
+  await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+}
+
+describe('the categories sheet, dragged and with the older colours', () => {
+  it('drags a category to the top, and "No category" to the bottom, and the sections follow', async () => {
+    const t = await shop();
+    await openManager();
+    expect(manageRows()).toEqual(['No category', 'Produce', 'Dairy']);
+    await drag(2, 0); // Dairy to the top
+    expect(manageRows()).toEqual(['Dairy', 'No category', 'Produce']);
+    expect(t.e.categories(t.list).map((c) => c.name)).toEqual(['Dairy', 'Produce']);
+    await drag(1, 2); // No category to the bottom
+    expect(manageRows()).toEqual(['Dairy', 'Produce', 'No category']);
+    expect(t.e.prefs(t.list).noneAfter).toBe(2);
+    await ui.click(ui.$$('.cat-manage > button.primary')[0]);
+    expect(heads()).toEqual(['Dairy', 'Produce', 'No category']);
+  });
+
+  it('a drag that goes nowhere changes nothing', async () => {
+    const t = await shop();
+    await openManager();
+    const before = t.e.categories(t.list).map((c) => c.position);
+    await drag(1, 1);
+    expect(manageRows()).toEqual(['No category', 'Produce', 'Dairy']);
+    expect(t.e.categories(t.list).map((c) => c.position)).toEqual(before);
+    expect(t.e.prefs(t.list).noneAfter).toBe(0);
+  });
+
+  it('keeps "No category" where it is when the category before it is deleted', async () => {
+    const t = await shop();
+    t.e.placeCategoryRow(t.list, 'none', 1); // Produce, No category, Dairy
+    await openManager();
+    expect(manageRows()).toEqual(['Produce', 'No category', 'Dairy']);
+    await ui.click(ui.$$('.cat-rows .link-btn')[0]); // delete Produce
+    expect(manageRows()).toEqual(['Dairy', 'No category']);
+    expect(t.e.categories(t.list).map((c) => c.name)).toEqual(['Dairy']);
+    // Deleting the last one leaves only "No category", with nothing to drag.
+    await ui.click(ui.$$('.cat-rows .link-btn')[0]);
+    expect(manageRows()).toEqual(['No category']);
+    expect(ui.$$('.cat-rows [data-handle]').length).toBe(0);
+  });
+
+  it('opens the colour popup above its dot when there is no room below, and below it otherwise', async () => {
+    await shop();
+    await openManager();
+    const dot = ui.$$('.cat-swatch.current')[1];
+    const at = (bottom: number) => (dot.getBoundingClientRect = () => ({ top: bottom - 32, bottom, height: 32, left: 0, right: 32, width: 32, x: 0, y: bottom - 32, toJSON() {} }) as DOMRect);
+    at(window.innerHeight - 20); // near the bottom of the screen
+    await ui.click(dot);
+    expect(ui.$('.cat-pop')!.classList.contains('up')).toBe(true);
+    await ui.click(dot);
+    at(100); // plenty of room
+    await ui.click(dot);
+    expect(ui.$('.cat-pop')!.classList.contains('up')).toBe(false);
+  });
+
+  it('says what "No category" is, and has a handle as big as the others', async () => {
+    await shop();
+    await openManager();
+    const row = ui.$('.cat-none-row')!;
+    expect(row.textContent).toContain('tasks not in any');
+    expect(row.querySelector('[data-handle]')).not.toBeNull();
+  });
+
+  it('shows a trash icon on Delete', async () => {
+    await shop();
+    await openManager();
+    for (const b of ui.$$('.cat-rows .link-btn.danger')) {
+      expect(b.querySelector('svg')).not.toBeNull();
+      expect(b.textContent!.trim()).toBe('Delete');
+    }
+  });
+
+  it('a category made in the first version (amber, rose) keeps its colour and can be changed to a list colour', async () => {
+    const t = await shop();
+    const old = t.e.createCategory(t.list, 'Old', 'amber');
+    t.e.createCategory(t.list, 'Older', 'rose');
+    await ui.settle();
+    await openManager();
+    const dots = ui.$$('.cat-swatch.current');
+    expect(dots.map((d) => d.getAttribute('data-cat')).slice(2)).toEqual(['amber', 'rose']); // drawn, though not offered
+    await ui.click(dots[2]); // Old
+    expect(ui.$$('.cat-pop [aria-checked="true"]').length).toBe(0); // amber is not one of the choices
+    await ui.click(ui.$$('.cat-pop [role="radio"]')[0]);
+    expect(t.e.category(old)!.color).toBe('red');
+  });
+
+  it('offers the nine list colours for a new category in the task picker, the first one not yet used by default', async () => {
+    const t = await shop();
+    await ui.click(ui.$('.cat-assign'));
+    await ui.click(ui.$$('.sheet button').find((b) => b.textContent!.includes('New category'))!);
+    const swatches = ui.$$('.cat-new .cat-swatch');
+    expect(swatches.map((b) => b.getAttribute('aria-label'))).toEqual(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray']);
+    const used = new Set(t.e.categories(t.list).map((c) => c.color));
+    const first = swatches.find((b) => !used.has(b.getAttribute('aria-label')!))!;
+    expect(first.getAttribute('aria-checked')).toBe('true'); // the one suggested
+    await ui.click(swatches[8]);
+    expect(swatches[8].getAttribute('aria-checked')).toBe('true');
+    await ui.type(ui.$('.cat-new input'), 'Frozen');
+    await ui.click(ui.$('.cat-new button[type="submit"]'));
+    expect(t.e.categories(t.list).find((c) => c.name === 'Frozen')!.color).toBe('gray');
+  });
+});
+
 describe('gaps found in review', () => {
   it('puts the cursor in the name box when a new category is started from the picker', async () => {
     await shop();

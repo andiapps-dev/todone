@@ -9,6 +9,7 @@
   import SearchButton from './SearchButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
+  import { loadFolded, saveFolded } from '../lib/folds';
   import { inboxId } from '../lib/inbox';
   import { isFinished, reviewItems, smartCounts } from '../lib/views';
 
@@ -61,7 +62,19 @@
   const active = $derived(live.filter((l) => !l.prefs.pinned && !l.complete));
   const completed = $derived(live.filter((l) => l.complete));
 
-  // Both groups are collapsed by default, every time the app opens.
+  // Shortcuts and Lists start open and stay as they were left on this device.
+  let shortcutsFolded = $state(loadFolded('home.shortcuts'));
+  let listsFolded = $state(loadFolded('home.lists'));
+  function foldShortcuts(): void {
+    shortcutsFolded = !shortcutsFolded;
+    saveFolded('home.shortcuts', shortcutsFolded);
+  }
+  function foldLists(): void {
+    listsFolded = !listsFolded;
+    saveFolded('home.lists', listsFolded);
+  }
+
+  // Both of these groups are collapsed by default, every time the app opens.
   let completedOpen = $state(false);
   let archivedOpen = $state(false);
 
@@ -86,7 +99,7 @@
     return ok;
   }
 
-  // The keyboard moves between the cards (Inbox, Today, Upcoming, Important, then each list) with the arrow keys or j and k;
+  // The keyboard moves between the cards (Today, Upcoming, Important, Inbox, then each list) with the arrow keys or j and k;
   // Enter opens the one that has the focus.
   function onCardKey(ev: KeyboardEvent): void {
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || isTextEntry(ev.target)) return;
@@ -127,6 +140,12 @@
   </li>
 {/snippet}
 
+{#snippet heading(label: string, open: boolean, count: number, toggle: () => void)}
+  <button type="button" class="group-label fold-head" aria-expanded={open} onclick={toggle}>
+    <span class="chev" class:open aria-hidden="true">›</span><span class="label-text">{label}</span>{#if !open}<span class="count">{count}</span>{/if}
+  </button>
+{/snippet}
+
 <TopBar brand>
   {#snippet actions()}<SearchButton /><Bell /><SyncStatus /><AccountMenu />{/snippet}
 </TopBar>
@@ -146,17 +165,17 @@
     </a>
   {/if}
   <div class="views" class:four={inbox !== null}>
-    {#if inbox}
-      <a class="card view-card" href={`#/l/${inbox.id}`}><span class="view-icon" aria-hidden="true">📥</span><span class="view-name">Inbox</span><span class="view-count" class:zero={inbox.stats.tasksLeft === 0} class:bad={inbox.stats.overdue > 0}>{inbox.stats.tasksLeft}</span></a>
-    {/if}
     <a class="card view-card" href="#/today"><span class="view-icon" aria-hidden="true">☀️</span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0} class:bad={counts.overdue > 0}>{counts.today}</span></a>
     <a class="card view-card" href="#/upcoming"><span class="view-icon" aria-hidden="true">📅</span><span class="view-name">Upcoming</span><span class="view-count" class:zero={counts.upcoming === 0}>{counts.upcoming}</span></a>
     <a class="card view-card" href="#/important"><span class="view-icon" aria-hidden="true">⭐</span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>
+    {#if inbox}
+      <a class="card view-card" href={`#/l/${inbox.id}`}><span class="view-icon" aria-hidden="true">📥</span><span class="view-name">Inbox</span><span class="view-count" class:zero={inbox.stats.tasksLeft === 0} class:bad={inbox.stats.overdue > 0}>{inbox.stats.tasksLeft}</span></a>
+    {/if}
   </div>
   {#if shortcuts.length > 0}
-    <div class="group-label">Shortcuts</div>
+    {@render heading('Shortcuts', !shortcutsFolded, shortcuts.length, foldShortcuts)}
     <ul class="quick-pins">
-      {#each shortcuts as p (p.id)}
+      {#each shortcutsFolded ? [] : shortcuts as p (p.id)}
         <li><a class="card quick-pin" href={`#/l/${p.listId}/z/${p.id}`}><span class="quick-pin-name">{p.title}</span><span class="dim small">{p.icon} {p.listName}{p.total > 0 ? ` · ${p.total - p.done} left` : ''}</span></a></li>
       {/each}
     </ul>
@@ -165,8 +184,8 @@
     <div class="group-label">Pinned</div>
     <ul class="lists">{#each pinned as l (l.id)}{@render card(l)}{/each}</ul>
   {/if}
-  {#if (pinned.length > 0 || shortcuts.length > 0) && active.length > 0}<div class="group-label">Lists</div>{/if}
-  <ul class="lists">{#each active as l (l.id)}{@render card(l)}{/each}</ul>
+  {#if active.length > 0}{@render heading('Lists', !listsFolded, active.length, foldLists)}{/if}
+  <ul class="lists">{#each listsFolded ? [] : active as l (l.id)}{@render card(l)}{/each}</ul>
 
   {#if completed.length > 0}
     <button class="group-head" aria-expanded={completedOpen} onclick={() => (completedOpen = !completedOpen)}>

@@ -31,6 +31,8 @@ describe.each([
     ['dim', 'bg'],
     ['dim', 'surface'],
     ['dim', 'accent-soft'],
+    ['bad', 'bg'], // overdue dates and headings
+    ['bad', 'surface'],
   ])('%s on %s can be read', (fg, bg) => {
     expect(c[fg], fg).toBeDefined();
     expect(ratio(c[fg], c[bg])).toBeGreaterThanOrEqual(4.5);

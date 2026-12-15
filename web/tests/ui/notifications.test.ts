@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { boot } from './harness';
+import { setTime } from './pick';
 
 let ui: Awaited<ReturnType<typeof boot>>;
 afterEach(() => {
@@ -202,36 +203,28 @@ describe('your day, in Settings', () => {
     ui.server.on('/api/settings', (body, method) => (method === 'PUT' ? { json: body } : undefined)); // like the real server: answers with what it saved
     const box = () => ui.$$<HTMLInputElement>('section[aria-label="Your day"] input[type="checkbox"]')[1];
     expect(box().checked).toBe(true);
-    const time = ui.$<HTMLInputElement>('input[aria-label="Morning summary time"]')!;
-    expect(time.value).toBe('07:00');
-    time.value = '06:15';
-    time.dispatchEvent(new Event('change', { bubbles: true }));
-    await ui.settle();
+    const time = () => ui.$('button[aria-label^="Morning summary time"]');
+    expect(time()!.getAttribute('data-value')).toBe('07:00');
+    await setTime(ui, 'Morning summary time', '06:15');
     expect(saved().at(-1)).toMatchObject({ digestEnabled: true, digestTime: '06:15' });
     box().checked = false;
     box().dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
     expect(saved().at(-1)).toMatchObject({ digestEnabled: false, digestTime: '06:15' });
-    expect(ui.$('input[aria-label="Morning summary time"]')).toBeNull(); // nothing to set while it is off
+    expect(ui.$('button[aria-label^="Morning summary time"]')).toBeNull(); // nothing to set while it is off
   });
 
   it('turn quiet hours on with sensible defaults, edit them, and turn them off', async () => {
     ui = await boot({ hash: '#/settings' });
-    expect(ui.$('input[aria-label="Quiet hours start"]')).toBeNull();
+    expect(ui.$('button[aria-label^="Quiet hours start"]')).toBeNull();
     const quiet = ui.$$<HTMLInputElement>('section[aria-label="Your day"] input[type="checkbox"]')[2];
     quiet.checked = true;
     quiet.dispatchEvent(new Event('change', { bubbles: true }));
     await ui.settle();
     expect(saved().at(-1)).toMatchObject({ quietStart: '22:00', quietEnd: '07:00' });
-    const start = ui.$<HTMLInputElement>('input[aria-label="Quiet hours start"]')!;
-    start.value = '21:30';
-    start.dispatchEvent(new Event('change', { bubbles: true }));
-    await ui.settle();
+    await setTime(ui, 'Quiet hours start', '21:30');
     expect(saved().at(-1)).toMatchObject({ quietStart: '21:30' });
-    const end = ui.$<HTMLInputElement>('input[aria-label="Quiet hours end"]')!;
-    end.value = '06:00';
-    end.dispatchEvent(new Event('change', { bubbles: true }));
-    await ui.settle();
+    await setTime(ui, 'Quiet hours end', '06:00');
     expect(saved().at(-1)).toMatchObject({ quietEnd: '06:00' });
     const off = ui.$$<HTMLInputElement>('section[aria-label="Your day"] input[type="checkbox"]')[2];
     off.checked = false;

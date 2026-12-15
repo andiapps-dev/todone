@@ -4,9 +4,11 @@
   import { app } from '../app.svelte';
   import type { Task } from '../lib/engine';
   import { ago } from '../lib/activity';
-  import { localZone, type Repeat } from '../lib/engine';
-  import { alignFirst, describeRepeat, LAST_DAY, WEEKDAYS } from '../lib/repeat';
-  import { describeDay, describeWhen, dueAt, localInputToIso, REPEAT_LABELS, reminderPresets, tomorrowMorning } from '../lib/when';
+  import { quickTimes } from '../lib/reminderpick';
+  import { describeRepeat, WEEKDAYS } from '../lib/repeat';
+  import { describeDay, describeWhen } from '../lib/when';
+  import ReminderPicker from './ReminderPicker.svelte';
+  import TimePick from './TimePick.svelte';
   import { clockLabel, lastMorning, loadMorning } from '../lib/morning';
   import { onMount } from 'svelte';
   import Sheet from './Sheet.svelte';
@@ -67,11 +69,10 @@
     app.version;
     return e().reminderEntries(task.id);
   });
-  /** The less common quick times, kept under "More options". */
-  const morePresets = $derived(reminderPresets(app.nowMs, task.due).filter((p) => p.id !== '1h'));
-  let repeat = $state<Repeat>('');
   let customOpen = $state(false);
-  let moreOpen = $state(false);
+  /** The reminder being changed, if any. */
+  let editing = $state<string | null>(null);
+  let editClock = $state('');
   /** The morning summary time: what "On the due day" means for this person. */
   let morning = $state(lastMorning());
   /** The list's categories, and the one this task is in (the task is the one given; its category can change under it). */
@@ -86,46 +87,14 @@
   onMount(() => {
     void loadMorning(app.api).then((t) => (morning = t));
   });
-  const eveningIso = $derived(dueAt(today, '19:00'));
-  const quick = $derived.by(() => {
-    const out: { id: string; label: string; iso: string }[] = [];
-    const hour = reminderPresets(app.nowMs, null).find((p) => p.id === '1h');
-    if (hour) out.push({ id: '1h', label: 'In 1 hour', iso: hour.iso });
-    if (eveningIso && Date.parse(eveningIso) > app.nowMs) out.push({ id: 'evening', label: 'This evening', iso: eveningIso });
-    out.push({ id: 'tomorrow', label: 'Tomorrow 9 AM', iso: tomorrowMorning(app.nowMs) });
-    return out;
-  });
-  let days = $state<number[]>([]);
-  let tzMode = $state<'follow' | 'fixed'>('follow');
-  const zoneName = localZone();
-
-  /** Say what was set, with an Undo, so the list growing is never the only sign. */
-  function reminded(id: string, text: string): void {
-    app.say(`Reminder set · ${text}`, () => app.run(() => e().removeReminder(id)));
-  }
-  function addReminder(iso: string | null): void {
-    if (!iso) return;
-    const chosen = repeat === 'weekly' || repeat === 'monthly' ? [...days] : [];
-    app.run(() => {
-      const id = e().addReminder(task.id, repeat ? alignFirst(iso, repeat, chosen) : iso, repeat, chosen, tzMode);
-      reminded(id, describeWhen(iso, app.nowMs));
-    });
-  }
-  /** "On the due day" at `clock` (the morning summary time unless a time was picked). */
-  function addDueDayReminder(clock: string = morning): void {
-    if (!task.due || !/^([01]\d|2[0-3]):[0-5]\d$/.test(clock)) return;
-    app.run(() => {
-      const id = e().addDueReminder(task.id, clock);
-      reminded(id, `${describeDay(task.due!, today)} at ${clockLabel(clock)}`);
-    });
-  }
+  const quick = $derived(quickTimes(app.nowMs, today));
   let dueClock = $state('');
   let dueDayOpen = $state(false);
-  function toggleDay(d: number): void {
-    days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
-  }
-  function chooseRepeat(): void {
-    days = []; // weekdays and days of the month do not carry over
+  function edit(id: string, onDue: string): void {
+    editing = editing === id ? null : id;
+    editClock = onDue;
+    customOpen = false;
+    dueDayOpen = false;
   }
   /** Whether this task's own page is the one showing behind (or beside) these details. */
   const hereZoomed = $derived(app.shownZoom === task.id);
@@ -318,83 +287,48 @@
         {#each entries as r (r.id)}
           <div class="field-row rem-row" class:seen={r.at !== null && r.ackedFor === r.at}>
             <span class="field-icon" aria-hidden="true">🔔</span>
-            <span class="rem-text">
+            <button type="button" class="rem-text" aria-expanded={editing === r.id} title="Change this reminder" onclick={() => edit(r.id, r.onDue)}>
               {#if r.onDue}
                 {r.at ? describeWhen(r.at, app.nowMs) : `On the due day, ${clockLabel(r.onDue)}`}<span class="tag"> {r.at ? 'on the due day' : 'waiting for a due date'}</span>
               {:else if r.at}
                 {describeWhen(r.at, app.nowMs)}{r.repeat ? ` · ${describeRepeat(r.repeat, r.days)}` : ''}{r.repeat && r.tzMode !== 'follow' && r.tz ? ` · stays on ${r.tz}` : ''}
               {/if}{r.at !== null && r.ackedFor === r.at ? ' · seen' : ''}
-            </span>
+              <span class="rem-change" aria-hidden="true">Edit</span>
+            </button>
             <button type="button" class="icon-btn small" aria-label={`Remove the reminder${r.at ? ` for ${describeWhen(r.at, app.nowMs)}` : ''}`} onclick={() => app.run(() => e().removeReminder(r.id))}>✕</button>
           </div>
+          {#if editing === r.id}
+            <div class="rem-editor">
+              {#if r.onDue}
+                <p class="dim small">Time on the due day</p>
+                <TimePick value={editClock} onpick={(c) => (editClock = c)} />
+                <button type="button" class="btn primary rem-set" disabled={!task.due} onclick={() => { app.remindOnDue(task.id, editClock, r); editing = null; }}>Save reminder</button>
+              {:else}
+                <ReminderPicker {task} edit={r} ondone={() => (editing = null)} />
+              {/if}
+            </div>
+          {/if}
         {:else}
           <div class="field-row"><span class="dim">No reminders yet</span></div>
         {/each}
         <div class="field-row chips-row">
           <div class="presets" role="group" aria-label="Remind me">
             {#each quick as p (p.id)}
-              <button type="button" class="chip-btn" onclick={() => addReminder(p.iso)}>{p.label}</button>
+              <button type="button" class="chip-btn" onclick={() => app.remind(task.id, p.iso)}>{p.label}</button>
             {/each}
-            <button type="button" class="chip-btn" disabled={!task.due} title={task.due ? `On the due day at ${clockLabel(morning)}, your morning summary time` : 'Give the task a due date first'} aria-expanded={dueDayOpen} onclick={() => (dueDayOpen = !dueDayOpen)}>On the due day…</button>
-            <button type="button" class="chip-btn" class:on={customOpen} aria-expanded={customOpen} onclick={() => (customOpen = !customOpen)}>Custom…</button>
+            <button type="button" class="chip-btn" disabled={!task.due} title={task.due ? `On the due day at ${clockLabel(morning)}, your morning summary time` : 'Give the task a due date first'} aria-expanded={dueDayOpen} onclick={() => { dueDayOpen = !dueDayOpen; customOpen = false; editing = null; }}>{task.due ? 'On the due day…' : 'On the due day (needs a due date)'}</button>
+            <button type="button" class="chip-btn" class:on={customOpen} aria-expanded={customOpen} onclick={() => { customOpen = !customOpen; dueDayOpen = false; editing = null; }}>Pick date & time…</button>
           </div>
         </div>
-        {#if dueDayOpen}
-        <div class="field-row due-day-row">
-          <span class="field-icon" aria-hidden="true">📅</span>
-          <span class="field-label">Due day at</span>
-          <input type="time" aria-label="Time on the due day" value={dueClock || morning} disabled={!task.due} onchange={(ev) => (dueClock = ev.currentTarget.value)} />
-          <button type="button" class="btn small" disabled={!task.due} title={task.due ? 'Follows the due date: every week, if the task repeats weekly' : 'Give the task a due date first'} onclick={() => { addDueDayReminder(dueClock || morning); dueDayOpen = false; }}>Add</button>
-        </div>
+        {#if dueDayOpen && task.due}
+          <div class="rem-editor due-day-row">
+            <p class="dim small">Time on the due day</p>
+            <TimePick value={dueClock || morning} onpick={(c) => (dueClock = c)} />
+            <button type="button" class="btn primary rem-set" onclick={() => { app.remindOnDue(task.id, dueClock || morning); dueDayOpen = false; }}>Set reminder</button>
+          </div>
         {/if}
         {#if customOpen}
-          <label class="field-row wraps">
-            <span class="field-icon" aria-hidden="true">🕘</span>
-            <span class="field-label">Pick a time</span>
-            <input type="datetime-local" aria-label="Reminder time" onchange={(ev) => { addReminder(localInputToIso(ev.currentTarget.value)); ev.currentTarget.value = ''; customOpen = false; }} />
-          </label>
-        {/if}
-        <button type="button" class="field-row tap" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
-          <span class="dim small more-label">More options</span>
-          <span class="chev" class:open={moreOpen} aria-hidden="true">›</span>
-        </button>
-        {#if moreOpen}
-          <div class="repeat-more more-options">
-            {#if morePresets.length > 0}
-              <div class="presets" role="group" aria-label="Other times">
-                {#each morePresets as p (p.id)}<button type="button" class="chip-btn" onclick={() => addReminder(p.iso)}>{p.label}</button>{/each}
-              </div>
-            {/if}
-            <label class="every">Repeat this reminder
-              <select aria-label="Repeat new reminders" bind:value={repeat} onchange={chooseRepeat}>
-                {#each Object.entries(REPEAT_LABELS) as [v, label] (v)}<option value={v}>{label}</option>{/each}
-              </select>
-            </label>
-            {#if repeat !== ''}
-              <label class="every">Time zone
-                <select aria-label="Time zone for new reminders" bind:value={tzMode}>
-                  <option value="follow">Follow my time zone</option>
-                  <option value="fixed">Stay on {zoneName || 'this time zone'}</option>
-                </select>
-              </label>
-            {/if}
-            {#if repeat === 'weekly'}
-              <div class="day-picker" role="group" aria-label="Days of the week">
-                {#each WEEKDAYS as name, d (d)}
-                  <button type="button" class="chip-btn day" class:on={days.includes(d)} aria-pressed={days.includes(d)} onclick={() => toggleDay(d)}>{name}</button>
-                {/each}
-              </div>
-              <p class="dim small">{days.length === 0 ? 'No days picked: it repeats on the weekday of the time you choose.' : ''}</p>
-            {:else if repeat === 'monthly'}
-              <div class="day-picker month" role="group" aria-label="Days of the month">
-                {#each Array.from({ length: 31 }, (_, i) => i + 1) as d (d)}
-                  <button type="button" class="chip-btn day" class:on={days.includes(d)} aria-pressed={days.includes(d)} onclick={() => toggleDay(d)}>{d}</button>
-                {/each}
-                <button type="button" class="chip-btn day wide" class:on={days.includes(LAST_DAY)} aria-pressed={days.includes(LAST_DAY)} onclick={() => toggleDay(LAST_DAY)}>Last day</button>
-              </div>
-              <p class="dim small">{days.length === 0 ? 'No days picked: it repeats on the day of the month of the time you choose. A day a short month lacks (like the 31st) falls on its last day.' : ''}</p>
-            {/if}
-          </div>
+          <div class="rem-editor"><ReminderPicker {task} ondone={() => (customOpen = false)} /></div>
         {/if}
       </div>
       {#if task.repeat && entries.length > 0}

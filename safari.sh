@@ -49,7 +49,7 @@ CACHE="$HOME/.cache/todone-npm"
 mkdir -p "$CACHE" web-safari/node_modules coverage/safari
 run() {
   $DOCKER run --rm --network host --ipc host -u "$(id -u):$(id -g)" \
-    -e HOME=/tmp -e npm_config_cache=/npmcache -e CI=1 -e TODONE_BASE="http://127.0.0.1:${API_PORT}" -e TODONE_USERS="$TODONE_USERS" \
+    -e HOME=/tmp -e npm_config_cache=/npmcache -e CI=1 -e REVIEW="${REVIEW:-}" -e TODONE_BASE="http://127.0.0.1:${API_PORT}" -e TODONE_USERS="$TODONE_USERS" \
     -v "$PWD/web-safari:/work" -v "$PWD/coverage/safari:/tmp/results" -v "$CACHE:/npmcache" -w /work "$IMAGE" "$@"
 }
 # Install again whenever the lock file is newer than what is installed.

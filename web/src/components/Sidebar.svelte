@@ -3,6 +3,7 @@
   // page does this job). One click switches list instead of going back and opening another.
   import { app } from '../app.svelte';
   import Icon from './Icon.svelte';
+  import { loadFolded, saveFolded } from '../lib/folds';
   import { inboxId } from '../lib/inbox';
   import { isFinished, smartCounts } from '../lib/views';
 
@@ -47,8 +48,8 @@
       .filter((l) => !l.prefs.archived)
       .sort((a, b) => Number(b.prefs.pinned) - Number(a.prefs.pinned));
   });
-  // Finished lists are folded away under Completed, as on the home page. The one being looked at still shows there,
-  // so there is always a mark of where you are.
+  // Finished lists are folded away under Completed, as on the home page. A folded group hides everything in it; its
+  // heading is marked instead when that includes the page being looked at.
   const active = $derived(lists.filter((l) => !l.complete));
   const completed = $derived(lists.filter((l) => l.complete));
   let completedOpen = $state(false);
@@ -58,6 +59,17 @@
     return app.engine!.pinnedTasks();
   });
   const zoomed = $derived(app.route.name === 'list' ? app.route.zoom : undefined);
+
+  let shortcutsFolded = $state(loadFolded('side.shortcuts'));
+  let listsFolded = $state(loadFolded('side.lists'));
+  function foldShortcuts(): void {
+    shortcutsFolded = !shortcutsFolded;
+    saveFolded('side.shortcuts', shortcutsFolded);
+  }
+  function foldLists(): void {
+    listsFolded = !listsFolded;
+    saveFolded('side.lists', listsFolded);
+  }
 
   // The width can be dragged (or moved with the arrow keys on the handle) and is remembered on this device.
   const KEY = 'todone.sidebar.width';
@@ -116,17 +128,22 @@
 <nav class="sidebar" aria-label="Lists and views">
   <a class="brand sidebar-brand" href="#/">To<span>Done</span></a>
   <ul class="side-list">
-    {#if inbox}
-      <li><a href={`#/l/${inbox.id}`} aria-current={here === inbox.id ? 'page' : undefined}><span aria-hidden="true">📥</span><span class="side-name">Inbox</span><span class="side-count" class:bad={inbox.overdue > 0}>{inbox.left || ''}</span></a></li>
-    {/if}
     <li><a href="#/today" aria-current={here === 'today' ? 'page' : undefined}><span aria-hidden="true">☀️</span><span class="side-name">Today</span><span class="side-count" class:bad={counts.overdue > 0}>{counts.today || ''}</span></a></li>
     <li><a href="#/upcoming" aria-current={here === 'upcoming' ? 'page' : undefined}><span aria-hidden="true">📅</span><span class="side-name">Upcoming</span><span class="side-count">{counts.upcoming || ''}</span></a></li>
     <li><a href="#/important" aria-current={here === 'important' ? 'page' : undefined}><span aria-hidden="true">⭐</span><span class="side-name">Important</span><span class="side-count">{counts.important || ''}</span></a></li>
+    {#if inbox}
+      <li><a href={`#/l/${inbox.id}`} aria-current={here === inbox.id ? 'page' : undefined}><span aria-hidden="true">📥</span><span class="side-name">Inbox</span><span class="side-count" class:bad={inbox.overdue > 0}>{inbox.left || ''}</span></a></li>
+    {/if}
   </ul>
+  {#snippet heading(label: string, open: boolean, count: number, current: boolean, toggle: () => void, more: string = '')}
+    <button type="button" class={['side-label', 'side-head', more, { here: !open && current }]} aria-expanded={open} onclick={toggle}>
+      <span class="chev" class:open aria-hidden="true">›</span> {label} {#if !open || more}<span class="side-count">{count}</span>{/if}
+    </button>
+  {/snippet}
   {#if shortcuts.length > 0}
-    <div class="side-label">Shortcuts</div>
+    {@render heading('Shortcuts', !shortcutsFolded, shortcuts.length, shortcuts.some((p) => p.id === zoomed), foldShortcuts)}
     <ul class="side-list side-shortcuts">
-      {#each shortcuts as p (p.id)}
+      {#each shortcutsFolded ? [] : shortcuts as p (p.id)}
         <li>
           <a href={`#/l/${p.listId}/z/${p.id}`} aria-current={zoomed === p.id ? 'page' : undefined} title={`${p.title} in ${p.listName}`}>
             <span class="side-pin" aria-hidden="true"><Icon name="pin" size={16} /></span><span class="side-name">{p.title}</span><span class="side-count">{p.total - p.done || ''}</span>
@@ -143,16 +160,16 @@
       </a>
     </li>
   {/snippet}
-  {#if active.length > 0 || completed.length === 0}<div class="side-label">Lists</div>{/if}
+  {#if active.length > 0 || completed.length === 0}
+    {@render heading('Lists', !listsFolded, active.length, active.some((l) => l.id === here), foldLists)}
+  {/if}
   <ul class="side-list side-lists">
-    {#each active as l (l.id)}{@render entry(l)}{/each}
+    {#each listsFolded ? [] : active as l (l.id)}{@render entry(l)}{/each}
   </ul>
   {#if completed.length > 0}
-    <button type="button" class="side-label side-done-head" aria-expanded={completedOpen} onclick={() => (completedOpen = !completedOpen)}>
-      <span class="chev" class:open={completedOpen} aria-hidden="true">›</span> Completed <span class="side-count">{completed.length}</span>
-    </button>
+    {@render heading('Completed', completedOpen, completed.length, completed.some((l) => l.id === here), () => (completedOpen = !completedOpen), 'side-done-head')}
     <ul class="side-list side-completed">
-      {#each completed.filter((l) => completedOpen || l.id === here) as l (l.id)}{@render entry(l)}{/each}
+      {#each completedOpen ? completed : [] as l (l.id)}{@render entry(l)}{/each}
     </ul>
   {/if}
   <!-- Everything the home page's top bar and account menu lead to, so it is reachable from any page. -->

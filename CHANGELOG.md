@@ -5,6 +5,27 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.24.0] — 2026-12-15 — Pick dates and times the same way everywhere
+
+- **ToDone has its own date and time picker.** The one your phone draws was hard to read on Android (the chosen day
+  was dark, and you couldn't tell whether AM or PM was selected), so ToDone now shows its own calendar and time
+  buttons, with the chosen day, hour, minute and AM/PM filled in solid. It is the same everywhere: due dates, reminders,
+  the morning summary time and quiet hours. A 24-hour clock gets 24-hour buttons, a time that has already passed is
+  refused, and nothing is saved until you press the button, which says exactly what it will set.
+- **Easier reminders.** One-tap times (in 1 hour, this evening, tomorrow 9 AM), "On the due day" is greyed out with the
+  reason when a task has no due date, and tapping a reminder changes it. Adding or changing one says what was set, with
+  Undo, and the same time is never added twice to one task. **Remind me…** is also in a task's press-and-hold menu.
+  The picker scrolls itself into view instead of opening below the screen.
+- **Easier to press on a phone.** Check circles, the › and star on a task, the sync dot, the account button, small
+  buttons and text links now have at least a 44-pixel area to tap, without changing how they look.
+- **A slimmer install banner**, and the "press and hold a task" tip goes away for good once you have opened a task's
+  quick actions.
+- **Lists screen and sidebar.** Inbox is now last. Shortcuts and Lists can be folded, and the sidebar's COMPLETED
+  section really collapses. Pressing **/** reliably puts the cursor in the search box.
+- **Fixed:** the red used for overdue dates was just below the contrast accessibility asks for, and Today's overdue
+  rows could not be matched by a voice command that says what they show (for example "Yesterday").
+- Behind the scenes: the browser tests now also run as Android Chrome and desktop Chrome, and check tap sizes.
+
 ## [1.23.0] — 2026-12-12 — Easier category colours and ordering
 
 - **Pick a category's colour from a popup.** Tap the dot beside a category to open a small panel of the same colours
@@ -14,6 +35,9 @@ versions below group the history (`git log`) into releases after the fact.
 - **"No category" can go anywhere.** It is now a row you can drag among your categories, so it can sit above, between
   or below them, even when a list has only one category. Where it sits is your own choice and doesn't change it for
   anyone else on the list.
+- **Easier to use on a phone.** The drag handles are larger and darker, the colour popup is a tidy 3×3 grid that opens
+  upward when it would run off the screen, and "No category" is labelled so it's clear what it is. The sheet's
+  introduction is shorter.
 - **Gentler Delete.** The button says just "Delete", and how many tasks a category holds is shown beside its name.
 
 ## [1.22.0] — 2026-12-11 — Reminders that keep asking until it's done
