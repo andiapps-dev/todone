@@ -22,6 +22,7 @@
   import Toast from './components/Toast.svelte';
   import VersionMismatch from './components/VersionMismatch.svelte';
   import Sheet from './components/Sheet.svelte';
+  import DayCalendar from './components/DayCalendar.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { onMount } from 'svelte';
   import { trackInput } from './lib/focusmode';
@@ -57,7 +58,12 @@
         document.querySelector<HTMLInputElement>('form.composer input')?.focus();
         break;
       case 'search':
-        location.hash = app.route.name === 'list' ? `#/search/${app.route.id}` : '#/search';
+        // Already searching: back to the box, without widening a search of one list to all of them.
+        if (app.route.name === 'search') {
+          const box = document.querySelector<HTMLInputElement>('.search-box input');
+          box?.focus();
+          box?.select();
+        } else location.hash = app.route.name === 'list' ? `#/search/${app.route.id}` : '#/search';
         break;
       case 'help':
         help = !help;
@@ -75,6 +81,7 @@
     routeName;
     return () => {
       app.actionsFor = null;
+      app.datePick = null;
       app.peek = null;
       app.endSelect();
     };
@@ -184,6 +191,12 @@
   {/if}
   {#if app.phase === 'ready' && viewActions && app.actionsFor}
     <TaskActions taskId={app.actionsFor} onclose={() => (app.actionsFor = null)} />
+  {/if}
+  {#if app.phase === 'ready' && app.datePick}
+    <Sheet title={app.datePick.title} onclose={() => (app.datePick = null)}>
+      <h2 class="actions-title">{app.datePick.title}</h2>
+      <DayCalendar value="" today={app.today()} onpick={(d) => { const asked = app.datePick!; app.datePick = null; asked.onpick(d); }} />
+    </Sheet>
   {/if}
   <InstallHelp />
   {#if help}

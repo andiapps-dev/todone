@@ -56,20 +56,18 @@ func dueDayScenarios() {
 	check(waitJS(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText.startsWith('On the due day'))?.disabled === true`, 3*time.Second), "On the due day is unavailable until the task has a date")
 	check(waitJS(sam, `document.querySelector('.repeat-row select')?.disabled === true && document.querySelector('.repeat-row select').selectedOptions[0].innerText.includes('Needs a date')`, 3*time.Second), "and so is Repeat, which says what it needs")
 
-	// A real mouse click on "Pick date…" must ask the browser for its calendar. The date field sits invisibly over the
-	// chip, and on desktop Chrome a plain click on a date field only selects a part of it, so the chip looked dead.
-	eval(sam, `window.__pickerAsked = 0; HTMLInputElement.prototype.showPicker = function () { window.__pickerAsked++ }`, nil)
+	// A real mouse click on "Pick date…" opens ToDone's own calendar.
 	must(chromedp.Run(sam, chromedp.Click(`.due-quick .pick-date`, chromedp.ByQuery)), "clicking Pick date")
-	check(waitJS(sam, `window.__pickerAsked === 1`, 3*time.Second), "clicking Pick date asks for the calendar")
+	check(waitJS(sam, `!!document.querySelector('.date-chips .cal') && !document.querySelector('input[type="date"]')`, 3*time.Second), "clicking Pick date opens the calendar, not the phone's")
 
 	// A date far away, so nothing here ever counts as due.
-	setSelect(sam, `input[aria-label="Due date"]`, "2031-05-04")
+	pickDue(sam, "2031-05-04")
 	check(waitJS(sam, `!!document.querySelector('.custom-due')?.innerText.match(/May|2031/)`, 3*time.Second), "a picked date shows as its own chip")
 	// Tapping the chip opens a time row (it starts at the morning time); 7 PM is chosen and added.
 	click(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText.startsWith('On the due day'))`)
-	check(waitJS(sam, `!!document.querySelector('.due-day-row input[type="time"]') && document.querySelector('.due-day-row input[type="time"]').value !== ''`, 3*time.Second), "tapping On the due day opens a time row, filled with the morning time")
-	setSelect(sam, `.due-day-row input[type="time"]`, "19:00")
-	click(sam, `document.querySelector('.due-day-row button')`)
+	check(waitJS(sam, `!!document.querySelector('.due-day-row .time-pick [data-hour][aria-pressed="true"]')`, 3*time.Second), "tapping On the due day opens the time buttons, set to the morning time")
+	pickTime(sam, ".due-day-row", 19, 0)
+	click(sam, `document.querySelector('.due-day-row .rem-set')`)
 	check(waitJS(sam, `document.querySelectorAll('.rem-row').length === 1 && document.querySelector('.rem-row').innerText.includes('on the due day')`, 3*time.Second), "the reminder is listed, marked as following the due day")
 	check(waitJS(sam, `document.body.innerText.includes('Reminder set')`, 3*time.Second), "and a message says it was set")
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "synced")
@@ -86,7 +84,7 @@ func dueDayScenarios() {
 	if f, ok := dueDayReminder(); ok {
 		first, _ = serverRemindAt(f)
 	}
-	setSelect(sam, `input[aria-label="Due date"]`, "2031-06-10")
+	pickDue(sam, "2031-06-10")
 	check(waitJS(sam, `!!document.querySelector('.rem-row').innerText.match(/Jun|2031/)`, 3*time.Second), "changing the date moves the reminder on the sheet")
 	check(waitRemindAt(func(at string, set bool) bool {
 		return set && at != first && (at[:10] == "2031-06-10" || at[:10] == "2031-06-09")
@@ -98,7 +96,7 @@ func dueDayScenarios() {
 	check(waitRemindAt(func(_ string, set bool) bool { return !set }, 10*time.Second), "the server has no time for it, so it cannot fire on the old day")
 
 	// A date again, then a repeat: ticking the task moves the reminder with it.
-	setSelect(sam, `input[aria-label="Due date"]`, "2031-05-04")
+	pickDue(sam, "2031-05-04")
 	check(waitRemindAt(func(at string, set bool) bool { return set && (at[:10] == "2031-05-04" || at[:10] == "2031-05-03") }, 10*time.Second), "a new date brings it back")
 	setSelect(sam, `select[aria-label="Repeat"]`, "weekly")
 	check(waitJS(sam, `document.body.innerText.includes('Every week')`, 3*time.Second), "the task repeats weekly")

@@ -12,7 +12,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await add(page, 'New list name', 'Inbox');
       await page.goto('/#/');
     }
-    await expect(page.locator('.views a.view-card .view-name')).toHaveText(['Inbox', 'Today', 'Upcoming', 'Important']);
+    await expect(page.locator('.views a.view-card .view-name')).toHaveText(['Today', 'Upcoming', 'Important', 'Inbox']);
 
     // The list the card opens is not repeated among the lists below.
     const href = await inboxCard.first().getAttribute('href');

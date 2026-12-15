@@ -36,7 +36,7 @@ describe('pinning a task', () => {
     expect(shortcuts()).toHaveLength(1);
     expect(shortcuts()[0].textContent).toContain('Shoprite');
     expect(shortcuts()[0].textContent).toContain('Groceries · 2 left');
-    expect(ui.$$('.group-label').map((l) => l.textContent)).toEqual(['Shortcuts', 'Lists']); // the lists are told apart from them
+    expect(ui.$$('.group-label .label-text').map((l) => l.textContent)).toEqual(['Shortcuts', 'Lists']); // the lists are told apart from them
     expect(shortcuts()[0].getAttribute('href')).toBe(`#/l/${t.list}/z/${t.shop}`);
     expect(side().map((a) => a.getAttribute('href'))).toEqual([`#/l/${t.list}/z/${t.shop}`]);
     t.e.complete(t.milk, true, ui.app.today());

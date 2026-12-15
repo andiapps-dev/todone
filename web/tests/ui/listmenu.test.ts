@@ -26,11 +26,11 @@ describe('the list menu', () => {
     await listWith('Groceries', ['Milk']);
     await menu('Pin to top');
     await home();
-    expect(ui.$('.group-label')!.textContent!.toLowerCase()).toBe('pinned');
+    expect(ui.$('.group-label')!.textContent!.toLowerCase()).toBe('pinned'); // a plain heading, above the foldable Lists one
     await ui.click(ui.$('a.list-card'));
     await menu('Unpin from top');
     await home();
-    expect(ui.$('.group-label')).toBeNull();
+    expect(ui.find('.group-label', 'pinned')).toBeNull();
   });
 
   it('archives a list out of the main lists, and restores it', async () => {

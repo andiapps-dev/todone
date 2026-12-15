@@ -8,9 +8,10 @@
 
 {#if show}
   <aside class="install-banner" aria-label="Install ToDone">
-    <div>
+    <div class="install-title">
       <b>Put ToDone on your Home Screen</b>
-      <p class="dim small">{whyInstall(install.platform)}</p>
+      <!-- Only where it matters: an iPhone gets no reminders until this is done. -->
+      {#if install.platform === 'ios'}<p class="dim small">{whyInstall('ios')}</p>{/if}
     </div>
     <div class="install-actions">
       <button class="btn primary small" onclick={() => void install.start()}>{install.canPrompt ? 'Install' : 'Show me how'}</button>

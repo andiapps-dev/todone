@@ -166,7 +166,7 @@ describe('the Settings screen', () => {
 
   it('styles its time and choice boxes like the rest of the app, not as the browser draws them', async () => {
     ui = await boot({ hash: '#/settings' });
-    const box = ui.$<HTMLInputElement>('section[aria-label="Your day"] input[aria-label="Morning summary time"]')!;
+    const box = ui.$('section[aria-label="Your day"] button[aria-label^="Morning summary time"]')!;
     expect(box.classList.contains('pref-input')).toBe(true);
     expect(ui.$('select[aria-label="Snooze length"]')!.classList.contains('pref-input')).toBe(true);
     expect(rule('.pref-input')).toMatch(/border-radius:\s*12px/);

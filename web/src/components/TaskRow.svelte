@@ -113,11 +113,25 @@
   const showDue = $derived(task.due !== null && (task.due !== headingDay || !!task.repeat));
   const hasMeta = $derived(showCat || from !== undefined || !!extra || assignee !== '' || showDue || remindAt !== null || task.url !== null);
   const site = $derived(task.url ? linkLabel(task.url) : '');
+  // What the row shows besides its title (a date, a reminder, a link, who it is for) is part of its spoken name too, so
+  // someone who says what they see on it ("Yesterday") is understood. The list and category are already in the name.
+  let chips = $state<HTMLElement>();
+  let chipText = $state('');
+  $effect(() => {
+    app.version;
+    app.nowMs;
+    task.due;
+    task.url;
+    remindAt;
+    assignee;
+    chipText = chips ? [...chips.children].filter((c) => !c.matches('.path, .cat-chip')).map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ') : '';
+  });
   const label = $derived(
     (selecting ? `Select “${task.title}”` : kidCount > 0 ? `Go into “${task.title}”, ${kidCount} ${kidCount === 1 ? 'subtask' : 'subtasks'}, ${progress.done} of ${progress.total} done` : `Open “${task.title}”`) +
       // The category is shown right after the title, so a name that has it too is one a voice command can say as it reads.
       (showCat ? ` ${cat!.name}` : '') +
-      (from === undefined ? '' : `, in ${from}`),
+      (from === undefined ? '' : `, ${from}`) +
+      (chipText ? ` ${chipText}` : ''),
   );
 
   function toggle(done: boolean): void {
@@ -169,7 +183,7 @@
     {#snippet body()}
       <span class="title">{task.title}</span>
       {#if hasMeta}
-        <span class="chips">
+        <span class="chips" bind:this={chips}>
           {#if from !== undefined}<span class="chip-s path" title={from}>{from}</span>{/if}
           {#if showCat}<span class="chip-s cat-chip"><span class="cat-dot" data-cat={cat!.color} aria-hidden="true"></span>{cat!.name}</span>{/if}
           {#if assignee}<WhoChip id={task.assignee} name={assignee} {badges} mine={task.assignee === app.engine!.userId} />{/if}

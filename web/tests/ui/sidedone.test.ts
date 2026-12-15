@@ -49,22 +49,29 @@ describe('a finished list at the left', () => {
     expect(done()).toEqual([]);
   });
 
-  it('still marks where you are while you look at it, under Completed', async () => {
+  // Reported: the group would not fold away while the list that had just been finished was the one on screen.
+  it('folds away even while you look at one of them, marking the heading instead', async () => {
     const t = await lists();
     await ui.go(`#/l/${t.trip}`);
     await finish(t); // ticking the last thing while on it
     expect(live()).toEqual(['Empty', 'Groceries']);
+    expect(done()).toEqual([]);
+    expect(head()!.classList.contains('here')).toBe(true);
+    await ui.click(head());
     expect(done()).toEqual(['Trip']);
     expect(ui.$('.side-completed a')!.getAttribute('aria-current')).toBe('page');
-    await ui.go(`#/l/${t.groceries}`);
+    expect(head()!.classList.contains('here')).toBe(false);
+    await ui.click(head());
     expect(done()).toEqual([]);
+    await ui.go(`#/l/${t.groceries}`);
+    expect(head()!.classList.contains('here')).toBe(false);
   });
 
   it('leaves no empty Lists heading when every list is finished', async () => {
     const t = await lists();
     for (const id of t.e.listIds()) if (id !== t.trip) t.e.deleteList(id);
     await finish(t);
-    expect(ui.$$('.sidebar div.side-label').map((l) => l.textContent)).not.toContain('Lists');
+    expect(ui.find('.sidebar .side-head', 'Lists')).toBeNull();
     expect(head()).not.toBeNull();
   });
 

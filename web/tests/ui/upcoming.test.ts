@@ -62,7 +62,7 @@ describe('Today with overdue', () => {
     const t = await plan();
     await ui.go('#/today');
     await ui.click(ui.$('button[aria-label="Reschedule overdue tasks"]'));
-    expect(ui.$$('[role="menu"] [role="menuitem"]').map((b) => b.textContent)).toEqual(['Today', 'Tomorrow', 'This weekend', 'Next week']);
+    expect(ui.$$('[role="menu"] [role="menuitem"]').map((b) => b.textContent)).toEqual(['Today', 'Tomorrow', 'This weekend', 'Next week', 'Pick date…']);
     await ui.clickText('[role="menuitem"]', 'Tomorrow');
     expect(ui.$('.toast')!.textContent).toContain('Moved 2 overdue tasks to tomorrow');
     expect(t.e.task(t.late1)!.due).toBe(day(1));

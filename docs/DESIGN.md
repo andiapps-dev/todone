@@ -162,7 +162,7 @@ Principle: the main screens are quiet, and everything else is one tap away.
   collapsed by default; un-ticking a task brings it back.
 - **Sync status** is a small dot that only becomes words when there is something
   to say (offline, syncing, N waiting, a problem), and appears on every screen.
-- **The Inbox** is not a smart list but is shown with them: a first card (home page and sidebar) that opens the person's
+- **The Inbox** is not a smart list but is shown with them: the last card (home page and sidebar) that opens the person's
   own list named Inbox (`lib/inbox.ts`: owned, any case, preferring one shared with nobody) and counts what is left in it.
   That list is left out of the lists below. With no such list the card is absent and the row stays three wide.
 - **Today and Important** are two smart lists at the top of the Lists screen, with
@@ -366,26 +366,33 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   details sheet. Back returns to the view. The activity feed and the share-sheet "Open it" still open the details.
 - **Due, repeat and reminders on the task sheet** (`TaskSheet.svelte`; mockup `docs/mockups/due-and-reminders.html`).
   Nothing a person needs is folded away, and each job has one place:
-  - *Due*: Today, Tomorrow, This weekend, Next week, and **Pick date…**, a chip with the real date input laid invisibly
-    over it. A phone opens its own picker on a tap; desktop Chrome only selects part of a date field on a plain click, so
-    the click also calls `showPicker()` to open the calendar (a refusal is ignored: the field still works by typing). A date picked that way shows as its own highlighted chip (which opens
-    the picker again); *No date* clears it. Someone who can only view the list sees the date as text.
+  - *Due*: Today, Tomorrow, This weekend, Next week, and **Pick date…**, which opens ToDone's calendar under the
+    buttons. A date picked that way shows as its own highlighted chip (which opens the calendar again, on that day); *No date* clears it. Someone who can only view the list sees the date as text.
   - *Repeat*: one row that is itself the dropdown (Never, Every day / week / month / year; it reads "Needs a date"
     and is off until the task has a date, since a task repeats from its date). Once it repeats, the number, the weekdays
     and a line saying when it was last done sit right below it, with nothing more to open: one control, not a row that
     opens a dropdown. This is the only thing called Repeat on the sheet; the reminder's own repeat is called "Repeat this reminder".
   - *Reminders*: always on view with a count, "No reminders yet" when empty, a few quick times (In 1 hour, This evening
-    while it is still before 7 pm, Tomorrow 9 AM), **On the due day**, and **Custom…** (drawn like the other choices, highlighted while open; it used to be dashed and dim and read as disabled; the date-and-time field, which
-    wraps under its label on a narrow phone because it needs about 200px to show its text). Adding one says what was
-    set, with Undo. **More options** holds the less common quick times, repeat this reminder and its time zone.
+    while it is still before 7 pm, Tomorrow 9 AM), **On the due day** (greyed, saying why, without a due date), and
+    **Pick date & time…**. Tapping a reminder changes it. Adding or changing one says what was set, with Undo, and the
+    same time is never added twice. The same choices are under **Remind me…** in a task's press-and-hold menu.
+- **The picker is ToDone's own** (`ReminderPicker`, `DayCalendar`, `TimePick`), not the phone's: Android Chrome draws
+  its date and time picker itself, where the chosen day and AM/PM were hard to make out, and a `datetime-local` field
+  saved as soon as its value was complete (a 24-hour clock saved 15:04 while 15:45 was being typed). The chosen day,
+  hour, minute and AM/PM are filled solid; a 24-hour device gets 24 hour buttons and no AM/PM; a time that has passed
+  is refused; nothing is saved before the button. The less common quick times, the repeat and its time zone are inside,
+  so a repeat belongs to the one reminder being made and is never left on for the next.
+  Due dates use the same calendar (under *Pick date…*, or as a panel of its own from a drop-down menu; past days are
+  allowed there), and the morning summary and quiet hours times the same time buttons (saved on **Save time**). No
+  screen uses the phone's own picker.
 - **A reminder "on the due day"** has a clock time (`on_due`, "07:00") instead of a fixed moment. The apps keep its
   `remind_at` equal to the task's due date at that time, in the person's zone, so the server only ever sees an ordinary
   one-off time and nothing server-side changed except accepting the field. The default clock time is the person's
   **morning summary time** (`/api/settings`, `digestTime`), remembered on the device for offline use (`lib/morning.ts`,
-  07:00 until one is seen). Another time (7 PM, say) is chosen in the "Due day at" row that the **On the due day…** chip opens
-  (it starts at the morning time; Add sets it). A weekly task with one of these gives a weekly reminder on its due day, as long as it is ticked
-  (the date moves on tick); for one that fires every week whether or not it is ticked, use Custom… with *Repeat this
-  reminder* instead. `remind_at` is re-fitted by the engine whenever the date can have changed: setting or
+  07:00 until one is seen). Another time (7 PM, say) is chosen in the time buttons that the **On the due day…** chip opens
+  (it starts at the morning time; Set reminder sets it). A weekly task with one of these gives a weekly reminder on its due day, as long as it is ticked
+  (the date moves on tick); for one that fires every week whether or not it is ticked, use Pick date & time… with
+  *Repeat* instead. `remind_at` is re-fitted by the engine whenever the date can have changed: setting or
   clearing it (`setDue`), giving a task a repeat that fills in a date (`setRepeat`), ticking a repeating task
   (`completeOne`, with Undo), and after every pull, so a date changed by another person or device is followed
   (`refitDueReminders`). With no due date `remind_at` is null: the reminder is listed as "waiting for a due date",

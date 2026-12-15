@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { boot } from './harness';
+import { pickDay, pickDue } from './pick';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -107,17 +108,11 @@ describe('reminders use the task row', () => {
 });
 
 describe('any date, from anywhere', () => {
-  const pick = async (input: Element | null, value: string) => {
-    expect(input).not.toBeNull();
-    (input as HTMLInputElement).value = value;
-    input!.dispatchEvent(new Event('change', { bubbles: true }));
-    await ui.settle();
-  };
   it('in the quick actions', async () => {
     const { e, eggs } = await seeded();
     await ui.go('#/today');
     await ui.click(row(eggs).querySelector('.row-more'));
-    await pick(ui.$('.sheet .pick-date input'), day(20));
+    await pickDue(ui, day(20), '.sheet');
     expect(e.task(eggs)!.due).toBe(day(20));
   });
   it('when several are picked', async () => {
@@ -127,7 +122,8 @@ describe('any date, from anywhere', () => {
     ui.app.selected = [eggs, milk];
     await ui.settle();
     await ui.click(ui.$('button[aria-label="Date: schedule the selected tasks"]'));
-    await pick(ui.$('.select-bar .menu-pick input'), day(9));
+    await ui.click(ui.$('.select-bar .menu-pick'));
+    await pickDay(ui, day(9), '.sheet');
     expect([e.task(eggs)!.due, e.task(milk)!.due]).toEqual([day(9), day(9)]);
   });
   it('when rescheduling everything overdue', async () => {
@@ -135,7 +131,8 @@ describe('any date, from anywhere', () => {
     e.setDue(eggs, day(-4));
     await ui.go('#/today');
     await ui.click(ui.$('button[aria-label="Reschedule overdue tasks"]'));
-    await pick(ui.$('.section-bar .menu-pick input'), day(6));
+    await ui.click(ui.$('.section-bar .menu-pick'));
+    await pickDay(ui, day(6), '.sheet');
     expect(e.task(eggs)!.due).toBe(day(6));
   });
 });
@@ -221,6 +218,17 @@ describe('smaller things', () => {
     expect(ui.$('.hold-tip')).not.toBeNull();
     await ui.clickText('.hold-tip button', 'Got it');
     await ui.go('#/today');
+    expect(ui.$('.hold-tip')).toBeNull();
+  });
+  it('stops saying it for good once the quick actions have been opened', async () => {
+    const { list } = await seeded({ touch: true });
+    await ui.go(`#/l/${list}`);
+    expect(ui.$('.hold-tip')).not.toBeNull();
+    const e = ui.app.engine!;
+    ui.app.openActions(e.tasks(list, null)[0].id);
+    await ui.go('#/today');
+    expect(ui.$('.hold-tip')).toBeNull();
+    await ui.go(`#/l/${list}`);
     expect(ui.$('.hold-tip')).toBeNull();
   });
   it('with a mouse there is no such tip', async () => {

@@ -17,6 +17,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await newList(page, ['to do', 'done already']);
     await row(page, 'done already').locator('input.check').click();
     const list = page.url();
+    // One thing overdue, so Today shows what it shows then (its date, in red, beside a name that has to include it).
+    await row(page, 'to do').locator('.task-main').click();
+    await page.locator('.date-chips .pick-date').click();
+    await page.locator('.date-chips [aria-label="Previous month"]').click();
+    await page.locator('.date-chips .cal-day').nth(10).click();
+    await page.locator('.sheet-close').click();
     found.push(...(await problems(page, 'a list')));
     await page.getByRole('button', { name: 'List options' }).click();
     found.push(...(await problems(page, 'list menu')));

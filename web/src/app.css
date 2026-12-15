@@ -9,7 +9,7 @@
   --accent: #147a3a; /* dark enough to read as text on every light background, and for white on it (4.5:1) */
   --accent-fg: #ffffff;
   --accent-soft: #e7f6ec;
-  --bad: #d92d20;
+  --bad: #d42a1e; /* red text on the page background and on a card: 4.5:1 or more (it was 4.47 on the page) */
   --bad-soft: #fdecea;
   --shadow: 0 1px 2px rgb(16 24 40 / 0.05);
   --shadow-lg: 0 12px 32px rgb(16 24 40 / 0.18);
@@ -214,7 +214,7 @@ li.task.done .title { color: var(--dim); text-decoration: line-through; }
 .sheet-title { flex: 1; min-width: 0; font: inherit; font-size: 1.25rem; font-weight: 700; line-height: 1.25; color: inherit; border: 0; border-bottom: 2px solid transparent; background: none; padding: 8px 0 6px; resize: none; overflow: hidden; overflow-wrap: anywhere; }
 .sheet-title:focus { outline: none; border-bottom-color: var(--accent); }
 textarea.notes { display: block; width: 100%; max-width: 100%; resize: vertical; min-height: 64px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
-.field-rows { display: grid; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.field-rows { display: grid; border: 1px solid var(--line); border-radius: 14px; overflow: clip; }
 .field-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 8px 4px 14px; background: var(--surface); }
 .field-row + .field-row { border-top: 1px solid var(--line); }
 .field-label { flex: 1; white-space: nowrap; }
@@ -277,6 +277,9 @@ p.dim.small a { color: var(--accent); }
 
 /* ---------- toast ---------- */
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 84px); z-index: 60; width: max-content; /* without this a message could only be half the screen wide: left: 50% leaves it half the room to shrink-fit in */ display: flex; align-items: center; gap: 10px; background: var(--fg); color: var(--bg); padding: 6px 8px 6px 18px; border-radius: 99px; box-shadow: var(--shadow-lg); max-width: calc(100vw - 28px); animation: fade 0.15s ease-out; }
+/* A sheet or a task's menu has its buttons where a message would be: it goes to the top instead. Details docked at
+   the side of a wide screen are clear of it. */
+body:has(.sheet:not(.docked)) .toast { top: calc(env(safe-area-inset-top) + 6px); bottom: auto; }
 .toast .link { background: none; border: 0; color: inherit; font-weight: 800; text-decoration: underline; padding: 8px 10px; min-height: 36px; cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -295,6 +298,10 @@ p.dim.small a { color: var(--accent); }
 .list-icon { margin-right: 8px; }
 .pin { margin-left: 8px; font-size: 0.8em; }
 .group-label { margin: 14px 4px 0; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); font-weight: 700; }
+.fold-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; margin: 6px 0 2px; padding: 0 4px; background: none; border: 0; font-family: inherit; text-align: left; cursor: pointer; }
+.fold-head .chev { display: inline-block; font-size: 1.1rem; line-height: 1; transition: transform 0.15s; }
+.fold-head .chev.open { transform: rotate(90deg); }
+.fold-head .count { background: var(--line); border-radius: 99px; padding: 1px 9px; }
 .look h2 { margin: 0 0 4px; }
 .look h3 { margin: 0; font-size: 0.95rem; }
 .small { font-size: 0.85rem; }
@@ -365,8 +372,6 @@ button.tab { background: none; border-top: 0; border-left: 0; border-right: 0; f
 .chip-btn.ghost { border-style: dashed; color: var(--dim); }
 .chip-btn:disabled { opacity: 0.5; cursor: default; }
 /* "Pick date…": the real date input lies invisibly over the chip, so a tap opens the phone's own picker */
-.pick-date { position: relative; display: inline-flex; align-items: center; overflow: hidden; }
-.pick-date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 button.field-row { width: 100%; border: 0; border-top: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 button.field-row:disabled { cursor: default; opacity: 0.6; }
 .field-row .row-value { margin-left: auto; text-align: right; min-width: 0; overflow-wrap: anywhere; }
@@ -377,7 +382,37 @@ button.field-row:disabled { cursor: default; opacity: 0.6; }
 .repeat-more .every select { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background-color: var(--bg); padding: 0 8px; color: var(--fg); font-size: 14px; }
 .repeat-more .every input[type='number'] { width: 64px; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 0 8px; color: var(--fg); text-align: center; }
 .weekdays { display: flex; flex-wrap: wrap; gap: 6px; }
-.rem-row .rem-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rem-row .rem-text { flex: 1; min-width: 0; min-height: 40px; overflow-wrap: anywhere; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.rem-change { float: right; margin-left: 8px; color: var(--accent); font-size: 0.8rem; font-weight: 600; }
+.date-chips { display: grid; gap: 10px; min-width: 0; }
+.time-field { display: grid; gap: 8px; width: 100%; }
+.time-field-line { display: flex; align-items: center; gap: 10px; }
+.time-field-line button { cursor: pointer; font: inherit; }
+.time-field-pick { display: grid; gap: 10px; max-width: 460px; }
+.rem-editor { display: grid; gap: 10px; padding: 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.rem-picker { display: grid; gap: 14px; min-width: 0; scroll-margin-top: 12px; }
+.rem-summary { margin: 0; text-align: center; font-weight: 700; }
+.rem-summary.bad { color: var(--bad); }
+.rem-set { justify-self: stretch; }
+/* What will be set, and the button for it, stay in view while the calendar and time scroll. */
+.rem-foot { position: sticky; bottom: calc(-20px - env(safe-area-inset-bottom)); display: grid; gap: 6px; padding: 8px 0 12px; background: var(--surface); border-top: 1px solid var(--line); }
+/* The picker's chosen day, hour, minute and AM/PM are filled solid, so they are plain to see in either theme. */
+.cal { display: grid; gap: 6px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; }
+.cal-title { font-weight: 700; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-weekday { text-align: center; font-size: 0.72rem; color: var(--dim); font-weight: 700; }
+.cal-day, .time-pick .pick { min-height: 40px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.cal-day.today { border-color: var(--accent); }
+.cal-day:disabled { color: var(--dim); opacity: 0.45; cursor: default; }
+.cal-day.on, .time-pick .pick.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 800; }
+.time-pick { display: grid; gap: 10px; }
+.time-pick .pick { border-color: var(--line-strong); }
+.time-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.minute-row { display: flex; gap: 4px; }
+.time-grid.minutes { flex: 1; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.minute-box { width: 64px; min-height: 40px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); color: var(--fg); text-align: center; font: inherit; }
+.ampm { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .rem-row.seen { color: var(--dim); }
 .rem-row .tag { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 99px; background: var(--accent-soft); font-size: 0.75rem; }
 .field-row.chips-row { display: block; padding: 10px 12px; }
@@ -402,8 +437,9 @@ ul.suggest button { display: flex; flex-direction: column; align-items: flex-sta
 ul.suggest button:hover, ul.suggest button:focus-visible { background: var(--accent-soft); }
 
 /* ---- install prompt ---- */
-.install-banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 4px 0 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-soft); }
-.install-banner p { margin: 2px 0 0; }
+.install-banner { display: flex; gap: 8px 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 4px 0 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-soft); }
+.install-title { flex: 1 1 9rem; font-size: 0.95rem; }
+.install-title p { margin: 2px 0 0; }
 .install-actions { display: flex; gap: 8px; }
 ol.install-steps { padding-left: 1.2em; display: grid; gap: 10px; margin: 8px 0 16px; }
 
@@ -601,9 +637,10 @@ kbd { display: inline-block; min-width: 1.6em; padding: 2px 8px; border: 1px sol
   .side-count { color: var(--dim); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
   .side-count.bad { color: var(--bad); font-weight: 700; }
   .side-label { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); padding: 6px 10px 2px; }
-  .side-done-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
-  .side-done-head .chev { display: inline-block; font-size: 1.1rem; line-height: 1; transition: transform 0.15s; }
-  .side-done-head .chev.open { transform: rotate(90deg); }
+  .side-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+  .side-head .chev { display: inline-block; font-size: 1.1rem; line-height: 1; transition: transform 0.15s; }
+  .side-head .chev.open { transform: rotate(90deg); }
+  .side-head.here { color: var(--text, inherit); background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 10px; }
   .side-completed a { color: var(--dim); }
   .side-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; margin: 0 5px; background: var(--lc, var(--line-strong)); }
   .side-trash { margin-top: auto; }
@@ -797,8 +834,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .side-more + .side-trash { margin-top: 0; }
 .sync-btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 0.8rem; cursor: pointer; }
 /* "Pick date…" as a menu row: the date field lies over the words, so a tap opens its picker. */
-.menu-pick { display: flex; align-items: center; min-height: 44px; padding: 0 12px; cursor: pointer; position: relative; }
-.menu-pick input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 /* Quick actions beside the row, on a wide screen. */
 .sheet-backdrop.clear { background: transparent; animation: none; }
 .sheet.popover { transform: none; bottom: auto; width: 340px; max-height: calc(100vh - 16px); border-radius: 14px; border: 1px solid var(--line-strong); animation: none; }
@@ -819,6 +854,28 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 @media (hover: none) {
   li.task.tree > .task-line { gap: 8px; padding-right: 8px; }
   .zoom-go, .zoom-gap { width: 24px; }
+}
+
+/* On a touch screen everything pressed is at least 44px square (what Apple asks for; Android asks for 48 but counts the
+   space around). What it looks like is unchanged where it can be: the check circle keeps its 26px ring inside a bigger
+   box, and a text link gets padding above and below, which makes it easier to hit without moving the lines. */
+@media (pointer: coarse) {
+  .check { box-sizing: border-box; width: 44px; height: 44px; margin: -9px; border: 9px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 2px var(--line-strong); }
+  .check:checked { box-shadow: none; border-color: transparent; }
+  .check.select { border-radius: 15px; }
+  li.task.tree > .task-line { padding-right: 4px; }
+  .zoom-go, .zoom-gap { width: 44px; justify-content: center; }
+  .star-btn.small { min-width: 44px; }
+  .icon-btn.avatar { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .sync-btn { min-width: 44px; min-height: 44px; justify-content: center; }
+  .btn.small, .text-menu { min-height: 44px; }
+  .brand { display: inline-flex; align-items: center; min-height: 44px; }
+  .link-btn { padding: 14px 8px; }
+  p a:not(.btn), li a.act-text, .help li a { padding-block: 14px; }
+  .task-main { min-height: 44px; align-content: center; }
+  .fold-head { min-height: 44px; }
+  .composer-where { width: 44px; height: 44px; left: calc(env(safe-area-inset-left) + 16px); }
+  .composer .composer-where + input { padding-left: 56px; }
 }
 
 /* A task kept on top of its level: the icon is all that marks it. */
@@ -850,20 +907,25 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .cat-new { display: grid; gap: 10px; margin-top: 10px; }
 .cat-new input, .cat-add input, .cat-rows input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); min-width: 0; }
 .cat-manage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.cat-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cat-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .cat-rows li { display: flex; align-items: center; gap: 6px; }
 .cat-rows li input { flex: 1; }
-.cat-rows .link-btn.danger { flex: none; white-space: nowrap; color: var(--bad); font-size: 0.8rem; }
+.cat-rows .link-btn.danger { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; color: var(--bad); font-size: 0.8rem; min-height: 44px; padding: 0 2px; }
 .cat-add { display: flex; gap: 8px; }
 .cat-add input { flex: 1; }
-.cat-rows li { position: relative; background: var(--bg); }
-.cat-rows li.dragging { z-index: 2; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.cat-rows li { position: relative; }
+/* Only the row being dragged needs a background (to hide what it passes over); elsewhere the sheet's own shows, which the red Delete text has enough contrast against. */
+.cat-rows li.dragging { z-index: 2; background: var(--surface); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
 .cat-rows li.cat-none-row { min-height: 44px; }
-.cat-rows .cat-none-name { flex: 1; color: var(--dim); padding-left: 4px; }
-.cat-handle { flex: none; border: 0; background: none; padding: 0; font: inherit; }
+.cat-rows .cat-none-name { flex: 1; color: var(--fg); font-weight: 600; padding-left: 4px; }
+.cat-rows .cat-none-name .dim { font-weight: 400; }
+.cat-manage > p { margin: 0; }
+.cat-handle { flex: none; border: 0; background: none; padding: 0; font: inherit; min-width: 32px; min-height: 44px; margin: 0 -4px 0 -6px; color: var(--dim); font-size: 1.3rem; cursor: grab; }
 .cat-rows .cat-count { flex: none; color: var(--dim); font-size: 0.8rem; white-space: nowrap; }
 .cat-swatch.current { width: 32px; height: 32px; }
-.cat-pop { position: absolute; z-index: 3; top: calc(100% + 4px); left: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 280px; padding: 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
+.cat-pop.up { top: auto; bottom: calc(100% + 4px); }
+.cat-pop .cat-swatch { width: 44px; height: 44px; }
+.cat-pop { position: absolute; z-index: 3; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: repeat(3, 44px); gap: 12px; width: max-content; padding: 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
 
 /* Category chips above a list: show one category at a time. */
 .cat-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; scrollbar-width: none; }

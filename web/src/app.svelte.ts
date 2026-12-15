@@ -1,6 +1,10 @@
 // Application state shared by every screen. The engine owns the data; this file
 // owns "which screen am I on, who am I, and what should the user be told".
 
+import { clockLabel } from './lib/morning';
+import { sameReminder } from './lib/reminderpick';
+import type { ReminderEntry, Repeat } from './lib/engine';
+import { describeDay, describeWhen } from './lib/when';
 import { primeKeyboard } from './lib/primekeyboard';
 import { isWide } from './lib/wide';
 import { getWhose, setWhose, type Whose } from './lib/whose';
@@ -116,6 +120,8 @@ class App {
 
   /** The task whose quick actions are open (press and hold, or right-click, on a row). */
   actionsFor: string | null = $state(null);
+  /** The calendar asked for from a drop-down menu (see DateMenu), and what to do with the day picked. */
+  datePick: { title: string; onpick: (day: string) => void } | null = $state(null);
   /** Picking several tasks to act on at once; `selected` holds their ids. */
   selecting = $state(false);
   selected: string[] = $state([]);
@@ -128,6 +134,12 @@ class App {
     this.actionsFromDetails = fromDetails;
     this.actionsView = view;
     this.actionsFor = taskId;
+    // Having found the quick actions, nobody needs telling how (the tip on the lists says so until then).
+    try {
+      localStorage.setItem('todone.tip.hold', '1');
+    } catch {
+      /* the tip is shown again */
+    }
   }
   startSelect(taskId?: string): void {
     this.actionsFor = null;
@@ -454,6 +466,44 @@ class App {
   // is here once, so it behaves and reads the same wherever it is done.
 
   /** Keep a task as a shortcut, or stop, with an Undo. */
+  /**
+   * Set a reminder, or (with `replacing`) change one. The same time is never set twice; either way the person is told,
+   * with an Undo.
+   */
+  remind(taskId: string, iso: string, repeat: Repeat = '', days: number[] = [], mode: 'follow' | 'fixed' = 'follow', replacing?: ReminderEntry): void {
+    this.run(() => {
+      const others = this.engine!.reminderEntries(taskId).filter((r) => r.id !== replacing?.id);
+      const when = describeWhen(iso, this.nowMs);
+      if (sameReminder(others, iso, repeat, days)) return this.say(`Already set · ${when}`);
+      const id = this.engine!.addReminder(taskId, iso, repeat, days, mode);
+      this.reminderSaved(taskId, id, when, replacing);
+    });
+  }
+
+  /** "On the due day" at this clock time, which then follows the due date. */
+  remindOnDue(taskId: string, clock: string, replacing?: ReminderEntry): void {
+    this.run(() => {
+      const due = this.engine!.task(taskId)?.due;
+      if (!due) return;
+      const when = `${describeDay(due, this.today())} at ${clockLabel(clock)}`;
+      if (this.engine!.reminderEntries(taskId).some((r) => r.id !== replacing?.id && r.onDue === clock)) return this.say(`Already set · ${when}`);
+      const id = this.engine!.addDueReminder(taskId, clock);
+      this.reminderSaved(taskId, id, when, replacing);
+    });
+  }
+
+  private reminderSaved(taskId: string, id: string, when: string, replaced?: ReminderEntry): void {
+    if (replaced) this.engine!.removeReminder(replaced.id);
+    this.say(`Reminder ${replaced ? 'changed' : 'set'} · ${when}`, () =>
+      this.run(() => {
+        this.engine!.removeReminder(id);
+        if (!replaced) return;
+        if (replaced.onDue) this.engine!.addDueReminder(taskId, replaced.onDue);
+        else if (replaced.at) this.engine!.addReminder(taskId, replaced.at, replaced.repeat, replaced.days, replaced.tzMode === 'fixed' ? 'fixed' : 'follow');
+      }),
+    );
+  }
+
   togglePinned(taskId: string): void {
     this.run(() => {
       const on = !this.engine!.isTaskPinned(taskId);

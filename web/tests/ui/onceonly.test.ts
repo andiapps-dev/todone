@@ -148,7 +148,7 @@ describe('choosing a due date', () => {
     ui.app.openActions(t.cake);
     await ui.settle();
     expect(ui.$('.presets[aria-label="Schedule"] .chip-btn.on')!.textContent).toBe('Tomorrow');
-    await ui.click(ui.$('.presets[aria-label="Schedule"] button[aria-label="Clear due date"]'));
+    await ui.click(ui.$('.presets[aria-label="Schedule"] button[aria-label^="No date"]'));
     expect(t.e.task(t.cake)!.due).toBeNull();
   });
 });

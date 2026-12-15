@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { boot } from './harness';
+import { pickDue, pickTime } from './pick';
 import { dueAt } from '../../src/lib/when';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -45,8 +46,8 @@ const chip = (text: string) => ui.find('.presets[aria-label="Remind me"] .chip-b
 /** Tap "On the due day…", optionally change the time, and Add. */
 async function dueDay(time?: string): Promise<void> {
   await ui.click(chip('On the due day'));
-  if (time !== undefined) await setField('input[aria-label="Time on the due day"]', time);
-  await ui.click(ui.find('.due-day-row button', 'Add'));
+  if (time !== undefined) await pickTime(ui, time, '.due-day-row');
+  await ui.click(ui.$('.due-day-row .rem-set'));
 }
 const hhmm = (iso: string) => {
   const d = new Date(iso);
@@ -64,33 +65,30 @@ describe('the layout', () => {
     expect(ui.$('.presets[aria-label="Due date shortcuts"]')).not.toBeNull();
   });
 
-  it('has one Repeat for the task; the reminder\'s repeat and time zone wait under More options', async () => {
+  it('has one Repeat for the task; the reminder\'s own repeat and time zone wait inside the picker', async () => {
     await open();
     expect(ui.$$('select[aria-label="Repeat"]')).toHaveLength(1); // the row is the dropdown: nothing to open first
     expect(ui.text()).not.toContain('Time zone');
-    expect(ui.$('select[aria-label="Repeat new reminders"]')).toBeNull();
-    expect(ui.$('select[aria-label="Repeat new reminders"]')).toBeNull(); // still folded
-    await ui.click(ui.find('button.field-row', 'More options'));
+    expect(ui.$('select[aria-label="Repeat this reminder"]')).toBeNull();
+    await ui.click(chip('Pick date & time'));
     expect(ui.$$('select[aria-label="Repeat"]')).toHaveLength(1);
-    expect(ui.$('select[aria-label="Repeat new reminders"]')).not.toBeNull();
-    // the two are told apart by what they say, not by sharing a word
-    expect(ui.find('.more-options .every', 'Repeat this reminder')).not.toBeNull();
-    expect(ui.$('.repeat-more:not(.more-options)')).toBeNull(); // a task that does not repeat has no second dropdown under its Repeat
+    expect(ui.$('select[aria-label="Repeat this reminder"]')).not.toBeNull();
+    expect(ui.$('.repeat-more:not(.rem-picker *)')).toBeNull(); // a task that does not repeat has no second dropdown under its Repeat
   });
 
   it('Repeat is one dropdown: it reads Never, and what it repeats on appears below it once it does', async () => {
     const { e, id } = await open();
     const select = () => ui.$<HTMLSelectElement>('.repeat-row select')!;
     expect(select().selectedOptions[0].textContent).toBe('Never');
-    expect(ui.$('.repeat-more:not(.more-options)')).toBeNull();
+    expect(ui.$('.repeat-more:not(.rem-picker *)')).toBeNull();
     e.setRepeat(id, 'weekly', 1, [1], ui.app.today());
     await ui.settle();
     expect(select().value).toBe('weekly');
-    expect(ui.$('.repeat-more:not(.more-options)')!.textContent).toContain('Every Mon'); // shown, not hidden behind another tap
+    expect(ui.$('.repeat-more:not(.rem-picker *)')!.textContent).toContain('Every Mon'); // shown, not hidden behind another tap
     expect(ui.$$('.repeat-row select')).toHaveLength(1);
     e.setRepeat(id, '', 1, [], ui.app.today());
     await ui.settle();
-    expect(ui.$('.repeat-more:not(.more-options)')).toBeNull();
+    expect(ui.$('.repeat-more:not(.rem-picker *)')).toBeNull();
   });
 
   it('says what Repeat needs when there is no date, and turns on once there is one', async () => {
@@ -122,25 +120,25 @@ describe('the layout', () => {
     expect(ui.text()).toContain('Reminders move with a repeating task');
   });
 
-  it('Custom… opens the time field on its own line-wrapping row, and closes it after use', async () => {
+  it('Pick date & time opens the picker, and closes it again', async () => {
     await open();
-    expect(ui.$('label.wraps')).toBeNull();
-    await ui.click(chip('Custom…'));
-    expect(ui.$('label.field-row.wraps input[type="datetime-local"]')).not.toBeNull();
-    expect(chip('Custom…')!.getAttribute('aria-expanded')).toBe('true');
-    await ui.click(chip('Custom…'));
-    expect(ui.$('input[aria-label="Reminder time"]')).toBeNull();
+    expect(ui.$('.rem-picker')).toBeNull();
+    await ui.click(chip('Pick date & time'));
+    expect(ui.$('.rem-picker')).not.toBeNull();
+    expect(chip('Pick date & time')!.getAttribute('aria-expanded')).toBe('true');
+    await ui.click(chip('Pick date & time'));
+    expect(ui.$('.rem-picker')).toBeNull();
   });
 
-  it('offers the quick times, and keeps the less common ones under More options', async () => {
+  it('offers the quick times, and keeps the less common ones in the picker', async () => {
     await open();
     const labels = ui.$$('.presets[aria-label="Remind me"] .chip-btn').map((b) => b.textContent!.trim());
     expect(labels).toContain('In 1 hour');
     expect(labels).toContain('Tomorrow 9 AM');
     expect(labels).toContain('On the due day…');
-    expect(labels[labels.length - 1]).toBe('Custom…');
+    expect(labels[labels.length - 1]).toBe('Pick date & time…');
     expect(labels).not.toContain('In 5 minutes');
-    await ui.click(ui.find('button.field-row', 'More options'));
+    await ui.click(chip('Pick date & time'));
     const other = ui.$$('.presets[aria-label="Other times"] .chip-btn').map((b) => b.textContent!.trim());
     expect(other).toContain('In 5 minutes');
     expect(other).not.toContain('In 1 hour'); // not listed twice
@@ -148,37 +146,41 @@ describe('the layout', () => {
 });
 
 describe('picking a date', () => {
-  it('is a chip over the real date input, so a tap opens the phone\'s own picker', async () => {
+  it('opens ToDone\'s own calendar, not the phone\'s', async () => {
     await open({ due: null });
-    const label = ui.$('label.pick-date')!;
-    expect(label.textContent).toContain('Pick date…');
-    expect(label.querySelector('input[type="date"]')).not.toBeNull();
+    expect(ui.$('.date-chips .cal')).toBeNull();
+    await ui.clickText('.due-quick .chip-btn', 'Pick date…');
+    expect(ui.$('.date-chips .cal')).not.toBeNull();
+    expect(ui.$('.pick-date')!.getAttribute('aria-expanded')).toBe('true');
+    expect(ui.$('input[type="date"]')).toBeNull();
+    await ui.click(ui.$('.pick-date'));
+    expect(ui.$('.date-chips .cal')).toBeNull();
   });
 
-  it('sets the date, shows it as its own chip that opens the picker again, and clears with No date', async () => {
+  it('sets the date, shows it as its own chip with the day filled in when reopened, and clears with No date', async () => {
     const { e, id } = await open({ due: null });
-    await setField('input[aria-label="Due date"]', '2031-05-04');
+    await pickDue(ui, '2031-05-04');
     expect(e.task(id)!.due).toBe('2031-05-04');
-    const custom = ui.$('.custom-due')!;
-    expect(custom.textContent).toMatch(/May 4|2031/);
-    expect(custom.querySelector('input[type="date"]')).not.toBeNull();
-    expect(ui.$('label.pick-date:not(.custom-due)')).toBeNull(); // the plain chip is replaced, not shown twice
+    expect(ui.$('.date-chips .cal')).toBeNull(); // one tap on a day is enough
+    expect(ui.$('.custom-due')!.textContent).toMatch(/May 4|2031/);
+    await ui.click(ui.$('.custom-due'));
+    expect(ui.$('.date-chips [data-day="2031-05-04"]')!.getAttribute('aria-pressed')).toBe('true');
     await ui.clickText('.due-quick .chip-btn', 'No date');
     expect(e.task(id)!.due).toBeNull();
-    expect(ui.$('label.pick-date:not(.custom-due)')).not.toBeNull();
+    expect(ui.$('.custom-due')).toBeNull();
   });
 
   it('a shortcut date does not also show a custom chip', async () => {
     await open({ due: null });
     await ui.clickText('.due-quick .chip-btn', 'Today');
     expect(ui.$('.custom-due')).toBeNull();
-    expect(ui.$('label.pick-date')).not.toBeNull();
+    expect(ui.$('.pick-date')!.textContent).toBe('Pick date…');
   });
 
-  it('clearing the box (an empty value) clears the date', async () => {
-    const { e, id } = await open({ due: '2031-05-04' });
-    await setField('input[aria-label="Due date"]', '');
-    expect(e.task(id)!.due).toBeNull();
+  it('allows a day that has gone by, unlike a reminder', async () => {
+    const { e, id } = await open({ due: null });
+    await pickDue(ui, '2020-01-02');
+    expect(e.task(id)!.due).toBe('2020-01-02');
   });
 });
 
@@ -320,20 +322,21 @@ describe('someone who can only view the list', () => {
 });
 
 describe('On the due day at a time you choose', () => {
-  it('tapping the chip opens a time row that starts at the morning time, and Add sets it (7 PM, every week)', async () => {
+  it('tapping the chip opens a time row that starts at the morning time, and Set adds it (7 PM, every week)', async () => {
     const { e, id } = await open({ morning: '07:00', due: '2031-05-04' });
-    expect(ui.$('input[aria-label="Time on the due day"]')).toBeNull(); // not shown until asked for
+    expect(ui.$('.due-day-row')).toBeNull(); // not shown until asked for
     await ui.click(chip('On the due day'));
     expect(chip('On the due day')!.getAttribute('aria-expanded')).toBe('true');
-    expect(ui.$<HTMLInputElement>('input[aria-label="Time on the due day"]')!.value).toBe('07:00');
-    expect(e.reminderEntries(id)).toHaveLength(0); // nothing added until Add
-    await setField('input[aria-label="Time on the due day"]', '19:00');
-    await ui.click(ui.find('.due-day-row button', 'Add'));
+    expect(ui.$('.due-day-row [data-hour="7"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(ui.find('.due-day-row .ampm .pick', 'AM')!.getAttribute('aria-pressed')).toBe('true');
+    expect(e.reminderEntries(id)).toHaveLength(0); // nothing added until Set
+    await pickTime(ui, '19:00', '.due-day-row');
+    await ui.click(ui.$('.due-day-row .rem-set'));
     const [r] = e.reminderEntries(id);
     expect(r.onDue).toBe('19:00');
     expect(r.at).toBe(dueAt('2031-05-04', '19:00'));
     expect(ui.text()).toContain('7:00');
-    expect(ui.$('input[aria-label="Time on the due day"]')).toBeNull(); // the row closes
+    expect(ui.$('.due-day-row')).toBeNull(); // the row closes
     // weekly task: ticking it carries the 7 PM reminder to next week
     e.setRepeat(id, 'weekly', 1, [0], ui.app.today());
     e.setDue(id, '2031-05-04');
@@ -350,46 +353,23 @@ describe('On the due day at a time you choose', () => {
     expect(e.reminderEntries(id)).toHaveLength(0);
   });
 
-  it('is unavailable without a date, and an emptied time means the morning time', async () => {
+  it('is unavailable without a date, saying why, and starts at the morning time', async () => {
     const { e, id } = await open({ due: null });
     expect(chip('On the due day')!.disabled).toBe(true);
+    expect(chip('On the due day')!.textContent).toContain('needs a due date');
     await ui.clickText('.due-quick .chip-btn', 'Tomorrow');
-    await dueDay('');
+    await dueDay();
     expect(e.reminderEntries(id).map((r) => r.onDue)).toEqual(['07:00']);
   });
 });
 
 describe('the buttons that open things look like buttons', () => {
-  it('Custom… is drawn like the other reminder choices, not dashed and dimmed as if it were off', async () => {
+  it('Pick date & time is drawn like the other reminder choices, not dashed and dimmed as if it were off', async () => {
     await open();
-    const custom = ui.find('.presets[aria-label="Remind me"] .chip-btn', 'Custom…')!;
+    const custom = ui.find('.presets[aria-label="Remind me"] .chip-btn', 'Pick date & time')!;
     expect(custom.classList.contains('ghost')).toBe(false);
     expect(custom.hasAttribute('disabled')).toBe(false);
     await ui.click(custom);
     expect(custom.classList.contains('on')).toBe(true); // and shows it is open
-  });
-
-  it('Pick date… asks the browser for its calendar when clicked (a desktop browser does not open it on a plain click)', async () => {
-    await open({ due: null });
-    const input = ui.$<HTMLInputElement>('.pick-date input[type="date"]')!;
-    let asked = 0;
-    (input as unknown as { showPicker: () => void }).showPicker = () => void asked++;
-    await ui.click(input);
-    expect(asked).toBe(1);
-    expect(ui.find('.due-quick .pick-date', 'Pick date…')!.classList.contains('ghost')).toBe(false);
-  });
-
-  it('Pick date… still works where the browser refuses showPicker', async () => {
-    await open({ due: null });
-    const input = ui.$<HTMLInputElement>('.pick-date input[type="date"]')!;
-    (input as unknown as { showPicker: () => void }).showPicker = () => {
-      throw new DOMException('no gesture', 'NotAllowedError');
-    };
-    await ui.click(input);
-    input.value = '2026-12-24';
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    await ui.settle();
-    const e = ui.app.engine!;
-    expect(e.task(e.tasks(e.listIds()[0], null)[0].id)!.due).toBe('2026-12-24');
   });
 });

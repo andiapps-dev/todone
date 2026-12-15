@@ -76,7 +76,11 @@ func extrasScenarios() {
 		waitJS(ctx, `!document.querySelector('.zoom-head')`, 3*time.Second)
 	}
 	check(waitJS(ctx, `[...document.querySelectorAll('.all-done button')].map(b => b.innerText).join(',') === 'Start again,Archive list'`, 4*time.Second), "a finished list offers to start again or archive")
-	check(waitJS(ctx, `![...document.querySelectorAll('.side-lists .side-name')].some(n => n.textContent === 'Weekend away') && document.querySelector('.side-completed a[aria-current="page"] .side-name')?.textContent === 'Weekend away'`, 4*time.Second), "and at the left it has moved under Completed, still marked as where you are")
+	check(waitJS(ctx, `![...document.querySelectorAll('.side-lists .side-name')].some(n => n.textContent === 'Weekend away') && !document.querySelector('.side-completed a') && !!document.querySelector('.side-done-head.here')`, 4*time.Second), "and at the left it is folded under Completed, whose heading is marked")
+	click(ctx, `document.querySelector('.side-done-head')`)
+	check(waitJS(ctx, `document.querySelector('.side-completed a[aria-current="page"] .side-name')?.textContent === 'Weekend away'`, 4*time.Second), "opening it shows where you are")
+	click(ctx, `document.querySelector('.side-done-head')`)
+	check(waitJS(ctx, `!document.querySelector('.side-completed a')`, 4*time.Second), "and it folds away again")
 	if path := os.Getenv("E2E_SHOT"); path != "" {
 		var png []byte
 		time.Sleep(700 * time.Millisecond)
