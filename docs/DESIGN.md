@@ -298,9 +298,22 @@ server advances): a reminder typed with a repeat fires once.
 
 **Plain words.** `internal/when` (Go) finds a date, time and repeat in a sentence; the server uses it on dictated
 sentences and `web/src/lib/spoken.ts` is a line-for-line TypeScript port used by the add bar. Both are checked against
-8,800+ Go-generated sentences, so the preview while typing is what the server would have done. Whatever was
+14,000+ Go-generated sentences, so the preview while typing is what the server would have done. Whatever was
 interpreted rather than stated (no AM/PM, "next friday", a time already passed) is shown as a note under the preview.
 A sentence that is only a date is never turned into an empty title; the X keeps the words as typed.
+
+What it understands, beyond a day, a clock time and "every …": **next week** (the coming Monday) and **next month**
+(the 1st), both noted as interpreted; **this weekend** (the Saturday, as the task's "This weekend" choice); **in N
+months**; a **part of the day** beside a day ("tomorrow morning", "saturday night", "this evening"), which is 9 AM, 2 PM,
+6 PM and 8 PM when no time is said (noted as a choice) and settles AM or PM when one is ("tomorrow evening at 7"); **on
+the 1st** (the next time that day of the month comes round); a **year** (`dec 3 2027`, `12/3/2027`, `12/3/27`); a day
+before a month name (**3 dec**, `on 3 dec`; a bare "5 may" with no "on" or ordinal is a quantity, not a date);
+**every other tuesday** (every two weeks); **monday, wednesday and friday** with no "every" (taken as every week, and
+noted); and **remind me to …**, which is left out of the title and, with no time said, sets a reminder at 9 AM (noted).
+What is deliberately left alone: the nth weekday of a month ("first monday of the month"), a part of the day with no
+day beside it ("morning routine"), short forms ("tmrw", "fri", "eow", "end of month"), and anything that is not a real
+date. Because the server's parser is the one source, a dictated sentence (watch, phone, `/api/say`) and a typed one
+come out the same; a guess in a dictated sentence adds the usual "To review" note, as "next friday" always has.
 
 **Assignment** (`assignee`, a user id). Chosen from the owner, editors and helpers of the list (viewers cannot act on tasks).
 The server checks membership on every push that sets it; clearing it is always allowed. Someone who later leaves the

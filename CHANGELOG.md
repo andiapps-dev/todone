@@ -5,6 +5,21 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.25.0] — 2026-12-15 — Say when in more ways, and a tidier reminder picker
+
+- **Say when in more ways.** Typing or dictating a task now understands **next week**, **next month**, **this weekend**,
+  **in 3 months**, parts of the day (**tomorrow morning**, **Friday evening**, or **evening at 7**), **on the 1st**,
+  dates with a year (**3 Dec 2027**), **every other Tuesday**, several weekdays without "every" (**Mon, Wed, Fri**) and
+  a leading **remind me to…** (which is dropped from the title). The server works out the date, so typing, dictating
+  and the phone all agree. When a phrase needs a guess (next week means the coming Monday, a morning with no time
+  means 9:00 AM), the preview says what was assumed, and a dictated task gets a "To review" note. Short forms such as
+  "tmrw" or "eow" are deliberately not understood, and things that only look like dates ("buy 2 may flowers", "first
+  Monday of the month") are left as written. The Help page lists examples.
+- **A tidier reminder picker.** After you choose **Pick date & time…**, you see one row with the time that will be set,
+  a **Repeat** row and the **Set reminder** button. The calendar and time open when you tap the time row, and the repeat
+  and time zone options when you tap Repeat, so the sheet no longer needs scrolling. Editing an existing reminder opens
+  both. Due dates are unchanged.
+
 ## [1.24.0] — 2026-12-15 — Pick dates and times the same way everywhere
 
 - **ToDone has its own date and time picker.** The one your phone draws was hard to read on Android (the chosen day

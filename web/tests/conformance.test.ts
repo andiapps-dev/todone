@@ -170,7 +170,7 @@ describe('dates, times and repeats written in a sentence', () => {
       if (JSON.stringify(actual) !== JSON.stringify(c.want)) bad.push(`${c.now} “${c.text}”\n   Go ${JSON.stringify(c.want)}\n   TS ${JSON.stringify(actual)}`);
     }
     expect(bad.length, bad.slice(0, 6).join('\n')).toBe(0);
-    expect(vectors.spoken.length).toBeGreaterThan(8000);
+    expect(vectors.spoken.length).toBeGreaterThan(14000);
   });
 });
 

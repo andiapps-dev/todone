@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dueAt } from '../../src/lib/when';
 import { boot } from './harness';
-import { pickTime, setReminderAt } from './pick';
+import { pickTime, setReminderAt, unfold } from './pick';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -54,6 +54,7 @@ describe('the picker', () => {
     await opened();
     await ui.click(chip('Pick date & time'));
     const today = ui.app.today();
+    await unfold(ui, 'when');
     await ui.click(ui.$(`.rem-picker [data-day="${today}"]`));
     await pickTime(ui, '00:00');
     expect(ui.$('.rem-summary')!.textContent).toContain('already passed');
@@ -132,5 +133,24 @@ describe('Remind me on a task\'s menu', () => {
     await setReminderAt(ui, '2031-05-04', '08:15');
     expect(e.reminderEntries(id).map((r) => r.at)).toEqual([dueAt('2031-05-04', '08:15')]);
     expect(ui.$('.actions')).toBeNull();
+  });
+});
+
+describe('the picker keeps the page short', () => {
+  it('shows the chosen time on one row, with the calendar and repeat folded until asked for', async () => {
+    await opened();
+    await ui.click(chip('Pick date & time'));
+    expect(ui.$('.rem-picker [data-fold="when"]')!.textContent).toMatch(/\d/); // says what will be set
+    expect(ui.$('.rem-picker [data-day]')).toBeNull();
+    expect(ui.$('.rem-picker [data-hour]')).toBeNull();
+    expect(ui.$('select[aria-label="Repeat this reminder"]')).toBeNull();
+    expect(ui.$('.rem-set')).not.toBeNull(); // the button is always there
+    await unfold(ui, 'when');
+    expect(ui.$('.rem-picker [data-day]')).not.toBeNull();
+    expect(ui.$('.rem-picker [data-hour]')).not.toBeNull();
+    await unfold(ui, 'repeat');
+    expect(ui.$('select[aria-label="Repeat this reminder"]')).not.toBeNull();
+    await ui.click(ui.$('.rem-picker [data-fold="when"]'));
+    expect(ui.$('.rem-picker [data-day]')).toBeNull(); // folds again
   });
 });

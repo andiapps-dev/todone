@@ -1,5 +1,5 @@
 // Package when finds a spoken date and time in a sentence ("... on friday at 9am", "... tonight at 6pm",
-// "... in 2 hours") and works out the due date and reminder time. It removes those words from the sentence
+// "... in 2 hours", "... next week", "... tomorrow morning", "... on the 3rd of december 2027") and works out the due date and reminder time. It removes those words from the sentence
 // and, whenever it had to interpret something (no AM/PM given, "next friday", a time that has already
 // passed), says so in Doubts, so the caller can ask the person to check rather than silently guess.
 package when
@@ -32,16 +32,27 @@ type Result struct {
 const months = `january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec`
 
 var (
-	reDelta    = regexp.MustCompile(`(?i)\b(?:in|within)\s+(?:(\d+|an?|one|two|three|four|five|six|ten|fifteen|twenty|thirty)|(half\s+an?))\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b`)
-	reDayWord  = regexp.MustCompile(`(?i)\b(?:(?:on|by|for|due)\s+)?(day\s+after\s+tomorrow|tomorrow|tonight|today)\b`)
-	reWeekday  = regexp.MustCompile(`(?i)\b(?:(on|by|for|due|this|next)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b`)
-	reMonthDay = regexp.MustCompile(`(?i)\b(?:(?:on|by|for|due)\s+)?(?:the\s+)?(` + months + `)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b`)
-	reDayMonth = regexp.MustCompile(`(?i)\b(?:(?:on|by|for|due)\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+of\s+(` + months + `)\b`)
-	reNumeric  = regexp.MustCompile(`(?i)\b(?:on|by|for|due)\s+(\d{1,2})/(\d{1,2})\b`)
+	reDelta    = regexp.MustCompile(`(?i)\b(?:in|within)\s+(?:(\d+|an?|one|two|three|four|five|six|ten|fifteen|twenty|thirty)|(half\s+an?))\s*(minutes?|mins?|hours?|hrs?|days?|weeks?|months?)\b`)
+	reDayWord  = regexp.MustCompile(`(?i)\b(?:(?:on|by|for|due)\s+)?(day\s+after\s+tomorrow|tomorrow|tonight|today)(?:\s+(?:in\s+the\s+)?(morning|afternoon|evening|night))?\b`)
+	reThisPart = regexp.MustCompile(`(?i)\bthis\s+(morning|afternoon|evening)\b`)
+	reRelative = regexp.MustCompile(`(?i)\b(?:(?:on|by|for|due)\s+)?(next\s+week|next\s+month|this\s+weekend)\b`)
+	reWeekday  = regexp.MustCompile(`(?i)\b(?:(on|by|for|due|this|next)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+(?:in\s+the\s+)?(morning|afternoon|evening|night))?\b`)
+	reMonthDay = regexp.MustCompile(`(?i)\b(?:(?:on|by|for|due)\s+)?(?:the\s+)?(` + months + `)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d\d))?\b`)
+	reDayMonth = regexp.MustCompile(`(?i)\b(?:(?:on|by|for|due)\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+of\s+(` + months + `)(?:,?\s+(20\d\d))?\b`)
+	// "3 dec", "on 3 dec 2027": a bare number before a month name is only a date with "on" or an ordinal ("3rd dec").
+	reDayMonthShort = regexp.MustCompile(`(?i)\b(?:(on|by|for|due)\s+)?(?:the\s+)?(\d{1,2})(st|nd|rd|th)?\s+(` + months + `)(?:,?\s+(20\d\d))?\b`)
+	reOrdinalDay    = regexp.MustCompile(`(?i)\b(?:on|by|for|due)\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b`)
+	// "12/3" needs "on"; with a year ("12/3/2027") it does not.
+	reNumeric = regexp.MustCompile(`(?i)\b(?:(on|by|for|due)\s+)?(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b`)
+	// A weekday after "first", "last", "2nd"...: the nth weekday of a month, which is not a date this understands.
+	reOrdinalBefore = regexp.MustCompile(`(?i)\b(?:first|second|third|fourth|fifth|last|\d(?:st|nd|rd|th))\s+$`)
+	reRemindMe      = regexp.MustCompile(`(?i)^\s*(?:please\s+)?remind\s+me\s+(?:to\s+|about\s+|that\s+)?`)
 
 	reEveryN    = regexp.MustCompile(`(?i)\bevery\s+(\d{1,2}|other|second|two|three|four)\s*(days?|weeks?|months?|years?)\b`)
 	reEveryUnit = regexp.MustCompile(`(?i)\bevery\s+(day|week|month|year|weekday|weekend)\b`)
-	reEveryDays = regexp.MustCompile(`(?i)\bevery\s+((?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?(?:\s*(?:,|and|&)\s*(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?)*)\b`)
+	reEveryDays = regexp.MustCompile(`(?i)\bevery\s+(other\s+)?((?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?(?:\s*(?:,|and|&)\s*(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?)*)\b`)
+	// Two or more weekdays in a row with no "every" ("monday, wednesday and friday"): taken as every week on those days.
+	reDayList   = regexp.MustCompile(`(?i)\b(?:on\s+)?((?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*|\s+)(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))+)\b`)
 	reAdverb    = regexp.MustCompile(`(?i)\b(daily|weekly|monthly|yearly|annually)\b`)
 	reMonthlyOn = regexp.MustCompile(`(?i)\b(?:monthly|every\s+month)\s+on\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b`)
 	reDayName   = regexp.MustCompile(`(?i)(mon|tue|wed|thu|fri|sat|sun)`)
@@ -82,6 +93,33 @@ func cut(re *regexp.Regexp, text string) (groups []string, rest string, ok bool)
 	return groups, text[:loc[0]] + " " + text[loc[1]:], true
 }
 
+// cutIf is cut for the first match that pred accepts (it is given the groups and the text before the match), so a
+// match that is really something else can be skipped without losing a later one.
+func cutIf(re *regexp.Regexp, text string, pred func(g []string, before string) bool) (groups []string, rest string, ok bool) {
+	for _, loc := range re.FindAllStringSubmatchIndex(text, -1) {
+		var g []string
+		for i := 0; i < len(loc); i += 2 {
+			if loc[i] < 0 {
+				g = append(g, "")
+			} else {
+				g = append(g, text[loc[i]:loc[i+1]])
+			}
+		}
+		if pred(g, text[:loc[0]]) {
+			return g, text[:loc[0]] + " " + text[loc[1]:], true
+		}
+	}
+	return nil, text, false
+}
+
+// The clock time a part of the day means when no time is said.
+var partOfDay = map[string][2]int{"morning": {9, 0}, "afternoon": {14, 0}, "evening": {18, 0}, "night": {20, 0}}
+
+// clockLabel is 9:00 as "9:00 AM".
+func clockLabel(h, m int) string {
+	return time.Date(2000, 1, 1, h, m, 0, 0, time.UTC).Format("3:04 PM")
+}
+
 func day(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
@@ -116,6 +154,14 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 		for reDangling.MatchString(text) {
 			text = strings.TrimSpace(reDangling.ReplaceAllString(text, ""))
 		}
+		if r.Due != "" || r.Remind != nil || r.Repeat != "" { // "remind me to call mom friday": the title is "call mom"
+			if stripped := strings.TrimSpace(reRemindMe.ReplaceAllString(text, "")); stripped != "" {
+				if c := text[0]; c >= 'A' && c <= 'Z' && stripped[0] >= 'a' && stripped[0] <= 'z' { // "Remind me to call mom": "Call mom"
+					stripped = string(stripped[0]-'a'+'A') + stripped[1:]
+				}
+				text = stripped
+			}
+		}
 		r.Text = restore(text)
 		return r
 	}
@@ -135,6 +181,7 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 		}
 		unit := strings.ToLower(g[3])
 		var d time.Duration
+		at := now
 		switch {
 		case strings.HasPrefix(unit, "min"):
 			d = time.Duration(n * float64(time.Minute))
@@ -142,10 +189,12 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 			d = time.Duration(n * float64(time.Hour))
 		case strings.HasPrefix(unit, "d"):
 			d = time.Duration(n * 24 * float64(time.Hour))
+		case strings.HasPrefix(unit, "mo"): // calendar months, on the same day and time
+			at = now.AddDate(0, int(n), 0)
 		default:
 			d = time.Duration(n * 7 * 24 * float64(time.Hour))
 		}
-		at := now.Add(d).In(loc)
+		at = at.Add(d).In(loc)
 		res.Remind = &at
 		res.Due = at.Format("2006-01-02")
 		res.Said = strings.TrimSpace(g[0])
@@ -160,6 +209,7 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 	haveDate := false
 	tonight := false
 	dateKind := ""
+	part := "" // "morning", "afternoon", "evening" or "night", said beside the day
 	if g, rest, ok := cut(reDayWord, text); ok {
 		switch w := strings.ToLower(strings.Join(strings.Fields(g[1]), " ")); w {
 		case "today":
@@ -171,9 +221,34 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 		case "day after tomorrow":
 			date, haveDate, dateKind = day(now).AddDate(0, 0, 2), true, "day"
 		}
+		text, part = rest, strings.ToLower(g[2])
+		said = append(said, strings.TrimSpace(g[0]))
+	} else if g, rest, ok := cut(reThisPart, text); ok {
+		date, haveDate, dateKind = day(now), true, "today"
+		text, part = rest, strings.ToLower(g[1])
+		said = append(said, strings.TrimSpace(g[0]))
+	} else if g, rest, ok := cut(reRelative, text); ok {
+		today := day(now)
+		wd := int(now.Weekday())
+		switch w := strings.Join(strings.Fields(strings.ToLower(g[1])), " "); w {
+		case "next week": // the Monday after this week
+			n := (1 - wd + 7) % 7
+			if n == 0 {
+				n = 7
+			}
+			date, dateKind = today.AddDate(0, 0, n), "fixed"
+		case "next month": // the 1st
+			date, dateKind = time.Date(today.Year(), today.Month()+1, 1, 0, 0, 0, 0, loc), "fixed"
+		default: // this weekend: the Saturday, like the "This weekend" choice on a task (today, if it is one)
+			date, dateKind = today.AddDate(0, 0, (6-wd+7)%7), "weekday"
+		}
+		haveDate = true
 		text = rest
 		said = append(said, strings.TrimSpace(g[0]))
-	} else if g, rest, ok := cut(reWeekday, text); ok {
+		if dateKind == "fixed" { // "next week" and "next month" can mean more than one day; "this weekend" is the Saturday
+			res.Doubts = append(res.Doubts, fmt.Sprintf("I took “%s” to mean %s.", strings.TrimSpace(g[0]), date.Format("Mon Jan 2")))
+		}
+	} else if g, rest, ok := cutIf(reWeekday, text, func(_ []string, before string) bool { return !reOrdinalBefore.MatchString(before) }); ok {
 		wd := weekdayNumber[strings.ToLower(g[2])]
 		days := (int(wd) - int(now.Weekday()) + 7) % 7
 		qual := strings.ToLower(g[1])
@@ -188,23 +263,38 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 			date = day(now).AddDate(0, 0, days)
 		}
 		haveDate, dateKind = true, "weekday"
-		text = rest
+		text, part = rest, strings.ToLower(g[3])
+		said = append(said, strings.TrimSpace(g[0]))
+	} else if g, rest, ok := cutIf(reDayMonthShort, text, func(g []string, _ string) bool { return g[1] != "" || g[3] != "" || g[5] != "" }); ok {
+		d, _ := strconv.Atoi(g[2])
+		date, haveDate = fixedDate(now, monthNumber[strings.ToLower(g[4])], d, g[5], loc)
+		text, dateKind = rest, "fixed"
 		said = append(said, strings.TrimSpace(g[0]))
 	} else if g, rest, ok := cut(reMonthDay, text); ok {
 		d, _ := strconv.Atoi(g[2])
-		date, haveDate = pickYear(now, monthNumber[strings.ToLower(g[1])], d, loc)
+		date, haveDate = fixedDate(now, monthNumber[strings.ToLower(g[1])], d, g[3], loc)
 		text, dateKind = rest, "fixed"
 		said = append(said, strings.TrimSpace(g[0]))
 	} else if g, rest, ok := cut(reDayMonth, text); ok {
 		d, _ := strconv.Atoi(g[1])
-		date, haveDate = pickYear(now, monthNumber[strings.ToLower(g[2])], d, loc)
+		date, haveDate = fixedDate(now, monthNumber[strings.ToLower(g[2])], d, g[3], loc)
 		text, dateKind = rest, "fixed"
 		said = append(said, strings.TrimSpace(g[0]))
-	} else if g, rest, ok := cut(reNumeric, text); ok {
-		m, _ := strconv.Atoi(g[1])
-		d, _ := strconv.Atoi(g[2])
+	} else if g, rest, ok := cut(reOrdinalDay, text); ok {
+		d, _ := strconv.Atoi(g[1])
+		if date, haveDate = nextDayOfMonth(now, d, loc); haveDate {
+			text, dateKind = rest, "fixed"
+			said = append(said, strings.TrimSpace(g[0]))
+		}
+	} else if g, rest, ok := cutIf(reNumeric, text, func(g []string, _ string) bool { return g[1] != "" || len(g[4]) == 4 }); ok {
+		m, _ := strconv.Atoi(g[2])
+		d, _ := strconv.Atoi(g[3])
 		if m >= 1 && m <= 12 {
-			date, haveDate = pickYear(now, time.Month(m), d, loc)
+			year := g[4]
+			if len(year) == 2 {
+				year = "20" + year
+			}
+			date, haveDate = fixedDate(now, time.Month(m), d, year, loc)
 		}
 		if haveDate {
 			text, dateKind = rest, "fixed"
@@ -270,6 +360,27 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 		said = append(said, timeWords)
 	}
 	res.Said = strings.Join(said, " ")
+
+	// "tomorrow morning at 8" is 8 AM; "saturday night at 9" is 9 PM.
+	if haveTime && part != "" && ampm == 0 && hour != 12 {
+		ampm = 'p'
+		if part == "morning" {
+			ampm = 'a'
+		}
+	}
+	// No time said: a part of the day has a usual one, and so does "remind me" (the morning).
+	defaulted := ""
+	if !haveTime && haveDate && (part != "" || reRemindMe.MatchString(text)) {
+		if c, ok := partOfDay[part]; ok {
+			hour, minute, ampm, haveTime = c[0], c[1], 'x', true
+			timeWords = clockLabel(hour, minute)
+			defaulted = fmt.Sprintf("No time was given for “%s”; I used %s.", part, timeWords)
+		} else {
+			hour, minute, ampm, haveTime = 9, 0, 'x', true
+			timeWords = clockLabel(hour, minute)
+			defaulted = fmt.Sprintf("No time was given; I used %s.", timeWords)
+		}
+	}
 
 	if !haveDate && !haveTime {
 		return finish(res, text)
@@ -344,11 +455,14 @@ func Extract(sentence string, now time.Time, loc *time.Location, protect []strin
 	if ambiguousAMPM {
 		res.Doubts = append(res.Doubts, fmt.Sprintf("No AM or PM was given for “%s”; I used %s.", timeWords, at.Format("3:04 PM")))
 	}
+	if defaulted != "" {
+		res.Doubts = append(res.Doubts, defaulted)
+	}
 	return finish(res, text)
 }
 
 func looksDated(name string) bool {
-	return reWeekday.MatchString(name) || reDayWord.MatchString(name) || reMonthDay.MatchString(name) || reTime12.MatchString(name) || reDelta.MatchString(name)
+	return reWeekday.MatchString(name) || reRelative.MatchString(name) || reThisPart.MatchString(name) || reDayWord.MatchString(name) || reMonthDay.MatchString(name) || reTime12.MatchString(name) || reDelta.MatchString(name)
 }
 
 // pickYear: the next time month/day comes round (this year, or next if it has passed).
@@ -376,6 +490,20 @@ func findRepeat(res *Result, said []string, text string) ([]string, string) {
 	set := func(words, repeat string, every int, days []int, rest string) ([]string, string) {
 		res.Repeat, res.Every, res.Days = repeat, every, days
 		return append(said, strings.TrimSpace(words)), rest
+	}
+	setDays := func(words, list string, every int, rest string) ([]string, string) {
+		seen := map[int]bool{}
+		var days []int
+		for _, m := range reDayName.FindAllString(list, -1) {
+			for name, wd := range weekdayNumber {
+				if strings.HasPrefix(name, strings.ToLower(m)) && !seen[int(wd)] {
+					seen[int(wd)] = true
+					days = append(days, int(wd))
+				}
+			}
+		}
+		sort.Ints(days)
+		return set(words, "weekly", every, days, rest)
 	}
 	unit := func(u string) string {
 		switch strings.ToLower(u)[0] {
@@ -414,18 +542,15 @@ func findRepeat(res *Result, said []string, text string) ([]string, string) {
 		}
 	}
 	if g, rest, ok := cut(reEveryDays, text); ok {
-		seen := map[int]bool{}
-		var days []int
-		for _, m := range reDayName.FindAllString(g[1], -1) {
-			for name, wd := range weekdayNumber {
-				if strings.HasPrefix(name, strings.ToLower(m)) && !seen[int(wd)] {
-					seen[int(wd)] = true
-					days = append(days, int(wd))
-				}
-			}
+		every := 1
+		if g[1] != "" { // "every other tuesday"
+			every = 2
 		}
-		sort.Ints(days)
-		return set(g[0], "weekly", 1, days, rest)
+		return setDays(g[0], g[2], every, rest)
+	}
+	if g, rest, ok := cut(reDayList, text); ok {
+		res.Doubts = append(res.Doubts, fmt.Sprintf("I took “%s” to mean every week on those days.", strings.TrimSpace(g[1])))
+		return setDays(g[0], g[1], 1, rest)
 	}
 	if g, rest, ok := cut(reAdverb, text); ok {
 		w := strings.ToLower(g[1])
@@ -435,4 +560,36 @@ func findRepeat(res *Result, said []string, text string) ([]string, string) {
 		return set(g[0], w, 1, nil, rest)
 	}
 	return said, text
+}
+
+// fixedDate is the month and day, in the year said ("december 3 2027") or else the next time it comes round.
+func fixedDate(now time.Time, m time.Month, d int, year string, loc *time.Location) (time.Time, bool) {
+	if year == "" {
+		return pickYear(now, m, d, loc)
+	}
+	y, _ := strconv.Atoi(year)
+	if m < 1 || d < 1 || d > 31 {
+		return time.Time{}, false
+	}
+	t := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	if t.Month() != m { // 31 February
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// nextDayOfMonth is the next time the day of the month comes round: this month's if it is not past, else the next
+// month that has such a day.
+func nextDayOfMonth(now time.Time, d int, loc *time.Location) (time.Time, bool) {
+	if d < 1 || d > 31 {
+		return time.Time{}, false
+	}
+	for i := 0; i < 13; i++ {
+		first := time.Date(now.Year(), now.Month()+time.Month(i), 1, 0, 0, 0, 0, loc)
+		t := time.Date(first.Year(), first.Month(), d, 0, 0, 0, 0, loc)
+		if t.Month() == first.Month() && !t.Before(day(now)) {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }

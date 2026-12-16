@@ -26,6 +26,11 @@
   // svelte-ignore state_referenced_locally
   let tzMode = $state<'follow' | 'fixed'>(edit?.tzMode === 'fixed' ? 'fixed' : 'follow');
   const zoneName = localZone();
+  // The calendar and the repeat options stay folded until asked for; an existing reminder opens with them showing.
+  // svelte-ignore state_referenced_locally
+  let showWhen = $state(!!edit);
+  // svelte-ignore state_referenced_locally
+  let showRepeat = $state(!!edit?.repeat);
 
   // It opens below what was pressed, often off the bottom of the screen, so bring it up to where it can be seen.
   let root = $state<HTMLElement>();
@@ -60,10 +65,18 @@
       {#each more as p (p.id)}<button type="button" class="chip-btn" onclick={() => set(p.iso)}>{p.label}</button>{/each}
     </div>
   {/if}
-  <DayCalendar value={day} today={app.today()} min={app.today()} onpick={(d) => (day = d)} />
-  <TimePick value={clock} onpick={(c) => (clock = c)} />
+  <button type="button" class="fold-row" data-fold="when" aria-label="Change date and time" aria-expanded={showWhen} onclick={() => (showWhen = !showWhen)}>
+    <span>{first ? describeWhen(first, app.nowMs) : 'Pick date & time'}</span><span aria-hidden="true">{showWhen ? '▾' : '▸'}</span>
+  </button>
+  {#if showWhen}
+    <DayCalendar value={day} today={app.today()} min={app.today()} onpick={(d) => (day = d)} />
+    <TimePick value={clock} onpick={(c) => (clock = c)} />
+  {/if}
 
-  <div class="repeat-more">
+  <button type="button" class="fold-row" data-fold="repeat" aria-expanded={showRepeat} onclick={() => (showRepeat = !showRepeat)}>
+    <span>Repeat{repeat ? `: ${REPEAT_LABELS[repeat]}` : ''}</span><span aria-hidden="true">{showRepeat ? '▾' : '▸'}</span>
+  </button>
+  {#if showRepeat}<div class="repeat-more">
     <label class="every">Repeat
       <select aria-label="Repeat this reminder" bind:value={repeat} onchange={() => (days = [])}>
         {#each Object.entries(REPEAT_LABELS) as [v, label] (v)}<option value={v}>{label}</option>{/each}
@@ -93,7 +106,7 @@
       </div>
       {#if days.length === 0}<p class="dim small">No days picked: it repeats on the day of the month you choose. A day a short month lacks (like the 31st) falls on its last day.</p>{/if}
     {/if}
-  </div>
+  </div>{/if}
 
   <div class="rem-foot">
     <p class="rem-summary" class:bad={passed} role="status">{passed ? 'That time has already passed' : first ? describeWhen(first, app.nowMs) : ''}</p>

@@ -887,3 +887,84 @@ func TestSpokenCategoriesNeverBeatListsOrGuess(t *testing.T) {
 		t.Fatalf("a near miss is used but flagged: %+v", r)
 	}
 }
+
+// The newer ways of saying when ("next month", "tomorrow morning", "every other tuesday", "remind me to…") are read
+// by the same server code whether typed in the add box or dictated, and what the server decides is what the person
+// is told and what is saved.
+func TestTheNewWaysOfSayingWhenAreUnderstoodWhenSpoken(t *testing.T) {
+	e := newEnv(t)
+	fixedNow(t)
+	sam := e.signIn("sam")
+	tok := sam.mintToken("Watch")
+	say := func(text string) (int, struct {
+		Review   bool
+		Due      string
+		Repeat   string
+		RemindAt string
+		Title    string
+		ID       string
+		Message  string
+	}) {
+		code, r := e.say(tok, map[string]any{"text": text, "tz": "America/New_York"})
+		var out struct {
+			Review   bool
+			Due      string
+			Repeat   string
+			RemindAt string
+			Title    string
+			ID       string
+			Message  string
+		}
+		out.Review, out.Due, out.Repeat, out.RemindAt, out.Message = r.Review, r.Due, r.Repeat, r.RemindAt, r.Message
+		if len(r.Tasks) > 0 {
+			out.Title, out.ID = r.Tasks[0].Title, r.Tasks[0].ID
+		}
+		return code, out
+	}
+
+	for _, c := range []struct {
+		said, title, due, remind string
+		review                   bool // a guess was made, so a note to check it is added
+	}{
+		{"Add pay rent next month", "pay rent", "2026-12-01", "", true}, // "next month" could mean the 1st or a month from now
+		{"Add call the school next week", "call the school", "2026-11-23", "", true},
+		{"Add barbecue this weekend", "barbecue", "2026-11-21", "", false},
+		{"Add gym tomorrow morning", "gym", "2026-11-19", "2026-11-19T14:00:00Z", true},       // 9 AM New York, chosen for "morning"
+		{"Add gym tomorrow evening at 7", "gym", "2026-11-19", "2026-11-20T00:00:00Z", false}, // 7 PM, settled by "evening"
+		{"Add dentist on dec 3 2027", "dentist", "2027-12-03", "", false},
+		{"Add dentist on 3 dec", "dentist", "2026-12-03", "", false},
+		{"Add pay rent on the 1st", "pay rent", "2026-12-01", "", false},
+		{"Remind me to call mom friday", "Call mom", "2026-11-20", "2026-11-20T14:00:00Z", true}, // 9 AM, none was said
+		{"Remind me to call mom friday at 5pm", "Call mom", "2026-11-20", "2026-11-20T22:00:00Z", false},
+		{"Add plan the trip in 2 months", "plan the trip", "2027-01-18", "2027-01-18T20:00:00Z", false},
+	} {
+		code, r := say(c.said)
+		if code != 201 || r.Title != c.title || r.Due != c.due || r.RemindAt != c.remind || r.Review != c.review {
+			t.Errorf("%q -> %d %+v", c.said, code, r)
+		}
+	}
+
+	// A repeat on every other Tuesday is saved as one, every two weeks.
+	code, r := say("Add take out the trash every other tuesday")
+	if code != 201 || r.Title != "take out the trash" || r.Repeat != "weekly" || r.Due != "2026-11-24" {
+		t.Fatalf("%d %+v", code, r)
+	}
+	for _, en := range sam.pull(nil).Entities {
+		if en.ID == r.ID && (string(en.Fields["repeat_every"].Value) != "2" || string(en.Fields["repeat_days"].Value) != "[2]") {
+			t.Fatalf("fields %+v", en.Fields)
+		}
+	}
+
+	// A guess is reported, with the time it chose.
+	if _, r := say("Add gym tomorrow morning"); !strings.Contains(r.Message, "Due Thu Nov 19, reminder at 9:00 AM") {
+		t.Errorf("the message: %q", r.Message)
+	}
+
+	// A quantity or the nth weekday of a month is not a date: the whole sentence is the task, with no date.
+	for _, said := range []string{"Add buy 2 may flowers", "Add book club first monday of the month"} {
+		code, r := say(said)
+		if code != 201 || r.Due != "" || r.RemindAt != "" || !strings.EqualFold(r.Title, strings.TrimPrefix(said, "Add ")) {
+			t.Errorf("%q -> %d %+v", said, code, r)
+		}
+	}
+}

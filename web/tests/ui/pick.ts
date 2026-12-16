@@ -3,8 +3,15 @@ import type { boot } from './harness';
 
 type UI = Awaited<ReturnType<typeof boot>>;
 
+/** The reminder picker keeps its calendar and its repeat options folded; open one the way a person does. */
+export async function unfold(ui: UI, which: 'when' | 'repeat', within = '.rem-picker'): Promise<void> {
+  const row = ui.$(within + ' [data-fold="' + which + '"]');
+  if (row && row.getAttribute('aria-expanded') === 'false') await ui.click(row);
+}
+
 /** Turn the calendar inside `within` to the month of `day` and tap it. */
 export async function pickDay(ui: UI, day: string, within = '.rem-picker'): Promise<void> {
+  if (within === '.rem-picker') await unfold(ui, 'when');
   const there = () => ui.$(`${within} [data-day="${day}"]`);
   for (let i = 0; i < 200 && !there(); i++) {
     const first = ui.$(`${within} [data-day]`)!.getAttribute('data-day')!;
@@ -23,6 +30,7 @@ export async function pickDue(ui: UI, day: string, within = '.date-chips'): Prom
 /** `clock` is 24-hour ("19:05"); the test browser writes times on a 12-hour clock. */
 export async function pickTime(ui: UI, clock: string, within = '.rem-picker'): Promise<void> {
   const [h, m] = clock.split(':').map(Number);
+  if (within === '.rem-picker') await unfold(ui, 'when');
   await ui.click(ui.find(`${within} .ampm .pick`, h >= 12 ? 'PM' : 'AM'));
   await ui.click(ui.$(`${within} [data-hour="${h % 12 || 12}"]`));
   await ui.type(ui.$(`${within} [aria-label="Exact minute"]`), String(m));

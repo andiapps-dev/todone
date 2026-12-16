@@ -46,6 +46,12 @@ func expandWhen(ctx context.Context) {
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-picker`, chromedp.ByQuery)), "the reminder picker")
 }
 
+// unfold opens one of the picker's folded rows ("when" for the calendar and time, "repeat" for the repeat options),
+// the way a person taps it; one that is already open is left alone.
+func unfold(ctx context.Context, which string) {
+	eval(ctx, fmt.Sprintf(`(() => { const b = document.querySelector('.rem-picker [data-fold="%s"]'); if (b && b.getAttribute('aria-expanded') === 'false') b.click(); })()`, which), nil)
+}
+
 // pickDue picks a task's due date from its "Pick date…" calendar, turning to the month first.
 func pickDue(ctx context.Context, day string) {
 	eval(ctx, `(() => { if (!document.querySelector('.date-chips .cal')) document.querySelector('.date-chips .pick-date').click() })()`, nil)
