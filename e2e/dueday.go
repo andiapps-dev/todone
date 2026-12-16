@@ -53,21 +53,24 @@ func dueDayScenarios() {
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "the task sheet")
 
 	// Without a date there is nothing to follow.
-	check(waitJS(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText.startsWith('On the due day'))?.disabled === true`, 3*time.Second), "On the due day is unavailable until the task has a date")
+	openRemind(sam)
+	check(waitJS(sam, whenItem("On the due day")+`?.disabled === true`, 3*time.Second), "On the due day is unavailable until the task has a date")
+	click(sam, `document.querySelector('.sheet.popup .sheet-close')`)
 	check(waitJS(sam, `document.querySelector('.repeat-row select')?.disabled === true && document.querySelector('.repeat-row select').selectedOptions[0].innerText.includes('Needs a date')`, 3*time.Second), "and so is Repeat, which says what it needs")
 
 	// A real mouse click on "Pick date…" opens ToDone's own calendar.
 	must(chromedp.Run(sam, chromedp.Click(`.due-quick .pick-date`, chromedp.ByQuery)), "clicking Pick date")
-	check(waitJS(sam, `!!document.querySelector('.date-chips .cal') && !document.querySelector('input[type="date"]')`, 3*time.Second), "clicking Pick date opens the calendar, not the phone's")
+	check(waitJS(sam, `!!document.querySelector('.sheet.popup .cal') && !document.querySelector('input[type="date"]')`, 3*time.Second), "clicking Pick date opens the calendar, not the phone's")
 
 	// A date far away, so nothing here ever counts as due.
 	pickDue(sam, "2031-05-04")
 	check(waitJS(sam, `!!document.querySelector('.custom-due')?.innerText.match(/May|2031/)`, 3*time.Second), "a picked date shows as its own chip")
-	// Tapping the chip opens a time row (it starts at the morning time); 7 PM is chosen and added.
-	click(sam, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText.startsWith('On the due day'))`)
-	check(waitJS(sam, `!!document.querySelector('.due-day-row .time-pick [data-hour][aria-pressed="true"]')`, 3*time.Second), "tapping On the due day opens the time buttons, set to the morning time")
-	pickTime(sam, ".due-day-row", 19, 0)
-	click(sam, `document.querySelector('.due-day-row .rem-set')`)
+	// Choosing it in the popup shows the time (it starts at the morning time); 7 PM is chosen and added.
+	openRemind(sam)
+	click(sam, whenItem("On the due day"))
+	check(waitJS(sam, `!!document.querySelector('.rem-popup .time-pick [data-hour][aria-pressed="true"]')`, 3*time.Second), "tapping On the due day opens the time buttons, set to the morning time")
+	pickTime(sam, ".rem-popup", 19, 0)
+	click(sam, `document.querySelector('.rem-popup .rem-set')`)
 	check(waitJS(sam, `document.querySelectorAll('.rem-row').length === 1 && document.querySelector('.rem-row').innerText.includes('on the due day')`, 3*time.Second), "the reminder is listed, marked as following the due day")
 	check(waitJS(sam, `document.body.innerText.includes('Reminder set')`, 3*time.Second), "and a message says it was set")
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "synced")

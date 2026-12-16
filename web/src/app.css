@@ -835,10 +835,23 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .sync-btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 0.8rem; cursor: pointer; }
 /* "Pick date…" as a menu row: the date field lies over the words, so a tap opens its picker. */
 /* Quick actions beside the row, on a wide screen. */
+.sheet-backdrop.over { z-index: 52; }
+.sheet.popup { z-index: 53; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(380px, calc(100% - 24px)); max-height: calc(100dvh - 24px); border-radius: 20px; animation: fade 0.15s ease-out; }
+.sheet.popup .sheet-grab { display: none; }
+.popup-head { display: flex; align-items: center; gap: 6px; min-height: 32px; padding-right: 36px; }
+.popup-head .actions-title { margin: 0; }
+.rem-popup { display: grid; gap: 12px; min-width: 0; }
+.when-list { display: grid; gap: 0; }
+.when-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.when-item:last-child { border-bottom: 0; }
+.when-item:disabled { color: var(--dim); cursor: default; }
+.when-item.more { font-weight: 600; color: var(--accent); }
+.time-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sheet-backdrop.clear { background: transparent; animation: none; }
 .sheet.popover { transform: none; bottom: auto; width: 340px; max-height: calc(100vh - 16px); border-radius: 14px; border: 1px solid var(--line-strong); animation: none; }
 .sheet.popover .sheet-grab { display: none; }
 .sheet.popover.roomy { width: min(480px, calc(100vw - 16px)); }
+.sheet.popup.popover { transform: none; width: min(360px, calc(100vw - 16px)); }
 /* Choosing where to move: the list and its top stay in view while the places scroll under them. */
 .place-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .place-in { min-width: 0; overflow-wrap: anywhere; }
@@ -939,3 +952,25 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .tag-hints .cat-chip-btn { background: var(--surface); box-shadow: var(--shadow); min-height: 40px; }
 .fold-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--fg); font-size: 15px; text-align: left; cursor: pointer; }
 .fold-row[aria-expanded='true'] { border-color: var(--accent, var(--line)); }
+.icon-btn.danger { color: var(--bad); }
+.icon-btn.danger:hover, .icon-btn.danger:focus-visible { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+/* A popup is mostly used with a thumb: everything in it is at least 44px (web-safari/tests/targets.spec.ts). */
+.sheet.popup .sheet-close, .sheet.popup .icon-btn.small { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+.sheet.popup :is(.cal-day, .chip-btn, .pick, input, select) { min-height: 44px; }
+/* Seven month days of 44px across the popup: the box around them gives up its side padding. */
+.sheet.popup .repeat-more { padding-inline: 4px; }
+.sheet.popup .day-picker.month { gap: 4px 2px; }
+.sheet.popup .day-picker.month .day { min-width: 44px; padding: 0; }
+
+/* A task's history (HistoryPopup.svelte): a plain list by day, scrolling with the popup. */
+.history-btn { justify-self: start; min-height: 44px; }
+.history { display: grid; gap: 10px; min-width: 0; }
+.history ul { list-style: none; margin: 0; padding: 0; }
+.history-day { margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--dim); }
+.history-entry { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.history-entry p { margin: 0; }
+.history-entry summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.history-text { white-space: pre-wrap; }
+.history-state { display: grid; justify-items: start; gap: 8px; }
+.history-state:empty { display: none; }
+.history-state p { margin: 0; }

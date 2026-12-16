@@ -23,6 +23,8 @@
   import VersionMismatch from './components/VersionMismatch.svelte';
   import Sheet from './components/Sheet.svelte';
   import DayCalendar from './components/DayCalendar.svelte';
+  import ReminderPopup from './components/ReminderPopup.svelte';
+  import HistoryPopup from './components/HistoryPopup.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { onMount } from 'svelte';
   import { trackInput } from './lib/focusmode';
@@ -82,6 +84,8 @@
     return () => {
       app.actionsFor = null;
       app.datePick = null;
+      app.picker = null;
+      app.historyFor = null;
       app.peek = null;
       app.endSelect();
     };
@@ -193,10 +197,16 @@
     <TaskActions taskId={app.actionsFor} onclose={() => (app.actionsFor = null)} />
   {/if}
   {#if app.phase === 'ready' && app.datePick}
-    <Sheet title={app.datePick.title} onclose={() => (app.datePick = null)}>
+    <Sheet title={app.datePick.title} at={app.datePick.at} popup onclose={() => (app.datePick = null)}>
       <h2 class="actions-title">{app.datePick.title}</h2>
-      <DayCalendar value="" today={app.today()} onpick={(d) => { const asked = app.datePick!; app.datePick = null; asked.onpick(d); }} />
+      <DayCalendar label={app.datePick.title} value={app.datePick.value ?? ''} today={app.today()} onpick={(d) => { const asked = app.datePick!; app.datePick = null; asked.onpick(d); }} />
     </Sheet>
+  {/if}
+  {#if app.phase === 'ready' && app.historyFor}
+    {#key app.historyFor}<HistoryPopup taskId={app.historyFor.taskId} at={app.historyFor.at} onclose={() => (app.historyFor = null)} />{/key}
+  {/if}
+  {#if app.phase === 'ready' && app.picker}
+    {#key app.picker}<ReminderPopup taskId={app.picker.taskId} edit={app.picker.edit} at={app.picker.at} onclose={() => (app.picker = null)} />{/key}
   {/if}
   <InstallHelp />
   {#if help}

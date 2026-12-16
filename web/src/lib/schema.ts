@@ -214,6 +214,9 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     position: { required: true, validate: position },
     deleted: { validate: boolean },
     trashed: { validate: boolean }, // deleted by a person (not moved or undone), so it is in the Trash
+    // Set on the copy that moving a task makes (a task's list and parent never change, so a move is a new task): the id
+    // of the task it was, so its history carries on.
+    moved_from: { immutable: true, validate: uuid },
   },
   // A category belongs to a list and is the same for everyone on it. Deleting one leaves its tasks pointing at it; they
   // show no category. Only editors and the owner change them.

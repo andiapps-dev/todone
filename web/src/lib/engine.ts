@@ -142,8 +142,9 @@ const key = (type: string, id: string): string => `${type}/${id}`;
  *   4: tasks gained `on_top`.  5: lists gained categories (a new kind of data), and tasks `category_id`.
  *   6: 1.20's data migration (the server folded Look at later and Needs review into the Inbox for everyone), so every
  *      device takes the result in full rather than trusting what it holds.
+ *   7: tasks gained `moved_from` (task history over a move).
  */
-export const SCHEMA_EPOCH = 6;
+export const SCHEMA_EPOCH = 7;
 
 /** Whether a task is in the group at the top of its level. A finished one drops out until it is open again. */
 export const keptOnTop = (t: Task): boolean => t.onTop && !t.completed;
@@ -1477,6 +1478,8 @@ export class Engine {
       if (t.completed && mode === 'move') kv.push(['completed', true]);
       if (t.due) kv.push(['due_date', t.due]);
       // Everything about the task has to come along: it is a copy into the other place, not a move of the row.
+      // Which task it was, so the server's history of it carries on. A duplicate is a new task.
+      if (mode === 'move') kv.push(['moved_from', t.id]);
       if (t.url) kv.push(['url', t.url]);
       if (t.important) kv.push(['important', true]);
       if (t.onTop) kv.push(['on_top', true]);

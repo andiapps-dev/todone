@@ -40,6 +40,7 @@ they have signed in once.
 | `PUT /api/lists/{id}/members/{username}` | `{"role":"editor"|"helper"|"viewer"}` → 204. A helper can tick, assign, date and annotate existing tasks but not add, delete or rename (see DESIGN.md). Owner only. 404 if that user has never signed in. A person newly added to the list gets a push notification ("Sam shared a list with you", the list name and whether they can edit); a role change to someone already on it is not announced, and nothing is sent if they have notifications off, are in quiet hours, or have no device registered. Sharing never waits on, or fails because of, the push. |
 | *(push, sync)* | A `POST /api/sync/push` that gives a task to someone other than the caller (sets `assignee` to them, or creates the task with them on it) sends that person a push notification, one per person per request ("Kim gave you a task" / "Kim gave you 5 tasks"), under the same rules as the sharing notice. Only a change that wins the merge counts; self-assignment, clearing, and repeating the same person announce nothing. The sync never waits on, or fails because of, the push. |
 | `DELETE /api/lists/{id}/members/{userId}` | 204. Owner removes anyone; a member may remove themselves. |
+| `GET /api/tasks/{id}/history?before=<cursor>` | `{entries:[{id,userId?,name?,field,old?,new?,at}], people:{userId:name}, next?}`: what happened to a task, newest first, 50 at a time; `next` is the cursor for older ones. See *Task history* below. |
 | `GET /api/conflicts` | `{conflicts:[{id,listId,entityType,entityId,field,yourValue,keptValue,…}]}` |
 | `POST /api/conflicts/{id}/dismiss` | 204 |
 | `GET /api/push/config` | `{enabled, publicKey}`: whether web push is set up, and the key browsers subscribe with |
@@ -252,6 +253,26 @@ The server empties what has been in the Trash for `store.TrashDays` (30) once a 
 the row is kept as a stub with only `deleted`, `trashed`, `list_id`, `parent_id` (and `task_id` for a reminder), its
 list version moves on so devices pull it, and any conflict that quoted the old content is deleted. A list that was
 emptied takes all of its tasks and their reminders with it. Rows from before `trashed` existed are never emptied.
+
+## Task history
+
+The server records each field of a task that actually changes (table `task_history`), in the same transaction as the
+change, whichever way it arrived. History is **not synced**: a client asks for one task's when someone opens it, and
+should say it needs a connection when there is none.
+
+`field` is a task field (`title`, `description`, `completed`, `due_date`, `assignee`, `category_id`, `important`,
+`on_top`, `url`, `deleted`), `repeat` (the three repeat fields as `{repeat,every,days}` or `null`), or one of
+`created` (`new` is the title), `moved` (`old` is the list it came from, left out if the caller cannot see it) and
+`ticked` (a repeating task completed: `old` and `new` are the due dates). Show an unknown value as "changed it".
+
+- Nothing is recorded for reordering, reminders, a resend, or an edit that lost to a newer one.
+- One person's edits to a title or notes within 5 minutes are one entry.
+- Anyone who can see the task's list may read it, including what happened before they joined. Otherwise, and for a
+  task that does not exist, `404`.
+- A move makes a new task. A client that moves one sets the unchangeable field `moved_from` (the old task's id) on the
+  copy, and history carries on, only as far back as the caller can see the lists it was in.
+- Entries are removed after a year, and when the task is emptied from the Trash (with those of the tasks it was moved
+  from).
 
 ## `GET /api/admin/users`
 

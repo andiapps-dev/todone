@@ -155,7 +155,7 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" || only == "extras" || only == "move" || only == "devband" {
+	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" || only == "extras" || only == "move" || only == "devband" || only == "history" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
@@ -168,6 +168,8 @@ func main() {
 			twoWindowsScenarios()
 		case "trash":
 			trashScenarios()
+		case "history":
+			historyScenarios()
 		case "helper":
 			helperScenarios()
 		case "live":
@@ -418,15 +420,15 @@ func main() {
 	check(waitJS(ctx, `document.querySelectorAll('ul.tasks > li.task').length === 15`, 5*time.Second), "a task with many subtasks")
 	eval(ctx, `location.hash = location.hash.replace('/z/', '/t/')`, nil) // its details, over the list
 	check(waitJS(ctx, `document.querySelector('.sheet .subs-link')?.innerText.includes('0 of 15 done')`, 3*time.Second), "the details count them all")
-	expandWhen(ctx)
-	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows:not(.assign-rows)'); const r = document.querySelector('.rem-section'); const b = document.querySelector('.sheet-body'); return !!f && !!r && f.getBoundingClientRect().height > 40 && r.getBoundingClientRect().height > 120 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
+	waitDetails(ctx)
+	check(waitJS(ctx, `(() => { const f = document.querySelector('.field-rows:not(.assign-rows)'); const r = document.querySelector('.rem-section'); const b = document.querySelector('.sheet-body'); return !!f && !!r && f.getBoundingClientRect().height > 40 && r.getBoundingClientRect().height > 60 && b.scrollHeight > b.clientHeight; })()`, 3*time.Second), "the sheet scrolls and its due date and reminder rows keep their full height")
 	click(ctx, `document.querySelector('.sheet .subs-link')`)
 	check(waitJS(ctx, `!!document.querySelector('.zoom-head')`, 3*time.Second), "the row goes to the task's page")
 	openTask(ctx, `document.querySelector('ul.tasks > li.task .task-main')`)
 	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('.rem-section') && !!document.querySelector('.due-quick') && !document.querySelector('.when-head')`, 3*time.Second), "a subtask's due date and reminders are on view too")
-	expandWhen(ctx)
-	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('.date-chips .pick-date') && !!document.querySelector('.rem-picker .rem-set')`, 3*time.Second), "a subtask has its own due date and reminder, and says what it belongs to")
 	pickDue(ctx, "2031-05-06")
+	openCustom(ctx)
+	check(waitJS(ctx, `document.querySelector('.parent-link')?.innerText.includes('Eggs') && !!document.querySelector('.date-chips .pick-date') && !!document.querySelector('.rem-picker .rem-set')`, 3*time.Second), "a subtask has its own due date and reminder, and says what it belongs to")
 	click(ctx, `document.querySelector('.rem-picker .rem-set')`)
 	click(ctx, `document.querySelector('.parent-link')`)
 	eval(ctx, `document.querySelector('.sheet .subs-link')?.click()`, nil) // to the parent's own page, where its subtasks are listed (unless it is already behind the details)
@@ -486,7 +488,7 @@ func main() {
 
 	// Quick due date.
 	openTask(ctx, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Salsa'))`)
-	expandWhen(ctx)
+	waitDetails(ctx)
 	click(ctx, `[...document.querySelectorAll('[aria-label="Due date shortcuts"] .chip-btn')].find(b => b.innerText === 'Tomorrow')`)
 	check(waitJS(ctx, `document.querySelector('.due-quick .chip-btn.on')?.innerText === 'Tomorrow' && document.querySelector('.due-quick button[aria-label^="No date"]') !== null`, 3*time.Second), "a due-date shortcut sets the date")
 	click(ctx, `document.querySelector('[aria-label="Close"]')`)
@@ -514,7 +516,7 @@ func main() {
 	check(waitJS(ctx, `document.querySelectorAll('.sheet textarea.notes').length === 1`, 1*time.Second), "there is just the one note")
 	click(ctx, `document.querySelector('.sheet .star-btn')`)
 	check(waitJS(ctx, `document.querySelector('.sheet .star-btn')?.getAttribute('aria-pressed') === 'true'`, 3*time.Second), "the star marks a task Important")
-	expandWhen(ctx)
+	waitDetails(ctx)
 	click(ctx, `[...document.querySelectorAll('[aria-label="Due date shortcuts"] .chip-btn')].find(b => b.innerText === 'Today')`)
 	check(waitJS(ctx, `document.querySelector('.due-quick .chip-btn.on')?.innerText === 'Today'`, 3*time.Second), "due today is set")
 	click(ctx, `document.querySelector('[aria-label="Close"]')`)
@@ -656,6 +658,7 @@ func main() {
 	voiceScenarios()
 	installScenarios()
 	trashScenarios()
+	historyScenarios()
 	helperScenarios()
 	meScenarios()
 	tapLinkScenarios()

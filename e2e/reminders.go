@@ -23,7 +23,7 @@ func setReminder(ctx context.Context, idx, minutes int) {
 // title, which does not depend on where new tasks are put).
 func setReminderOn(ctx context.Context, taskMain string, minutes int) {
 	openTask(ctx, taskMain)
-	expandWhen(ctx)
+	openCustom(ctx)
 	setReminderTime(ctx, minutes)
 	click(ctx, `document.querySelector('.sheet-close')`)
 	waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second)
@@ -37,7 +37,6 @@ func setReminderTime(ctx context.Context, minutes int) {
 		var day string
 		eval(ctx, fmt.Sprintf(`(() => { const d = new Date(Date.now() + %d * 60000); return [d.getHours(), d.getMinutes()] })()`, max(minutes, 0)), &t)
 		eval(ctx, fmt.Sprintf(`(() => { const d = new Date(Date.now() + %d * 60000), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) })()`, max(minutes, 0)), &day)
-		unfold(ctx, "when")
 		var there bool
 		eval(ctx, fmt.Sprintf(`!!document.querySelector('.rem-picker [data-day="%s"]')`, day), &there)
 		if !there {
@@ -127,22 +126,27 @@ func reminderScenarios() {
 	openTask(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Pay bill'))`)
 	check(waitJS(sam, `!document.querySelector('.when-head') && document.querySelectorAll('.rem-row').length === 1 && !document.querySelector('.rem-picker')`, 3*time.Second), "the reminders are on view without opening anything, and the picker is folded away")
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "task sheet with reminders")
-	other := func(label string) {
-		click(sam, fmt.Sprintf(`[...document.querySelectorAll('.presets[aria-label="Other times"] .chip-btn')].find(b => b.innerText === %q)`, label))
+	// add sets one in the popup for the 10th of next month at one of the chip times, with whatever repeat is chosen.
+	add := func(clock int) {
+		openCustom(sam)
+		click(sam, `document.querySelector('.rem-picker [aria-label="Next month"]')`)
+		click(sam, `document.querySelector('.rem-picker .cal-day[data-day$="-10"]')`)
+		click(sam, fmt.Sprintf(`document.querySelectorAll('.rem-picker .time-chips .chip-btn')[%d]`, clock))
+		click(sam, `document.querySelector('.rem-picker .rem-set')`)
 	}
 	repeatEach := func(how string) {
-		expandWhen(sam)
+		openCustom(sam)
 		unfold(sam, "repeat")
 		setSelect(sam, `select[aria-label="Repeat this reminder"]`, how)
 	}
 	day := func(group, name string) {
 		click(sam, fmt.Sprintf(`[...document.querySelectorAll('[aria-label="%s"] .day')].find(b => b.textContent === %q)`, group, name))
 	}
-	expandWhen(sam)
-	other("In 1 day")
-	click(sam, `[...document.querySelectorAll('.presets .chip-btn')].find(b => b.innerText === 'In 1 hour')`)
+	add(0)
+	openRemind(sam)
+	click(sam, whenItem("In 1 hour"))
 	repeatEach("daily")
-	other("In 5 minutes")
+	add(1)
 	check(waitJS(sam, `document.querySelectorAll('.rem-row').length === 4`, 4*time.Second), "a task can have several reminders (the snoozed one and three new ones)")
 	check(waitJS(sam, `[...document.querySelectorAll('.rem-row')].some(li => li.innerText.includes('every day'))`, 3*time.Second), "one of them repeats every day")
 	// Weekly on chosen weekdays, and monthly on chosen days of the month.
@@ -150,21 +154,21 @@ func reminderScenarios() {
 	check(waitJS(sam, `!!document.querySelector('[aria-label="Days of the week"]')`, 3*time.Second), "choosing weekly offers the days of the week")
 	day("Days of the week", "Mon")
 	day("Days of the week", "Wed")
-	other("In 30 minutes")
+	add(1)
 	check(waitJS(sam, `[...document.querySelectorAll('.rem-row')].some(li => li.innerText.includes('every Mon, Wed'))`, 4*time.Second), "a weekly reminder shows the days it repeats on")
 	repeatEach("monthly")
 	check(waitJS(sam, `!!document.querySelector('[aria-label="Days of the month"]') && !document.querySelector('[aria-label="Days of the week"]')`, 3*time.Second), "choosing monthly offers the days of the month instead")
 	day("Days of the month", "1")
 	day("Days of the month", "15")
 	day("Days of the month", "Last day")
-	other("In 1 week")
+	add(2)
 	check(waitJS(sam, `[...document.querySelectorAll('.rem-row')].some(li => li.innerText.includes('monthly on the 1st, 15th and last day'))`, 4*time.Second), "a monthly reminder shows its days, including the last day")
 	// Time zone choice for a repeating reminder.
 	repeatEach("daily")
 	check(waitJS(sam, `!!document.querySelector('select[aria-label="Time zone for this reminder"]')`, 3*time.Second), "a repeating reminder offers a time zone choice")
 	check(waitJS(sam, `document.querySelector('select[aria-label="Time zone for this reminder"]').value === 'follow'`, 2*time.Second), "which follows the person's zone by default")
 	setSelect(sam, `select[aria-label="Time zone for this reminder"]`, "fixed")
-	other("In 1 day")
+	add(3)
 	check(waitJS(sam, `[...document.querySelectorAll('.rem-row')].some(li => li.innerText.includes('every day') && li.innerText.includes('stays on'))`, 4*time.Second), "a reminder tied to a zone says which")
 	check(waitJS(sam, `[...document.querySelectorAll('.rem-row')].filter(li => li.innerText.includes('every Mon, Wed')).every(li => !li.innerText.includes('stays on'))`, 2*time.Second), "while a following one does not")
 	pickDue(sam, "2020-01-02")
@@ -181,7 +185,7 @@ func reminderScenarios() {
 	typeInto(sam, `input[aria-label="New task"]`, "Water plants")
 	check(waitJS(sam, `[...document.querySelectorAll('li.task .title')].some(t => t.textContent === 'Water plants')`, 3*time.Second), "a new task")
 	openTask(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Water plants'))`)
-	expandWhen(sam)
+	openCustom(sam)
 	setReminderTime(sam, 0)
 	click(sam, `document.querySelector('.sheet-close')`)
 	eval(sam, `location.hash = '#/reminders'`, nil)

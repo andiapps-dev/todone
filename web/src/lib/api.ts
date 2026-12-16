@@ -4,6 +4,7 @@
 
 import type { AdminUser } from './admin';
 import type { Change, FieldState } from './types';
+import type { HistoryPage } from './history';
 
 export class AuthError extends Error {
   constructor() {
@@ -231,6 +232,8 @@ export class Api {
   async conflicts(): Promise<ConflictItem[]> {
     return (await this.call<{ conflicts: ConflictItem[] }>('GET', '/api/conflicts')).conflicts;
   }
+  /** What happened to a task, newest first; `before` is the cursor of the page already had (see lib/history.ts). */
+  history = (taskId: string, before = '') => this.call<HistoryPage>('GET', `/api/tasks/${taskId}/history${before ? `?before=${encodeURIComponent(before)}` : ''}`);
   dismissConflict = (id: number) => this.call<void>('POST', `/api/conflicts/${id}/dismiss`);
   logout = () => this.call<void>('POST', '/auth/logout');
 

@@ -379,30 +379,35 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   details sheet. Back returns to the view. The activity feed and the share-sheet "Open it" still open the details.
 - **Due, repeat and reminders on the task sheet** (`TaskSheet.svelte`; mockup `docs/mockups/due-and-reminders.html`).
   Nothing a person needs is folded away, and each job has one place:
-  - *Due*: Today, Tomorrow, This weekend, Next week, and **Pick date…**, which opens ToDone's calendar under the
-    buttons. A date picked that way shows as its own highlighted chip (which opens the calendar again, on that day); *No date* clears it. Someone who can only view the list sees the date as text.
+  - *Due*: Today, Tomorrow, This weekend, Next week, and **Pick date…**, which opens ToDone's calendar in a popup.
+    A date picked that way shows as its own highlighted chip (which opens the calendar again, on that day); *No date*
+    clears it. Someone who can only view the list sees the date as text.
   - *Repeat*: one row that is itself the dropdown (Never, Every day / week / month / year; it reads "Needs a date"
     and is off until the task has a date, since a task repeats from its date). Once it repeats, the number, the weekdays
     and a line saying when it was last done sit right below it, with nothing more to open: one control, not a row that
     opens a dropdown. This is the only thing called Repeat on the sheet; the reminder's own repeat is called "Repeat this reminder".
-  - *Reminders*: always on view with a count, "No reminders yet" when empty, a few quick times (In 1 hour, This evening
-    while it is still before 7 pm, Tomorrow 9 AM), **On the due day** (greyed, saying why, without a due date), and
-    **Pick date & time…**. Tapping a reminder changes it. Adding or changing one says what was set, with Undo, and the
-    same time is never added twice. The same choices are under **Remind me…** in a task's press-and-hold menu.
+  - *Reminders*: always on view with a count, "No reminders yet" when empty, and one **+ Add reminder** button. It opens
+    a **popup** (`ReminderPopup.svelte`), so nothing on the sheet moves: a short list of one-tap times (In 1 hour, This
+    evening while it is still before 7 pm, Tomorrow 9 AM, This weekend, Next week, the day before a due date), **On the
+    due day** (greyed, saying why, without a due date) and **Pick date & time…**, which shows the calendar in the same
+    popup. Tapping a reminder changes it there. Adding or changing one says what was set, with Undo, and the same time
+    is never added twice. **Remind me…** in a task's press-and-hold menu opens the same popup. On a wide screen the
+    popup sits beside what was pressed; Escape closes only the popup.
 - **The picker is ToDone's own** (`ReminderPicker`, `DayCalendar`, `TimePick`), not the phone's: Android Chrome draws
   its date and time picker itself, where the chosen day and AM/PM were hard to make out, and a `datetime-local` field
   saved as soon as its value was complete (a 24-hour clock saved 15:04 while 15:45 was being typed). The chosen day,
   hour, minute and AM/PM are filled solid; a 24-hour device gets 24 hour buttons and no AM/PM; a time that has passed
-  is refused; nothing is saved before the button. The less common quick times, the repeat and its time zone are inside,
-  so a repeat belongs to the one reminder being made and is never left on for the next.
-  Due dates use the same calendar (under *Pick date…*, or as a panel of its own from a drop-down menu; past days are
+  is refused; nothing is saved before the button. Under the calendar are four chip times (9, 12, 3, 6) and **Other…**
+  for the hour and minute buttons; it starts on the next chip time still to come. Repeat and its time zone are folded,
+  and belong to the one reminder being made, so a repeat is never left on for the next.
+  Due dates use the same calendar in the same kind of popup (from *Pick date…* or a drop-down menu; past days are
   allowed there), and the morning summary and quiet hours times the same time buttons (saved on **Save time**). No
   screen uses the phone's own picker.
 - **A reminder "on the due day"** has a clock time (`on_due`, "07:00") instead of a fixed moment. The apps keep its
   `remind_at` equal to the task's due date at that time, in the person's zone, so the server only ever sees an ordinary
   one-off time and nothing server-side changed except accepting the field. The default clock time is the person's
   **morning summary time** (`/api/settings`, `digestTime`), remembered on the device for offline use (`lib/morning.ts`,
-  07:00 until one is seen). Another time (7 PM, say) is chosen in the time buttons that the **On the due day…** chip opens
+  07:00 until one is seen). Another time (7 PM, say) is chosen in the time buttons that **On the due day…** in the popup shows
   (it starts at the morning time; Set reminder sets it). A weekly task with one of these gives a weekly reminder on its due day, as long as it is ticked
   (the date moves on tick); for one that fires every week whether or not it is ticked, use Pick date & time… with
   *Repeat* instead. `remind_at` is re-fitted by the engine whenever the date can have changed: setting or
@@ -479,6 +484,14 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   who last wrote it and when, so "Completed by" / "Last changed by" and the
   recent-activity list are computed on the device. Limit: only the latest value of
   each field is known (check then uncheck shows once).
+- **A task's History** is the full record, and is the server's (`store/history.go`, `task_history`): written inside
+  `pushList` by comparing the task before and after the merge, so a resend or a losing edit records nothing. It is
+  fetched when opened (`HistoryPopup.svelte`, `lib/history.ts`) and never stored on a device, so someone removed from a
+  list keeps no copy and older apps are unaffected. It therefore needs a connection and says so: "You're offline"
+  (nothing asked), "Couldn't load history" with Try again, and it loads by itself on reconnecting. A move is a new
+  task, tied to the old one by `moved_from`; reading follows the chain while the person can see each list. Kept a year,
+  and erased with the task when the Trash is emptied. Not copied to dev by the seeding tool. Reminders are private and
+  are not recorded.
 
 ## Reminders in depth
 

@@ -5,7 +5,17 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
-## [1.25.0] — 2026-12-15 — Say when in more ways, and a tidier reminder picker
+## [1.26.0] — 2026-12-16 — A task's history
+
+- **See everything that happened to a task.** **History**, at the bottom of a task's details, lists who created,
+  renamed, ticked, assigned, moved or deleted it and who changed its date or notes, with when and what it was before.
+  It starts from this release: earlier changes were never kept.
+- It comes from the server when you open it, so it needs a connection, and says so when there is none. It loads by
+  itself when you're back.
+- History is kept for a year, and goes when the task is emptied from the Trash. Reminders are yours alone and are not
+  in it.
+
+## [1.25.0] — 2026-12-15 — Say when in more ways, and reminders in a popup
 
 - **Say when in more ways.** Typing or dictating a task now understands **next week**, **next month**, **this weekend**,
   **in 3 months**, parts of the day (**tomorrow morning**, **Friday evening**, or **evening at 7**), **on the 1st**,
@@ -15,10 +25,12 @@ versions below group the history (`git log`) into releases after the fact.
   means 9:00 AM), the preview says what was assumed, and a dictated task gets a "To review" note. Short forms such as
   "tmrw" or "eow" are deliberately not understood, and things that only look like dates ("buy 2 may flowers", "first
   Monday of the month") are left as written. The Help page lists examples.
-- **A tidier reminder picker.** After you choose **Pick date & time…**, you see one row with the time that will be set,
-  a **Repeat** row and the **Set reminder** button. The calendar and time open when you tap the time row, and the repeat
-  and time zone options when you tap Repeat, so the sheet no longer needs scrolling. Editing an existing reminder opens
-  both. Due dates are unchanged.
+- **Reminders and dates open in a popup.** A task no longer grows a calendar inside itself. **+ Add reminder** opens a
+  small popup with one-tap times (in 1 hour, this evening, tomorrow 9 AM, this weekend, next week, on the due day);
+  **Pick date & time…** shows the calendar there, with 9, 12, 3 and 6 o'clock as one tap and **Other…** for anything
+  else. **Remind me…** in the press-and-hold menu, changing a reminder, and **Pick date…** for a due date work the same
+  way. The "in 5 minutes", "in 30 minutes", "in 1 day" and "in 1 week" shortcuts are gone.
+- **Removing a reminder or a task's link is a trash can**, not an ✕, so it can't be mistaken for Close.
 
 ## [1.24.0] — 2026-12-15 — Pick dates and times the same way everywhere
 

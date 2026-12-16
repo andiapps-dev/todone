@@ -106,6 +106,9 @@ var Schemas = map[string]map[string]FieldSpec{
 		"position":     {Required: true, Validate: position},
 		"deleted":      {Validate: boolean},
 		"trashed":      {Validate: boolean}, // see the list's: deleted by a person, so it is in the Trash
+		// Set on the copy that moving a task makes (a task's list and parent never change, so a move is a new task):
+		// the id of the task it was, so its history carries on (see store.History).
+		"moved_from": {Immutable: true, Validate: uuid},
 	},
 	// A category belongs to a list. Only editors and the owner change them: it is how the list is organised, which
 	// a helper or viewer may not change. Deleting one leaves its tasks pointing at it; they simply show no category.
@@ -156,7 +159,7 @@ var Schemas = map[string]map[string]FieldSpec{
 		"icon":               {Validate: str(0, 8)},
 		"done_mode":          {Validate: oneOf(DoneModes)},
 		"hide_done_subtasks": {Validate: boolean},
-		"group_by_category":  {Validate: boolean}, // this person has the list shown in sections by category (absent = yes, if it has any)
+		"group_by_category":  {Validate: boolean},           // this person has the list shown in sections by category (absent = yes, if it has any)
 		"none_after":         {Validate: intBetween(0, 30)}, // how many categories this person has before the "No category" section (absent = none: it is first)
 	},
 }
@@ -172,7 +175,7 @@ var HelperTaskFields = map[string]bool{"completed": true, "assignee": true, "due
 // HelperDeniedTaskFields are the task fields a helper may not write (see HelperTaskFields).
 var HelperDeniedTaskFields = map[string]bool{
 	"list_id": true, "parent_id": true, "title": true, "important": true, "on_top": true, "category_id": true, "url": true, "repeat": true, "repeat_every": true,
-	"repeat_days": true, "position": true, "deleted": true, "trashed": true,
+	"repeat_days": true, "position": true, "deleted": true, "trashed": true, "moved_from": true,
 }
 
 // HelperRefusal reports why a helper may not make c to an existing task, or "" if they may.

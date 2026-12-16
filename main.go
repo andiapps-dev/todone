@@ -175,6 +175,11 @@ func main() {
 			if n, err := st.PurgeTokens(ctx); err == nil && n > 0 {
 				slog.Info("removed unused connection codes", "count", n)
 			}
+			if n, err := st.PurgeHistory(ctx); err != nil {
+				slog.Error("purging old task history failed", "err", err)
+			} else if n > 0 {
+				slog.Info("removed task history older than a year", "count", n)
+			}
 			if n, err := st.PurgeTrash(ctx); err != nil {
 				slog.Error("purging the trash failed", "err", err)
 			} else if n > 0 {

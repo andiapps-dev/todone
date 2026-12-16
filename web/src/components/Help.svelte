@@ -74,6 +74,7 @@
       <li><b>Viewer</b>: {ROLE_HELP.viewer}</li>
       <li>To give someone a task, open it and choose <b>Assigned to</b>.</li>
       <li><b>Recent activity</b> shows who changed what: in the account menu for every list, or in a list's <b>⋯</b> menu for that one.</li>
+      <li><b>History</b>, at the bottom of a task's details, shows every change to that task: who, when, and what it was before. It needs a connection.</li>
     </ul>
   </details>
 

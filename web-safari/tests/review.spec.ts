@@ -45,8 +45,8 @@ for (const scheme of ['light', 'dark'] as const) {
     const name = await newList(page, ['Milk', 'Eggs', 'Call the dentist', 'Renew passport']);
     await row(page, 'Eggs').locator('.task-main').click();
     await page.locator('.date-chips .pick-date').click();
-    await page.locator('.date-chips [aria-label="Previous month"]').click();
-    await page.locator('.date-chips .cal-day').nth(10).click();
+    await page.locator('.sheet.popup [aria-label="Previous month"]').click();
+    await page.locator('.sheet.popup .cal-day').nth(10).click();
     await page.locator('.sheet-close').click();
     await row(page, 'Milk').locator('input.check').click();
     await shot('list');
@@ -55,6 +55,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape');
     await row(page, 'Call the dentist').locator('.task-main').click();
     await shot('task-details');
+    await page.getByRole('button', { name: '+ Add reminder' }).click().catch(() => {});
+    await shot('reminder-popup');
     await page.getByRole('button', { name: /Pick date & time/ }).click().catch(() => {});
     await shot('reminder-picker');
     await page.keyboard.press('Escape');

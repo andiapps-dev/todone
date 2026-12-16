@@ -189,3 +189,27 @@ describe('putting something open under a task that was finished', () => {
     expect(e.task(t.before)!.completed).toBe(false);
   });
 });
+
+// The server carries a task's history over a move by the name the copy gives of the task it was (see store.History).
+describe('a move says which task it was', () => {
+  const movedFrom = (e: Engine, id: string) => [...(e as unknown as { rows: Map<string, { id: string; fields: Record<string, { value: unknown }> }> }).rows.values()].find((r) => r.id === id)!.fields.moved_from?.value;
+
+  it('for the task and everything under it, between lists and within one', async () => {
+    const e = await offline();
+    const t = plan(e);
+    const nested = e.moveUnder(t.dayOf, t.other);
+    expect(movedFrom(e, nested.id)).toBe(t.dayOf);
+    expect(e.descendants(nested.id).map((d) => movedFrom(e, d.id)).sort()).toEqual([t.atHome, t.pies, t.napkins].sort());
+    const elsewhere = e.createList('Elsewhere');
+    const moved = e.moveTask(nested.id, elsewhere);
+    expect(movedFrom(e, moved.id)).toBe(nested.id);
+  });
+
+  it('but a duplicate is a new task', async () => {
+    const e = await offline();
+    const t = plan(e);
+    const { id } = e.duplicate(t.party);
+    expect(movedFrom(e, id)).toBeUndefined();
+    expect(e.descendants(id).map((d) => movedFrom(e, d.id)).filter(Boolean)).toEqual([]);
+  });
+});

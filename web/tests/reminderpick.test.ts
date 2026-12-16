@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReminderEntry } from '../src/lib/engine';
-import { defaultWhen, from12, hasPassed, monthGrid, quickTimes, sameReminder, to12 } from '../src/lib/reminderpick';
+import { defaultWhen, from12, hasPassed, monthGrid, popupTimes, quickTimes, sameReminder, to12 } from '../src/lib/reminderpick';
 import { dueAt } from '../src/lib/when';
 
 const at = (day: string, clock: string) => dueAt(day, clock)!;
@@ -28,9 +28,11 @@ describe('the time', () => {
     expect(from12(3, 45, true)).toBe('15:45');
   });
 
-  it('starts at the next whole hour, over midnight too', () => {
+  it('starts on the next of the chip times, or 9 AM tomorrow', () => {
+    expect(defaultWhen(new Date(2026, 11, 15, 8, 0).getTime())).toEqual({ day: '2026-12-15', clock: '09:00' });
     expect(defaultWhen(new Date(2026, 11, 15, 14, 20).getTime())).toEqual({ day: '2026-12-15', clock: '15:00' });
-    expect(defaultWhen(new Date(2026, 11, 15, 23, 20).getTime())).toEqual({ day: '2026-12-16', clock: '00:00' });
+    expect(defaultWhen(new Date(2026, 11, 15, 18, 0).getTime())).toEqual({ day: '2026-12-16', clock: '09:00' });
+    expect(defaultWhen(new Date(2026, 11, 31, 23, 20).getTime())).toEqual({ day: '2027-01-01', clock: '09:00' });
   });
 
   it('counts an earlier minute as passed, but not this one', () => {
@@ -63,5 +65,20 @@ describe('the same reminder twice', () => {
 
   it('leaves reminders that follow the due date alone', () => {
     expect(sameReminder([entry({ onDue: '09:00' })], at('2031-05-04', '09:00'), '', [])).toBeUndefined();
+  });
+});
+
+describe('the popup list', () => {
+  const at = (d: number, h: number) => new Date(2026, 11, d, h, 0).getTime();
+  const ids = (now: number, today: string, due: string | null) => popupTimes(now, today, due).map((c) => c.id);
+
+  it('offers soon, then the weekend and next week, then the day before a due date', () => {
+    expect(ids(at(15, 10), '2026-12-15', null)).toEqual(['1h', 'evening', 'tomorrow', 'weekend', 'monday']);
+    expect(ids(at(15, 10), '2026-12-15', '2026-12-20')).toEqual(['1h', 'evening', 'tomorrow', 'weekend', 'monday', 'due-1']);
+  });
+
+  it('does not offer the same moment twice, or one that has gone', () => {
+    expect(ids(at(18, 10), '2026-12-18', null)).toEqual(['1h', 'evening', 'tomorrow', 'monday']); // Friday: the weekend is tomorrow
+    expect(ids(at(19, 20), '2026-12-19', null)).toEqual(['1h', 'tomorrow', 'monday']); // Saturday night
   });
 });

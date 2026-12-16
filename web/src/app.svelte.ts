@@ -120,8 +120,12 @@ class App {
 
   /** The task whose quick actions are open (press and hold, or right-click, on a row). */
   actionsFor: string | null = $state(null);
-  /** The calendar asked for from a drop-down menu (see DateMenu), and what to do with the day picked. */
-  datePick: { title: string; onpick: (day: string) => void } | null = $state(null);
+  /** The calendar popup asked for from a "Pick date…" button or menu item, and what to do with the day picked. */
+  datePick: { title: string; value?: string; at?: DOMRect; onpick: (day: string) => void } | null = $state(null);
+  /** The reminder popup: for which task, the reminder being changed (if any), and what it was opened from. */
+  picker: { taskId: string; edit?: ReminderEntry; at?: DOMRect } | null = $state(null);
+  /** The history popup: of which task, and what it was opened from. */
+  historyFor: { taskId: string; at?: DOMRect } | null = $state(null);
   /** Picking several tasks to act on at once; `selected` holds their ids. */
   selecting = $state(false);
   selected: string[] = $state([]);
