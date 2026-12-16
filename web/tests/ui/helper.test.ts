@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HELPER_TASK_FIELDS } from '../../src/lib/schema';
 import { boot } from './harness';
+import { remind } from './pick';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -284,7 +285,7 @@ describe('the details of a task, as a helper', () => {
   it('can set their own reminders, like anyone on the list', async () => {
     await asRole('helper');
     await open(DISHES);
-    await ui.clickText('.presets[aria-label="Remind me"] .chip-btn', 'In 1 hour');
+    await remind(ui, 'In 1 hour');
     expect(ui.app.engine!.reminderEntries(DISHES)).toHaveLength(1);
   });
 

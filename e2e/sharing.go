@@ -38,36 +38,53 @@ func sessionAs(token, userAgent string) (context.Context, func()) {
 	return ctx, func() { c3(); c2(); c1() }
 }
 
-// expandWhen opens the reminders' picker (the other quick times, a calendar, a time, repeat and time zone). The due
-// date, repeat and reminders are always on view; only the picker is opened on request, and it closes once a reminder is set.
-func expandWhen(ctx context.Context) {
+// waitDetails waits for a task's details: the due date, repeat and reminders are always on view there.
+func waitDetails(ctx context.Context) {
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-section`, chromedp.ByQuery)), "the due date and reminders section")
-	eval(ctx, `(() => { if (document.querySelector('.rem-picker')) return; const b = [...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(x => x.innerText.startsWith('Pick date')); if (b) b.click(); })()`, nil)
+}
+
+// openRemind opens the reminder popup from a task's details (its short list of times), unless it is already up.
+func openRemind(ctx context.Context) {
+	waitDetails(ctx)
+	eval(ctx, `(() => { if (!document.querySelector('.rem-popup')) document.querySelector('.add-reminder').click() })()`, nil)
+	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-popup`, chromedp.ByQuery)), "the reminder popup")
+}
+
+// whenItem is one line of the popup's list, as a JavaScript expression.
+func whenItem(text string) string {
+	return fmt.Sprintf(`[...document.querySelectorAll('.rem-popup .when-item')].find(b => b.innerText.startsWith(%q))`, text)
+}
+
+// openCustom goes on to the popup's calendar, time and repeat options.
+func openCustom(ctx context.Context) {
+	openRemind(ctx)
+	eval(ctx, `(() => { if (!document.querySelector('.rem-picker')) document.querySelector('.rem-popup .when-item.more').click() })()`, nil)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`.rem-picker`, chromedp.ByQuery)), "the reminder picker")
 }
 
-// unfold opens one of the picker's folded rows ("when" for the calendar and time, "repeat" for the repeat options),
-// the way a person taps it; one that is already open is left alone.
+// unfold opens the picker's folded row ("repeat"), the way a person taps it; one already open is left alone.
 func unfold(ctx context.Context, which string) {
 	eval(ctx, fmt.Sprintf(`(() => { const b = document.querySelector('.rem-picker [data-fold="%s"]'); if (b && b.getAttribute('aria-expanded') === 'false') b.click(); })()`, which), nil)
 }
 
 // pickDue picks a task's due date from its "Pick date…" calendar, turning to the month first.
 func pickDue(ctx context.Context, day string) {
-	eval(ctx, `(() => { if (!document.querySelector('.date-chips .cal')) document.querySelector('.date-chips .pick-date').click() })()`, nil)
+	eval(ctx, `(() => { if (!document.querySelector('.sheet.popup .cal')) document.querySelector('.date-chips .pick-date').click() })()`, nil)
 	for range 200 {
 		var at string // "" when the day is on show, otherwise which way to turn
-		eval(ctx, fmt.Sprintf(`(() => { if (document.querySelector('.date-chips [data-day="%[1]s"]')) return ''; return '%[1]s' < document.querySelector('.date-chips [data-day]').dataset.day ? 'Previous' : 'Next' })()`, day), &at)
+		eval(ctx, fmt.Sprintf(`(() => { if (document.querySelector('.sheet.popup [data-day="%[1]s"]')) return ''; return '%[1]s' < document.querySelector('.sheet.popup [data-day]').dataset.day ? 'Previous' : 'Next' })()`, day), &at)
 		if at == "" {
 			break
 		}
-		click(ctx, fmt.Sprintf(`document.querySelector('.date-chips [aria-label="%s month"]')`, at))
+		click(ctx, fmt.Sprintf(`document.querySelector('.sheet.popup [aria-label="%s month"]')`, at))
 	}
-	click(ctx, fmt.Sprintf(`document.querySelector('.date-chips [data-day="%s"]')`, day))
+	click(ctx, fmt.Sprintf(`document.querySelector('.sheet.popup [data-day="%s"]')`, day))
 }
 
 // pickTime presses the hour and minute buttons inside `within`, on whichever clock the browser writes.
 func pickTime(ctx context.Context, within string, hour, minute int) {
+	// The common times are chips; the hour and minute buttons are behind "Other…".
+	eval(ctx, fmt.Sprintf(`(() => { const b = document.querySelector('%s .other-time'); if (b && b.getAttribute('aria-expanded') === 'false') b.click(); })()`, within), nil)
 	eval(ctx, fmt.Sprintf(`(() => { const half = [...document.querySelectorAll('%s .ampm .pick')]; if (half.length) half[%d].click(); })()`, within, hour/12), nil)
 	var twelve bool
 	eval(ctx, fmt.Sprintf(`!!document.querySelector('%s .ampm')`, within), &twelve)

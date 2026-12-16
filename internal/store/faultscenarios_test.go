@@ -329,3 +329,60 @@ func TestFaultsInTickingAndReminders(t *testing.T) {
 		}
 	}, false)
 }
+
+func TestFaultsInTaskHistory(t *testing.T) {
+	requireDB(t)
+	// A move, a joined edit, an edit taken back and a tick: every statement that writes history.
+	sweepFaults(t, "history, writing", func() func(*Store) error {
+		w := newFaultWorld(t)
+		moved := newID()
+		return func(s *Store) error {
+			c := w.d.task(moved, w.list, "milk", "X", nil)
+			c.Fields["moved_from"] = merge.FieldState{Value: jv(w.task), Stamp: w.d.clock.Now()}
+			for _, cs := range [][]merge.Change{
+				{c, w.d.change(merge.TypeTask, w.task, "deleted", true)},
+				{w.d.change(merge.TypeTask, moved, "description", "a")},
+				{w.d.change(merge.TypeTask, moved, "description", "ab")},
+				{w.d.change(merge.TypeTask, moved, "description", "")},
+			} {
+				if _, err := s.Push(ctx, w.editor.ID, cs); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}, true)
+
+	moved := func() (*faultWorld, string) {
+		w := newFaultWorld(t)
+		id := newID()
+		c := w.d.task(id, w.list, "milk", "X", nil)
+		c.Fields["moved_from"] = merge.FieldState{Value: jv(w.task), Stamp: w.d.clock.Now()}
+		mustOK(t, push(t, w.s, w.owner, c, w.d.change(merge.TypeTask, w.task, "deleted", true), w.d.change(merge.TypeTask, id, "assignee", w.editor.ID)))
+		return w, id
+	}
+	sweepFaults(t, "history, reading and tidying", func() func(*Store) error {
+		w, id := moved()
+		return func(s *Store) error {
+			h, err := s.History(ctx, w.editor.ID, id, "")
+			if err != nil {
+				return err
+			}
+			if _, err := s.History(ctx, w.editor.ID, id, fmt.Sprintf("%d.%d", h.Entries[0].At.UnixMicro(), h.Entries[0].ID)); err != nil {
+				return err
+			}
+			_, err = s.PurgeHistory(ctx)
+			return err
+		}
+	}, true)
+
+	sweepFaults(t, "history, emptying the trash", func() func(*Store) error {
+		w, id := moved()
+		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeTask, id, "deleted", true, "trashed", true)))
+		return func(s *Store) error {
+			s.now = func() time.Time { return time.Now().AddDate(1, 0, 0) }
+			_, err := s.PurgeTrash(ctx)
+			return err
+		}
+	}, false)
+}

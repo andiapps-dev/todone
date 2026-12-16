@@ -189,6 +189,7 @@ func (s *Server) Handler() http.Handler {
 	admin("GET /api/admin/users", s.adminUsers)
 	admin("POST /api/admin/users/{id}/revoke", s.adminRevoke)
 	admin("POST /api/admin/users/{id}/restore", s.adminRestore)
+	api("GET /api/tasks/{id}/history", s.taskHistory)
 	api("GET /api/conflicts", s.conflicts)
 	api("POST /api/conflicts/{id}/dismiss", s.dismissConflict)
 
@@ -383,6 +384,8 @@ func storeErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusNotFound, "not found")
 	case errors.Is(err, store.ErrForbidden):
 		writeErr(w, http.StatusForbidden, "forbidden")
+	case errors.Is(err, store.ErrBadRequest):
+		writeErr(w, http.StatusBadRequest, err.Error())
 	default:
 		slog.Error("store", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
@@ -526,6 +529,19 @@ func (s *Server) unshare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// taskHistory is what happened to one task. It is asked for when someone opens History, and never synced.
+func (s *Server) taskHistory(w http.ResponseWriter, r *http.Request) {
+	if !validIDs(w, r.PathValue("id")) {
+		return
+	}
+	h, err := s.store.History(r.Context(), auth.User(r.Context()).ID, r.PathValue("id"), r.URL.Query().Get("before"))
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
 }
 
 func (s *Server) conflicts(w http.ResponseWriter, r *http.Request) {

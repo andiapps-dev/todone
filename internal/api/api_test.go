@@ -100,8 +100,17 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	if testStore == nil {
 		t.Skip("no test database configured")
 	}
-	if _, err := rawDB.Exec(`TRUNCATE sessions, conflicts, entities, list_members, lists, users CASCADE`); err != nil {
-		t.Fatal(err)
+	// A nudge still being sent for the previous test reads these tables, and Postgres may then call it a deadlock and
+	// cancel the TRUNCATE rather than the read. It is over in moments, so try again.
+	for try := 1; ; try++ {
+		_, err := rawDB.Exec(`TRUNCATE sessions, conflicts, entities, list_members, lists, users CASCADE`)
+		if err == nil {
+			break
+		}
+		if try == 5 || !strings.Contains(err.Error(), "deadlock detected") {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	var o envOpts
 	if len(opts) > 0 {
@@ -672,5 +681,38 @@ func TestEventsKeepaliveCleanupAndLimit(t *testing.T) {
 	if r := sam.do("GET", "/api/events", nil); r.code != 429 {
 		// do() would block on a live stream, so only reach here if refused.
 		t.Fatalf("stream %d: %d, want 429", maxStreamsUser+1, r.code)
+	}
+}
+
+func TestTaskHistoryOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	sam, kim := e.signIn("sam"), e.signIn("kim")
+	list := sam.newList("L")
+	task := sam.addTask(list, "Dinner")
+	sam.push(sam.change("task", task, "title", "Supper"))
+
+	var got store.HistoryResult
+	r := sam.do("GET", "/api/tasks/"+task+"/history", nil)
+	if r.code != 200 {
+		t.Fatalf("history: %d", r.code)
+	}
+	r.json(t, &got)
+	if len(got.Entries) != 2 || got.Entries[0].Field != "title" || got.Entries[0].Name != "Sam" {
+		t.Errorf("entries: %+v", got.Entries)
+	}
+	for path, want := range map[string]int{
+		"/api/tasks/" + task + "/history?before=nonsense": 400,
+		"/api/tasks/not-an-id/history":                    404,
+		"/api/tasks/" + newID() + "/history":              404,
+	} {
+		if r := sam.do("GET", path, nil); r.code != want {
+			t.Errorf("%s: %d, want %d", path, r.code, want)
+		}
+	}
+	if r := kim.do("GET", "/api/tasks/"+task+"/history", nil); r.code != 404 {
+		t.Errorf("a stranger: %d", r.code)
+	}
+	if r := e.raw("", "GET", "/api/tasks/"+task+"/history", nil); r.code != 401 {
+		t.Errorf("signed out: %d", r.code)
 	}
 }

@@ -140,6 +140,16 @@ func (s *Store) purgeList(ctx context.Context, listID string, cutoff time.Time) 
 		return 0, nil
 	}
 
+	var tasksGone []string
+	for _, e := range all {
+		if e.typ == merge.TypeTask && gone[e.typ+"/"+e.id] {
+			tasksGone = append(tasksGone, e.id)
+		}
+	}
+	if err := eraseHistory(ctx, tx, tasksGone); err != nil {
+		return 0, err
+	}
+
 	newVersion := version + 1
 	stamp := s.srv.Now()
 	count := 0

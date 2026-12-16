@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { boot } from './harness';
-import { pickDue, setReminderAt, unfold } from './pick';
+import { openRemind, openRepeat, pickDue, remind, setReminderAt } from './pick';
 
 let ui: Awaited<ReturnType<typeof boot>>;
 afterEach(() => {
@@ -209,10 +209,11 @@ describe('due date', () => {
 describe('reminders', () => {
   it('are added from a shortcut, listed, and removed', async () => {
     await openFirst();
-    const first = ui.$$('.presets[aria-label="Remind me"] .chip-btn')[0];
-    expect(first).toBeTruthy();
+    await openRemind(ui);
+    const first = ui.$('.rem-popup .when-item')!;
+    expect(first.querySelector('span')!.textContent).toBe('In 1 hour');
     await ui.click(first);
-    expect(first.textContent).toBe('In 1 hour');
+    expect(ui.$('.rem-popup')).toBeNull();
     expect(ui.$$('.rem-row')).toHaveLength(1);
     expect(ui.$('.rem-row')!.textContent).toContain('🔔');
     expect(ui.text()).toContain('Reminder set');
@@ -224,9 +225,8 @@ describe('reminders', () => {
   it('are added at a picked time, only once Set is pressed', async () => {
     await openFirst();
     expect(ui.$('.rem-picker')).toBeNull();
-    await ui.clickText('.presets[aria-label="Remind me"] .chip-btn', 'Pick date & time');
-    expect(ui.$('.rem-picker [data-day]')).toBeNull(); // the calendar waits behind the date row
-    await unfold(ui, 'when');
+    await remind(ui, 'Pick date & time');
+    await ui.click(ui.$('.rem-picker .other-time'));
     await ui.click(ui.$('.rem-picker [data-hour="9"]'));
     await ui.click(ui.$('.rem-picker [data-minute="30"]'));
     expect(ui.$$('.rem-row')).toHaveLength(0);
@@ -238,9 +238,9 @@ describe('reminders', () => {
 
   it('can repeat daily, weekly on chosen days, and monthly on chosen days', async () => {
     await openFirst();
-    await ui.clickText('.presets[aria-label="Remind me"] .chip-btn', 'Pick date & time');
+    await remind(ui, 'Pick date & time');
     expect(ui.$('select[aria-label="Repeat this reminder"]')).toBeNull(); // folded until asked for
-    await unfold(ui, 'repeat');
+    await openRepeat(ui);
     const repeat = () => ui.$<HTMLSelectElement>('select[aria-label="Repeat this reminder"]')!;
     const choose = async (v: string) => {
       repeat().value = v;
@@ -262,9 +262,9 @@ describe('reminders', () => {
     await setReminderAt(ui, '2031-05-04', '09:00');
     expect(ui.$('.rem-row')!.textContent).toMatch(/month|last/i);
     // the repeat belongs to that one reminder: it is not carried to the next
-    await ui.clickText('.presets[aria-label="Remind me"] .chip-btn', 'In 1 hour');
-    await ui.clickText('.presets[aria-label="Remind me"] .chip-btn', 'Pick date & time');
-    await unfold(ui, 'repeat');
+    await remind(ui, 'In 1 hour');
+    await remind(ui, 'Pick date & time');
+    await openRepeat(ui);
     expect(repeat().value).toBe('');
     expect(ui.$('.day-picker')).toBeNull();
     expect(ui.$$('.rem-row')).toHaveLength(2);

@@ -14,7 +14,8 @@
   // visible and usable). On a phone, or when not docked, it is the usual bottom sheet over a dimmed page.
   // `at`: the thing this was opened from. On a wide screen the sheet then sits beside it, as a menu.
   // `roomy`: what is in it needs more width than a menu does (choosing where to move something).
-  let { title = '', onclose, children, dock = false, at, roomy = false }: { title?: string; onclose: () => void; children: Snippet; dock?: boolean; at?: DOMRect; roomy?: boolean } = $props();
+  // `popup`: a small card in the middle of the screen (beside `at` on a wide one), over whatever else is open.
+  let { title = '', onclose, children, dock = false, at, roomy = false, popup = false }: { title?: string; onclose: () => void; children: Snippet; dock?: boolean; at?: DOMRect; roomy?: boolean; popup?: boolean } = $props();
 
   const query = typeof matchMedia === 'function' ? matchMedia(WIDE_QUERY) : null;
   let wide = $state(query?.matches ?? false);
@@ -33,7 +34,9 @@
     const settle = (): void => {
       const w = box!.offsetWidth;
       const h = box!.offsetHeight;
-      place = { top: Math.max(8, Math.min(at.top, window.innerHeight - h - 8)), left: Math.max(8, Math.min(at.right - w - 40, window.innerWidth - w - 8)) };
+      const top = popup ? at.bottom + 6 : at.top;
+      const left = popup ? at.left : at.right - w - 40;
+      place = { top: Math.max(8, Math.min(top, window.innerHeight - h - 8)), left: Math.max(8, Math.min(left, window.innerWidth - w - 8)) };
     };
     settle();
     if (typeof ResizeObserver !== 'function') return;
@@ -92,16 +95,26 @@
     }
   }
 
+  // With a popup up, Escape closes only the popup. It takes the key on the way down, so nothing underneath sees it:
+  // asking "is something on top of me?" afterwards fails in a real browser, where the popup can be gone by then.
+  function popupEscape(e: KeyboardEvent): void {
+    if (!popup || e.key !== 'Escape' || open.at(-1) !== box) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onclose();
+  }
+
   function key(e: KeyboardEvent): void {
-    if (e.key === 'Escape') onclose();
-    else if (e.key === 'Tab') trap(e);
+    if (e.key === 'Escape') {
+      if (!popup) onclose();
+    } else if (e.key === 'Tab') trap(e);
   }
 </script>
 
-<svelte:window onkeydown={key} />
+<svelte:window onkeydown={key} onkeydowncapture={popupEscape} />
 
-{#if !docked}<div class="sheet-backdrop" class:clear={popover} onclick={onclose} role="presentation"></div>{/if}
-<div bind:this={box} class="sheet" class:docked class:popover class:roomy style:top={popover ? `${place.top}px` : undefined} style:left={popover ? `${place.left}px` : undefined} role="dialog" aria-modal={docked ? undefined : 'true'} aria-label={title || 'Details'}>
+{#if !docked}<div class="sheet-backdrop" class:clear={popover} class:over={popup} onclick={onclose} role="presentation"></div>{/if}
+<div bind:this={box} class="sheet" class:docked class:popover class:roomy class:popup style:top={popover ? `${place.top}px` : undefined} style:left={popover ? `${place.left}px` : undefined} role="dialog" aria-modal={docked ? undefined : 'true'} aria-label={title || 'Details'}>
   <div class="sheet-grab" aria-hidden="true"></div>
   <button class="sheet-close" aria-label="Close" onclick={onclose}>✕</button>
   <div class="sheet-body">

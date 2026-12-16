@@ -121,7 +121,8 @@ func liveUpdateScenarios() {
 		must(chromedp.Run(kim, chromedp.WaitVisible(`textarea.notes`, chromedp.ByQuery)), "Kim opens the task's details")
 		click(kim, `[...document.querySelectorAll('.due-quick .chip-btn')].find(b => b.innerText === 'Today')`)
 		time.Sleep(1500 * time.Millisecond)
-		click(kim, `[...document.querySelectorAll('.presets[aria-label="Remind me"] .chip-btn')].find(b => b.innerText === 'In 1 hour')`)
+		openRemind(kim)
+		click(kim, whenItem("In 1 hour"))
 		eval(kim, `(() => { const t = document.querySelector('textarea.notes'); t.value = 'Remember photo IDs'; t.dispatchEvent(new Event('change', {bubbles: true})) })()`, nil)
 		check(waitJS(kim, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 10*time.Second), "Kim's reminder and note are sent")
 		// give Sam's screen time to hear about it and redraw, and to keep redrawing

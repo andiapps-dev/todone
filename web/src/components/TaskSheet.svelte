@@ -4,12 +4,9 @@
   import { app } from '../app.svelte';
   import type { Task } from '../lib/engine';
   import { ago } from '../lib/activity';
-  import { quickTimes } from '../lib/reminderpick';
   import { describeRepeat, WEEKDAYS } from '../lib/repeat';
   import { describeDay, describeWhen } from '../lib/when';
-  import ReminderPicker from './ReminderPicker.svelte';
-  import TimePick from './TimePick.svelte';
-  import { clockLabel, lastMorning, loadMorning } from '../lib/morning';
+  import { clockLabel, loadMorning } from '../lib/morning';
   import { onMount } from 'svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
@@ -69,12 +66,6 @@
     app.version;
     return e().reminderEntries(task.id);
   });
-  let customOpen = $state(false);
-  /** The reminder being changed, if any. */
-  let editing = $state<string | null>(null);
-  let editClock = $state('');
-  /** The morning summary time: what "On the due day" means for this person. */
-  let morning = $state(lastMorning());
   /** The list's categories, and the one this task is in (the task is the one given; its category can change under it). */
   const cats = $derived.by(() => {
     app.version;
@@ -84,18 +75,10 @@
     app.version;
     return e().categoryOf(task)?.id ?? '';
   });
+  // "On the due day" means the morning summary time: fetched now, so it is remembered for when there is no connection.
   onMount(() => {
-    void loadMorning(app.api).then((t) => (morning = t));
+    void loadMorning(app.api);
   });
-  const quick = $derived(quickTimes(app.nowMs, today));
-  let dueClock = $state('');
-  let dueDayOpen = $state(false);
-  function edit(id: string, onDue: string): void {
-    editing = editing === id ? null : id;
-    editClock = onDue;
-    customOpen = false;
-    dueDayOpen = false;
-  }
   /** Whether this task's own page is the one showing behind (or beside) these details. */
   const hereZoomed = $derived(app.shownZoom === task.id);
 
@@ -201,7 +184,7 @@
       <a class="link-open" href={task.url} target={isWebLink(task.url) ? '_blank' : undefined} rel="noopener noreferrer" title={task.url}>
         <span aria-hidden="true">🔗</span><span class="link-host">{linkLabel(task.url)}</span><span class="link-full dim small">{task.url}</span>
       </a>
-      {#if canEdit}<button type="button" class="icon-btn small" aria-label="Remove the link" onclick={() => app.run(() => e().setUrl(task.id, null))}>✕</button>{/if}
+      {#if canEdit}<button type="button" class="icon-btn small danger" aria-label="Remove the link" title="Remove the link" onclick={() => app.run(() => e().setUrl(task.id, null))}><Icon name="trash" size={18} /></button>{/if}
     </div>
   {/if}
 
@@ -287,7 +270,7 @@
         {#each entries as r (r.id)}
           <div class="field-row rem-row" class:seen={r.at !== null && r.ackedFor === r.at}>
             <span class="field-icon" aria-hidden="true">🔔</span>
-            <button type="button" class="rem-text" aria-expanded={editing === r.id} title="Change this reminder" onclick={() => edit(r.id, r.onDue)}>
+            <button type="button" class="rem-text" aria-haspopup="dialog" title="Change this reminder" onclick={(ev) => (app.picker = { taskId: task.id, edit: r, at: ev.currentTarget.getBoundingClientRect() })}>
               {#if r.onDue}
                 {r.at ? describeWhen(r.at, app.nowMs) : `On the due day, ${clockLabel(r.onDue)}`}<span class="tag"> {r.at ? 'on the due day' : 'waiting for a due date'}</span>
               {:else if r.at}
@@ -295,41 +278,14 @@
               {/if}{r.at !== null && r.ackedFor === r.at ? ' · seen' : ''}
               <span class="rem-change" aria-hidden="true">Edit</span>
             </button>
-            <button type="button" class="icon-btn small" aria-label={`Remove the reminder${r.at ? ` for ${describeWhen(r.at, app.nowMs)}` : ''}`} onclick={() => app.run(() => e().removeReminder(r.id))}>✕</button>
+            <button type="button" class="icon-btn small danger" aria-label={`Remove the reminder${r.at ? ` for ${describeWhen(r.at, app.nowMs)}` : ''}`} title="Remove this reminder" onclick={() => app.run(() => e().removeReminder(r.id))}><Icon name="trash" size={18} /></button>
           </div>
-          {#if editing === r.id}
-            <div class="rem-editor">
-              {#if r.onDue}
-                <p class="dim small">Time on the due day</p>
-                <TimePick value={editClock} onpick={(c) => (editClock = c)} />
-                <button type="button" class="btn primary rem-set" disabled={!task.due} onclick={() => { app.remindOnDue(task.id, editClock, r); editing = null; }}>Save reminder</button>
-              {:else}
-                <ReminderPicker {task} edit={r} ondone={() => (editing = null)} />
-              {/if}
-            </div>
-          {/if}
         {:else}
           <div class="field-row"><span class="dim">No reminders yet</span></div>
         {/each}
         <div class="field-row chips-row">
-          <div class="presets" role="group" aria-label="Remind me">
-            {#each quick as p (p.id)}
-              <button type="button" class="chip-btn" onclick={() => app.remind(task.id, p.iso)}>{p.label}</button>
-            {/each}
-            <button type="button" class="chip-btn" disabled={!task.due} title={task.due ? `On the due day at ${clockLabel(morning)}, your morning summary time` : 'Give the task a due date first'} aria-expanded={dueDayOpen} onclick={() => { dueDayOpen = !dueDayOpen; customOpen = false; editing = null; }}>{task.due ? 'On the due day…' : 'On the due day (needs a due date)'}</button>
-            <button type="button" class="chip-btn" class:on={customOpen} aria-expanded={customOpen} onclick={() => { customOpen = !customOpen; dueDayOpen = false; editing = null; }}>Pick date & time…</button>
-          </div>
+          <button type="button" class="chip-btn add-reminder" aria-haspopup="dialog" onclick={(ev) => (app.picker = { taskId: task.id, at: ev.currentTarget.getBoundingClientRect() })}>+ Add reminder</button>
         </div>
-        {#if dueDayOpen && task.due}
-          <div class="rem-editor due-day-row">
-            <p class="dim small">Time on the due day</p>
-            <TimePick value={dueClock || morning} onpick={(c) => (dueClock = c)} />
-            <button type="button" class="btn primary rem-set" onclick={() => { app.remindOnDue(task.id, dueClock || morning); dueDayOpen = false; }}>Set reminder</button>
-          </div>
-        {/if}
-        {#if customOpen}
-          <div class="rem-editor"><ReminderPicker {task} ondone={() => (customOpen = false)} /></div>
-        {/if}
       </div>
       {#if task.repeat && entries.length > 0}
         <p class="dim small rem-note">Reminders move with a repeating task: tick it and they go to its next date.</p>
@@ -363,6 +319,7 @@
       {#if who.completedBy}Completed by <b>{who.completedBy}</b> · {ago(who.completedAtMs!, app.nowMs)}<br />{/if}
       Last changed by <b>{who.changedBy}</b> · {ago(who.changedAtMs, app.nowMs)}
     </p>
+    <button type="button" class="link-btn history-btn" onclick={(ev) => (app.historyFor = { taskId: task.id, at: ev.currentTarget.getBoundingClientRect() })}>History</button>
   {/if}
 
   {#if canEdit}

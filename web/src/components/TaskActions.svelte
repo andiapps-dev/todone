@@ -5,8 +5,6 @@
   import { describeCompletion } from '../lib/completion';
   import Icon from './Icon.svelte';
   import DateChips from './DateChips.svelte';
-  import ReminderPicker from './ReminderPicker.svelte';
-  import { quickTimes } from '../lib/reminderpick';
   import { isWide } from '../lib/wide';
   import MovePicker from './MovePicker.svelte';
   import CategoryPicker from './CategoryPicker.svelte';
@@ -27,15 +25,16 @@
     return t && !t.deleted ? t : null;
   });
   const canEdit = $derived(task ? e().canEdit(task.listId) : false);
-  let view = $state<'menu' | 'move' | 'category' | 'remind'>(app.actionsView);
-  let picking = $state(false);
+  let view = $state<'menu' | 'move' | 'category'>(app.actionsView);
   const reminders = $derived.by(() => {
     app.version;
     return task ? e().reminderEntries(task.id).length : 0;
   });
-  function remindAt(iso: string): void {
-    app.remind(taskId, iso);
+  /** The reminder popup takes the menu's place. */
+  function remindMe(): void {
+    const id = taskId; // closing clears the prop
     onclose();
+    app.picker = { taskId: id };
   }
   /** The list has categories to choose from, so the task's own can be changed here. */
   const hasCats = $derived.by(() => {
@@ -138,7 +137,7 @@
           <div class="action-list">
             <button type="button" onclick={done}><Icon name={task.completed ? 'undo' : 'check'} /><span>{task.completed ? 'Mark not done' : 'Mark done'}</span></button>
             <button type="button" onclick={star}><Icon name="star" /><span>{task.important ? 'Remove from Important' : 'Mark as important'}</span></button>
-            <button type="button" onclick={() => (view = 'remind')}><Icon name="bell" /><span>Remind me…{reminders > 0 ? ` (${reminders} set)` : ''}</span></button>
+            <button type="button" onclick={remindMe}><Icon name="bell" /><span>Remind me…{reminders > 0 ? ` (${reminders} set)` : ''}</span></button>
             <hr class="action-sep" />
             {#if !task.completed}<button type="button" onclick={keep}><Icon name="keeptop" /><span>{task.onTop ? 'Stop keeping on top' : 'Keep on top'}</span></button>{/if}
             {#if inList && place !== null}<button type="button" onclick={toTop}><Icon name="top" /><span>Move to top</span></button>{/if}
@@ -154,19 +153,11 @@
           </div>
         {:else}
           <div class="action-list">
-            <button type="button" onclick={() => (view = 'remind')}><Icon name="bell" /><span>Remind me…{reminders > 0 ? ` (${reminders} set)` : ''}</span></button>
+            <button type="button" onclick={remindMe}><Icon name="bell" /><span>Remind me…{reminders > 0 ? ` (${reminders} set)` : ''}</span></button>
             <button type="button" onclick={pin}><Icon name="pin" /><span>{pinned ? 'Remove shortcut' : 'Pin as shortcut'}</span></button>
             <button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>
           </div>
         {/if}
-      {:else if view === 'remind'}
-        <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
-        <h3 class="cat-title">Remind me</h3>
-        <div class="presets" role="group" aria-label="Remind me">
-          {#each quickTimes(app.nowMs, app.today()) as p (p.id)}<button type="button" class="chip-btn" onclick={() => remindAt(p.iso)}>{p.label}</button>{/each}
-          <button type="button" class="chip-btn" class:on={picking} aria-expanded={picking} onclick={() => (picking = !picking)}>Pick date & time…</button>
-        </div>
-        {#if picking}<ReminderPicker {task} ondone={onclose} />{/if}
       {:else if view === 'category'}
         <button type="button" class="link-btn" onclick={() => (view = 'menu')}>‹ Back</button>
         <h3 class="cat-title">Category</h3>

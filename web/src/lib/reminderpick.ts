@@ -2,7 +2,7 @@
 // picker is drawn by the phone, so the app cannot make its chosen day or AM/PM easy to see; this one can.
 
 import type { ReminderEntry, Repeat } from './engine';
-import { dueAt, reminderPresets, tomorrowMorning } from './when';
+import { dueAt, duePresets, reminderPresets, tomorrowMorning } from './when';
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 export const dayKey = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -34,11 +34,16 @@ export function from12(hour: number, minute: number, pm: boolean): string {
 
 export const clockOf = (h: number, m: number): string => `${pad(h)}:${pad(m)}`;
 
-/** Where the picker starts: the next whole hour. */
+/** The one-tap times of day under the calendar. */
+export const COMMON_TIMES = ['09:00', '12:00', '15:00', '18:00'];
+
+/** Where the picker starts: the next of those still to come today, or 9 AM tomorrow. */
 export function defaultWhen(nowMs: number): { day: string; clock: string } {
   const d = new Date(nowMs);
-  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1);
-  return { day: dayKey(next), clock: clockOf(next.getHours(), 0) };
+  const day = dayKey(d);
+  const clock = COMMON_TIMES.find((t) => Date.parse(dueAt(day, t)!) > nowMs);
+  if (clock) return { day, clock };
+  return { day: dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)), clock: COMMON_TIMES[0] };
 }
 
 /** An earlier minute than this one. The current minute still counts: it goes off straight away. */
@@ -71,4 +76,18 @@ export function sameReminder(entries: ReminderEntry[], atIso: string, repeat: Re
   return entries.find(
     (r) => !r.onDue && r.repeat === repeat && Math.floor(r.atMs / 60_000) === Math.floor(at / 60_000) && landsOn(r.atMs, repeat, r.days) === landsOn(at, repeat, days),
   );
+}
+
+/** The reminder popup's one-tap list: soon, then the next days people mean, then the one that follows the due date. */
+export function popupTimes(nowMs: number, today: string, due: string | null): { id: string; label: string; iso: string }[] {
+  const out = quickTimes(nowMs, today);
+  const have = new Set(out.map((c) => c.iso));
+  for (const p of duePresets(today).filter((p) => p.id === 'weekend' || p.id === 'monday')) {
+    const iso = dueAt(p.date, '09:00');
+    if (iso && Date.parse(iso) > nowMs && !have.has(iso)) {
+      have.add(iso);
+      out.push({ id: p.id, label: p.label, iso });
+    }
+  }
+  return [...out, ...reminderPresets(nowMs, due).filter((p) => p.id === 'due-1')];
 }

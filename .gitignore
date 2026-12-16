@@ -5,3 +5,4 @@ static/app/
 /coverage/
 web/coverage/
 web-safari/node_modules/
+web-safari/out/

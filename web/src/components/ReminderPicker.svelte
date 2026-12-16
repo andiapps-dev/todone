@@ -1,12 +1,12 @@
 <script lang="ts">
   // A reminder for any day and time, repeating or not. Nothing is saved until the button at the bottom is pressed, and
-  // the button says what will be set.
-  import { onMount } from 'svelte';
+  // the line above the button says what will be set. It lives in ReminderPopup.
   import { app } from '../app.svelte';
   import { localZone, type ReminderEntry, type Repeat, type Task } from '../lib/engine';
-  import { dayKey, defaultWhen, hasPassed, quickTimes } from '../lib/reminderpick';
+  import { COMMON_TIMES, dayKey, defaultWhen, hasPassed } from '../lib/reminderpick';
   import { alignFirst, LAST_DAY, WEEKDAYS } from '../lib/repeat';
-  import { describeWhen, dueAt, REPEAT_LABELS, reminderPresets } from '../lib/when';
+  import { clockLabel } from '../lib/morning';
+  import { describeWhen, dueAt, REPEAT_LABELS } from '../lib/when';
   import DayCalendar from './DayCalendar.svelte';
   import TimePick from './TimePick.svelte';
 
@@ -26,24 +26,13 @@
   // svelte-ignore state_referenced_locally
   let tzMode = $state<'follow' | 'fixed'>(edit?.tzMode === 'fixed' ? 'fixed' : 'follow');
   const zoneName = localZone();
-  // The calendar and the repeat options stay folded until asked for; an existing reminder opens with them showing.
-  // svelte-ignore state_referenced_locally
-  let showWhen = $state(!!edit);
+  // The repeat options stay folded until asked for; an existing repeating reminder opens with them showing.
   // svelte-ignore state_referenced_locally
   let showRepeat = $state(!!edit?.repeat);
+  /** The common times are one tap; the hour and minute buttons are for any other. */
+  // svelte-ignore state_referenced_locally
+  let otherTime = $state(!COMMON_TIMES.includes(start.clock));
 
-  // It opens below what was pressed, often off the bottom of the screen, so bring it up to where it can be seen.
-  let root = $state<HTMLElement>();
-  onMount(() => {
-    const t = setTimeout(() => root?.scrollIntoView?.({ block: 'start', behavior: 'auto' }), 0);
-    return () => clearTimeout(t);
-  });
-
-  /** The other one-tap times (the commonest are beside the button that opened this). */
-  const more = $derived.by(() => {
-    const shown = new Set(quickTimes(app.nowMs, app.today()).map((q) => q.id));
-    return reminderPresets(app.nowMs, task.due).filter((p) => !shown.has(p.id));
-  });
   const at = $derived(dueAt(day, clock));
   const chosen = $derived(repeat === 'weekly' || repeat === 'monthly' ? days : []);
   const first = $derived(at && repeat ? alignFirst(at, repeat, chosen) : at);
@@ -59,19 +48,15 @@
   }
 </script>
 
-<div class="rem-picker" bind:this={root}>
-  {#if !edit && more.length > 0}
-    <div class="presets" role="group" aria-label="Other times">
-      {#each more as p (p.id)}<button type="button" class="chip-btn" onclick={() => set(p.iso)}>{p.label}</button>{/each}
-    </div>
-  {/if}
-  <button type="button" class="fold-row" data-fold="when" aria-label="Change date and time" aria-expanded={showWhen} onclick={() => (showWhen = !showWhen)}>
-    <span>{first ? describeWhen(first, app.nowMs) : 'Pick date & time'}</span><span aria-hidden="true">{showWhen ? '▾' : '▸'}</span>
-  </button>
-  {#if showWhen}
-    <DayCalendar value={day} today={app.today()} min={app.today()} onpick={(d) => (day = d)} />
-    <TimePick value={clock} onpick={(c) => (clock = c)} />
-  {/if}
+<div class="rem-picker">
+  <DayCalendar value={day} today={app.today()} min={app.today()} onpick={(d) => (day = d)} />
+  <div class="time-chips presets" role="group" aria-label="Time">
+    {#each COMMON_TIMES as t (t)}
+      <button type="button" class="chip-btn" class:on={!otherTime && clock === t} aria-pressed={!otherTime && clock === t} onclick={() => { clock = t; otherTime = false; }}>{clockLabel(t)}</button>
+    {/each}
+    <button type="button" class="chip-btn other-time" class:on={otherTime} aria-expanded={otherTime} onclick={() => (otherTime = !otherTime)}>Other…</button>
+  </div>
+  {#if otherTime}<TimePick value={clock} onpick={(c) => (clock = c)} />{/if}
 
   <button type="button" class="fold-row" data-fold="repeat" aria-expanded={showRepeat} onclick={() => (showRepeat = !showRepeat)}>
     <span>Repeat{repeat ? `: ${REPEAT_LABELS[repeat]}` : ''}</span><span aria-hidden="true">{showRepeat ? '▾' : '▸'}</span>
