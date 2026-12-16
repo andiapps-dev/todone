@@ -937,3 +937,5 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .tag-hints { position: absolute; left: calc(env(safe-area-inset-left) + 8px); right: calc(env(safe-area-inset-right) + 8px); bottom: 100%; display: flex; gap: 6px; overflow-x: auto; padding: 4px 0; scrollbar-width: none; }
 .tag-hints::-webkit-scrollbar { display: none; }
 .tag-hints .cat-chip-btn { background: var(--surface); box-shadow: var(--shadow); min-height: 40px; }
+.fold-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--fg); font-size: 15px; text-align: left; cursor: pointer; }
+.fold-row[aria-expanded='true'] { border-color: var(--accent, var(--line)); }

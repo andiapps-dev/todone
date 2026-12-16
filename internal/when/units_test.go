@@ -54,7 +54,7 @@ func TestAnAmbiguousClockIsAStatedGuessNeverASilentOne(t *testing.T) {
 }
 
 func TestWordsThatAreNotDatesAreLeftAlone(t *testing.T) {
-	for _, in := range []string{"call mom next week", "buy a week of groceries", "read chapter 12"} {
+	for _, in := range []string{"buy a week of groceries", "read chapter 12", "next weekend plans"} {
 		if r := run(in); r.Due != "" || r.Remind != nil {
 			t.Errorf("%q was read as a date: due=%q remind=%v", in, r.Due, r.Remind)
 		}

@@ -37,6 +37,7 @@ func setReminderTime(ctx context.Context, minutes int) {
 		var day string
 		eval(ctx, fmt.Sprintf(`(() => { const d = new Date(Date.now() + %d * 60000); return [d.getHours(), d.getMinutes()] })()`, max(minutes, 0)), &t)
 		eval(ctx, fmt.Sprintf(`(() => { const d = new Date(Date.now() + %d * 60000), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) })()`, max(minutes, 0)), &day)
+		unfold(ctx, "when")
 		var there bool
 		eval(ctx, fmt.Sprintf(`!!document.querySelector('.rem-picker [data-day="%s"]')`, day), &there)
 		if !there {
@@ -131,6 +132,7 @@ func reminderScenarios() {
 	}
 	repeatEach := func(how string) {
 		expandWhen(sam)
+		unfold(sam, "repeat")
 		setSelect(sam, `select[aria-label="Repeat this reminder"]`, how)
 	}
 	day := func(group, name string) {

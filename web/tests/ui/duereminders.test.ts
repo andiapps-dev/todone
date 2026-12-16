@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { boot } from './harness';
-import { pickDue, pickTime } from './pick';
+import { pickDue, pickTime, unfold } from './pick';
 import { dueAt } from '../../src/lib/when';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -71,6 +71,7 @@ describe('the layout', () => {
     expect(ui.text()).not.toContain('Time zone');
     expect(ui.$('select[aria-label="Repeat this reminder"]')).toBeNull();
     await ui.click(chip('Pick date & time'));
+    await unfold(ui, 'repeat');
     expect(ui.$$('select[aria-label="Repeat"]')).toHaveLength(1);
     expect(ui.$('select[aria-label="Repeat this reminder"]')).not.toBeNull();
     expect(ui.$('.repeat-more:not(.rem-picker *)')).toBeNull(); // a task that does not repeat has no second dropdown under its Repeat

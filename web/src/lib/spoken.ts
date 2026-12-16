@@ -26,15 +26,29 @@ export interface Spoken {
 const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec';
 const DAYNAMES = '(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?';
 
-const reDelta = /\b(?:in|within)\s+(?:(\d+|an?|one|two|three|four|five|six|ten|fifteen|twenty|thirty)|(half\s+an?))\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b/i;
-const reDayWord = /\b(?:(?:on|by|for|due)\s+)?(day\s+after\s+tomorrow|tomorrow|tonight|today)\b/i;
-const reWeekday = /\b(?:(on|by|for|due|this|next)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
-const reMonthDay = new RegExp(`\\b(?:(?:on|by|for|due)\\s+)?(?:the\\s+)?(${MONTHS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, 'i');
-const reDayMonth = new RegExp(`\\b(?:(?:on|by|for|due)\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+of\\s+(${MONTHS})\\b`, 'i');
-const reNumeric = /\b(?:on|by|for|due)\s+(\d{1,2})\/(\d{1,2})\b/i;
+const reDelta = /\b(?:in|within)\s+(?:(\d+|an?|one|two|three|four|five|six|ten|fifteen|twenty|thirty)|(half\s+an?))\s*(minutes?|mins?|hours?|hrs?|days?|weeks?|months?)\b/i;
+const reDayWord = /\b(?:(?:on|by|for|due)\s+)?(day\s+after\s+tomorrow|tomorrow|tonight|today)(?:\s+(?:in\s+the\s+)?(morning|afternoon|evening|night))?\b/i;
+const reThisPart = /\bthis\s+(morning|afternoon|evening)\b/i;
+const reRelative = /\b(?:(?:on|by|for|due)\s+)?(next\s+week|next\s+month|this\s+weekend)\b/i;
+const reWeekday = /\b(?:(on|by|for|due|this|next)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+(?:in\s+the\s+)?(morning|afternoon|evening|night))?\b/i;
+const reMonthDay = new RegExp(`\\b(?:(?:on|by|for|due)\\s+)?(?:the\\s+)?(${MONTHS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(20\\d\\d))?\\b`, 'i');
+const reDayMonth = new RegExp(`\\b(?:(?:on|by|for|due)\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+of\\s+(${MONTHS})(?:,?\\s+(20\\d\\d))?\\b`, 'i');
+// "3 dec", "on 3 dec 2027": a bare number before a month name is only a date with "on", an ordinal ("3rd dec") or a year.
+const reDayMonthShort = new RegExp(`\\b(?:(on|by|for|due)\\s+)?(?:the\\s+)?(\\d{1,2})(st|nd|rd|th)?\\s+(${MONTHS})(?:,?\\s+(20\\d\\d))?\\b`, 'i');
+const reOrdinalDay = /\b(?:on|by|for|due)\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b/i;
+// "12/3" needs "on"; with a four-digit year ("12/3/2027") it does not.
+const reNumeric = /\b(?:(on|by|for|due)\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/i;
+// A weekday after "first", "last", "2nd"...: the nth weekday of a month, which is not a date this understands.
+const reOrdinalBefore = /\b(?:first|second|third|fourth|fifth|last|\d(?:st|nd|rd|th))\s+$/i;
+const reRemindMe = /^\s*(?:please\s+)?remind\s+me\s+(?:to\s+|about\s+|that\s+)?/i;
 const reEveryN = /\bevery\s+(\d{1,2}|other|second|two|three|four)\s*(days?|weeks?|months?|years?)\b/i;
 const reEveryUnit = /\bevery\s+(day|week|month|year|weekday|weekend)\b/i;
-const reEveryDays = new RegExp(`\\bevery\\s+(${DAYNAMES}(?:\\s*(?:,|and|&)\\s*${DAYNAMES})*)\\b`, 'i');
+const reEveryDays = new RegExp(`\\bevery\\s+(other\\s+)?(${DAYNAMES}(?:\\s*(?:,|and|&)\\s*${DAYNAMES})*)\\b`, 'i');
+// Two or more weekdays in a row with no "every" ("monday, wednesday and friday"): taken as every week on those days.
+const FULLDAY = '(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)';
+const reDayList = new RegExp(`\\b(?:on\\s+)?(${FULLDAY}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*|\\s+)${FULLDAY})+)\\b`, 'i');
+// The clock time a part of the day means when no time is said.
+const PART_OF_DAY: Record<string, [number, number]> = { morning: [9, 0], afternoon: [14, 0], evening: [18, 0], night: [20, 0] };
 const reAdverb = /\b(daily|weekly|monthly|yearly|annually)\b/i;
 const reMonthlyOn = /\b(?:monthly|every\s+month)\s+on\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b/i;
 const reDayName = /(mon|tue|wed|thu|fri|sat|sun)/gi;
@@ -75,6 +89,37 @@ function cut(re: RegExp, text: string): { g: string[]; rest: string } | null {
   return { g, rest: text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length) };
 }
 
+/** cut for the first match that pred accepts (given the groups and the text before the match), so a match that is really something else can be skipped without losing a later one. */
+function cutIf(re: RegExp, text: string, pred: (g: string[], before: string) => boolean): { g: string[]; rest: string } | null {
+  for (const m of text.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'))) {
+    const g = Array.from(m, (x) => x ?? '');
+    if (pred(g, text.slice(0, m.index))) return { g, rest: text.slice(0, m.index) + ' ' + text.slice(m.index! + m[0].length) };
+  }
+  return null;
+}
+
+/** 9:00 as "9:00 AM". */
+const clockLabel = (h: number, m: number): string => `${h % 12 || 12}:${p2(m)} ${h < 12 ? 'AM' : 'PM'}`;
+
+/** The month and day in the year said ("december 3 2027"), or else the next time it comes round. */
+function fixedDate(now: Date, m: number, d: number, year: string): Date | null {
+  if (year === '') return pickYear(now, m, d);
+  if (m < 1 || d < 1 || d > 31) return null;
+  const t = new Date(parseInt(year, 10), m - 1, d);
+  return t.getMonth() === m - 1 ? t : null;
+}
+
+/** The next time the day of the month comes round: this month's if it is not past, else the next month that has such a day. */
+function nextDayOfMonth(now: Date, d: number): Date | null {
+  if (d < 1 || d > 31) return null;
+  for (let i = 0; i < 13; i++) {
+    const first = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    const t = new Date(first.getFullYear(), first.getMonth(), d);
+    if (t.getMonth() === first.getMonth() && t >= day(now)) return t;
+  }
+  return null;
+}
+
 function pickYear(now: Date, m: number, d: number): Date | null {
   if (m < 1 || d < 1 || d > 31) return null;
   let t = new Date(now.getFullYear(), m - 1, d);
@@ -87,7 +132,7 @@ function pickYear(now: Date, m: number, d: number): Date | null {
 }
 
 function looksDated(name: string): boolean {
-  return reWeekday.test(name) || reDayWord.test(name) || reMonthDay.test(name) || reTime12.test(name) || reDelta.test(name);
+  return reWeekday.test(name) || reRelative.test(name) || reThisPart.test(name) || reDayWord.test(name) || reMonthDay.test(name) || reTime12.test(name) || reDelta.test(name);
 }
 
 function findRepeat(res: Spoken, said: string[], text: string): { said: string[]; text: string } {
@@ -116,13 +161,19 @@ function findRepeat(res: Spoken, said: string[], text: string): { said: string[]
     if (w === 'weekend') return set(c.g[0], 'weekly', 1, [0, 6], c.rest);
     return set(c.g[0], unit(w), 1, [], c.rest);
   }
-  c = cut(reEveryDays, text);
-  if (c) {
+  const setDays = (words: string, list: string, every: number, rest: string) => {
     const seen = new Set<number>();
-    for (const m of c.g[1].match(reDayName) ?? []) {
+    for (const m of list.match(reDayName) ?? []) {
       for (const [name, wd] of Object.entries(WEEKDAY_NUMBER)) if (name.startsWith(m.toLowerCase())) seen.add(wd);
     }
-    return set(c.g[0], 'weekly', 1, [...seen].sort((a, b) => a - b), c.rest);
+    return set(words, 'weekly', every, [...seen].sort((a, b) => a - b), rest);
+  };
+  c = cut(reEveryDays, text);
+  if (c) return setDays(c.g[0], c.g[2], c.g[1] !== '' ? 2 : 1, c.rest); // "every other tuesday"
+  c = cut(reDayList, text);
+  if (c) {
+    res.doubts.push(`I took “${c.g[1].trim()}” to mean every week on those days.`);
+    return setDays(c.g[0], c.g[1], 1, c.rest);
   }
   c = cut(reAdverb, text);
   if (c) {
@@ -155,6 +206,14 @@ export function extract(sentence: string, now: Date, protect: string[] = []): Sp
   const finish = (t: string): Spoken => {
     t = t.trim().replace(reSpaces, ' ');
     while (reDangling.test(t)) t = t.replace(reDangling, '').trim();
+    if (res.due !== '' || res.remind !== null || res.repeat !== '') {
+      // "remind me to call mom friday": the title is "call mom"
+      let stripped = t.replace(reRemindMe, '').trim();
+      if (stripped !== '') {
+        if (/^[A-Z]/.test(t) && /^[a-z]/.test(stripped)) stripped = stripped[0].toUpperCase() + stripped.slice(1); // "Remind me to call mom": "Call mom"
+        t = stripped;
+      }
+    }
     res.text = restore(t);
     return res;
   };
@@ -171,7 +230,10 @@ export function extract(sentence: string, now: Date, protect: string[] = []): Sp
     else if (g[1].toLowerCase() in WORD_NUMBER) n = WORD_NUMBER[g[1].toLowerCase()];
     const unit = g[3].toLowerCase();
     const ms = unit.startsWith('min') ? 60_000 : unit.startsWith('h') ? 3_600_000 : unit.startsWith('d') ? 86_400_000 : 7 * 86_400_000;
-    const at = new Date(now.getTime() + Math.trunc(n * ms));
+    // Months are calendar months, on the same day and time.
+    const at = unit.startsWith('mo')
+      ? new Date(now.getFullYear(), now.getMonth() + Math.trunc(n), now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds())
+      : new Date(now.getTime() + Math.trunc(n * ms));
     res.remind = at;
     res.due = ymd(at);
     res.said = g[0].trim();
@@ -185,6 +247,7 @@ export function extract(sentence: string, now: Date, protect: string[] = []): Sp
   let haveDate = false;
   let tonight = false;
   let dateKind = '';
+  let part = ''; // "morning", "afternoon", "evening" or "night", said beside the day
   const today = day(now);
   if ((c = cut(reDayWord, text))) {
     switch (c.g[1].toLowerCase().split(/\s+/).join(' ')) {
@@ -201,9 +264,33 @@ export function extract(sentence: string, now: Date, protect: string[] = []): Sp
         [date, haveDate, dateKind] = [addDays(today, 2), true, 'day'];
         break;
     }
+    [text, part] = [c.rest, c.g[2].toLowerCase()];
+    said.push(c.g[0].trim());
+  } else if ((c = cut(reThisPart, text))) {
+    [date, haveDate, dateKind] = [today, true, 'today'];
+    [text, part] = [c.rest, c.g[1].toLowerCase()];
+    said.push(c.g[0].trim());
+  } else if ((c = cut(reRelative, text))) {
+    const wd = now.getDay();
+    const w = c.g[1].toLowerCase().split(/\s+/).join(' ');
+    if (w === 'next week') {
+      // the Monday after this week
+      let n = (1 - wd + 7) % 7;
+      if (n === 0) n = 7;
+      [date, dateKind] = [addDays(today, n), 'fixed'];
+    } else if (w === 'next month') {
+      // the 1st
+      [date, dateKind] = [new Date(today.getFullYear(), today.getMonth() + 1, 1), 'fixed'];
+    } else {
+      // this weekend: the Saturday, like the "This weekend" choice on a task (today, if it is one)
+      [date, dateKind] = [addDays(today, (6 - wd + 7) % 7), 'weekday'];
+    }
+    haveDate = true;
     text = c.rest;
     said.push(c.g[0].trim());
-  } else if ((c = cut(reWeekday, text))) {
+    // "next week" and "next month" can mean more than one day; "this weekend" is the Saturday
+    if (dateKind === 'fixed') res.doubts.push(`I took “${c.g[0].trim()}” to mean ${shortDate(date)}.`);
+  } else if ((c = cutIf(reWeekday, text, (_g, before) => !reOrdinalBefore.test(before)))) {
     const wd = WEEKDAY_NUMBER[c.g[2].toLowerCase()];
     let days = (wd - now.getDay() + 7) % 7;
     if (c.g[1].toLowerCase() === 'next') {
@@ -215,22 +302,34 @@ export function extract(sentence: string, now: Date, protect: string[] = []): Sp
       date = addDays(today, days);
     }
     [haveDate, dateKind] = [true, 'weekday'];
-    text = c.rest;
+    [text, part] = [c.rest, c.g[3].toLowerCase()];
+    said.push(c.g[0].trim());
+  } else if ((c = cutIf(reDayMonthShort, text, (g) => g[1] !== '' || g[3] !== '' || g[5] !== ''))) {
+    const d = fixedDate(now, MONTH_NUMBER[c.g[4].toLowerCase()], atoi(c.g[2]), c.g[5]);
+    if (d) [date, haveDate] = [d, true];
+    [text, dateKind] = [c.rest, 'fixed'];
     said.push(c.g[0].trim());
   } else if ((c = cut(reMonthDay, text))) {
-    const d = pickYear(now, MONTH_NUMBER[c.g[1].toLowerCase()], atoi(c.g[2]));
+    const d = fixedDate(now, MONTH_NUMBER[c.g[1].toLowerCase()], atoi(c.g[2]), c.g[3]);
     if (d) [date, haveDate] = [d, true];
     [text, dateKind] = [c.rest, 'fixed'];
     said.push(c.g[0].trim());
   } else if ((c = cut(reDayMonth, text))) {
-    const d = pickYear(now, MONTH_NUMBER[c.g[2].toLowerCase()], atoi(c.g[1]));
+    const d = fixedDate(now, MONTH_NUMBER[c.g[2].toLowerCase()], atoi(c.g[1]), c.g[3]);
     if (d) [date, haveDate] = [d, true];
     [text, dateKind] = [c.rest, 'fixed'];
     said.push(c.g[0].trim());
-  } else if ((c = cut(reNumeric, text))) {
-    const m = atoi(c.g[1]);
+  } else if ((c = cut(reOrdinalDay, text))) {
+    const d = nextDayOfMonth(now, atoi(c.g[1]));
+    if (d) {
+      [date, haveDate, text, dateKind] = [d, true, c.rest, 'fixed'];
+      said.push(c.g[0].trim());
+    }
+  } else if ((c = cutIf(reNumeric, text, (g) => g[1] !== '' || g[4].length === 4))) {
+    const m = atoi(c.g[2]);
     if (m >= 1 && m <= 12) {
-      const d = pickYear(now, m, atoi(c.g[2]));
+      const year = c.g[4].length === 2 ? '20' + c.g[4] : c.g[4];
+      const d = fixedDate(now, m, atoi(c.g[3]), year);
       if (d) [date, haveDate] = [d, true];
     }
     if (haveDate) {
@@ -280,6 +379,23 @@ export function extract(sentence: string, now: Date, protect: string[] = []): Sp
   }
   if (haveTime) said.push(timeWords);
   res.said = said.join(' ');
+
+  // "tomorrow morning at 8" is 8 AM; "saturday night at 9" is 9 PM.
+  if (haveTime && part !== '' && ampm === '' && hour !== 12) ampm = part === 'morning' ? 'a' : 'p';
+  // No time said: a part of the day has a usual one, and so does "remind me" (the morning).
+  let defaulted = '';
+  if (!haveTime && haveDate && (part !== '' || reRemindMe.test(text))) {
+    const usual = PART_OF_DAY[part];
+    if (usual) {
+      [hour, minute, ampm, haveTime] = [usual[0], usual[1], 'x', true];
+      timeWords = clockLabel(hour, minute);
+      defaulted = `No time was given for “${part}”; I used ${timeWords}.`;
+    } else {
+      [hour, minute, ampm, haveTime] = [9, 0, 'x', true];
+      timeWords = clockLabel(hour, minute);
+      defaulted = `No time was given; I used ${timeWords}.`;
+    }
+  }
 
   if (!haveDate && !haveTime) return finish(text);
   if (!haveTime) {
@@ -333,6 +449,7 @@ export function extract(sentence: string, now: Date, protect: string[] = []): Sp
   }
   res.remind = at;
   if (ambiguousAMPM) res.doubts.push(`No AM or PM was given for “${timeWords}”; I used ${clock12(at)}.`);
+  if (defaulted !== '') res.doubts.push(defaulted);
   return finish(text);
 }
 
