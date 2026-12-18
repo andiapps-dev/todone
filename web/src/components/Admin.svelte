@@ -17,8 +17,20 @@
       error = (e as Error).message;
     }
   }
+  // Admin power is only believed for a day after a sign-in, so a lapsed admin goes through the sign-in service again, by itself:
+  // with their single sign-on session still open it needs no password, and it brings them back here. Tried once a minute at
+  // most, so a sign-in that does not fix it shows the button instead of looping.
+  const confirmHref = `/auth/login?return=${encodeURIComponent('/#/admin')}`;
+  const TRIED = 'todone.adminConfirm';
   onMount(() => {
     if (app.user?.isAdmin) void load();
+    else if (app.user?.adminLapsed) {
+      const last = Number(sessionStorage.getItem(TRIED) ?? 0);
+      if (Date.now() - last > 60_000) {
+        sessionStorage.setItem(TRIED, String(Date.now()));
+        location.assign(confirmHref);
+      }
+    }
   });
 
   const sorted = $derived(users ? byLastSeen(users) : []);
@@ -31,9 +43,9 @@
 
 {#if app.user?.adminLapsed && !app.user.isAdmin}
   <div class="empty-state">
-    <p class="empty-title">Sign in again to use this</p>
-    <p class="dim">You are in the admin group, but it is a while since you signed in. Signing out and back in confirms it.</p>
-    <button class="btn" onclick={() => app.signOut()}>Sign out</button>
+    <p class="empty-title">Confirming you are an administrator…</p>
+    <p class="dim">Admin power is re-checked with the sign-in service now and then. This takes a moment and brings you back here.</p>
+    <a class="btn" href={confirmHref}>Continue</a>
   </div>
 {:else if !app.user?.isAdmin}
   <div class="empty-state">

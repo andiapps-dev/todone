@@ -48,6 +48,7 @@ export type Route =
   | { name: 'settings'; section?: 'device' | 'sharing' }
   | { name: 'stats' }
   | { name: 'help' }
+  | { name: 'changelog' }
   | { name: 'activity'; list?: string }
   | { name: 'admin' }
   | { name: 'trash' }
@@ -78,6 +79,7 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/notifications') return { name: 'settings', section: 'device' };
   if (hash === '#/stats') return { name: 'stats' };
   if (hash === '#/help') return { name: 'help' };
+  if (hash === '#/changelog') return { name: 'changelog' };
   if (hash === '#/admin') return { name: 'admin' };
   if (hash === '#/trash') return { name: 'trash' };
   const am = ACTIVITY_ROUTE.exec(hash);

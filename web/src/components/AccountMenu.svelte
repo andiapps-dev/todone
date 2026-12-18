@@ -1,6 +1,5 @@
 <script lang="ts">
   import { app } from '../app.svelte';
-  import { install } from '../lib/install.svelte';
   import Menu from './Menu.svelte';
   import Icon from './Icon.svelte';
   import Avatar from './Avatar.svelte';
@@ -26,14 +25,12 @@
       <span class="dim small">{app.user?.username}</span>
     </div>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/settings'; }}><Icon name="settings" />Settings</button>
-    {#if install.canOfferInstall}
-      <button role="menuitem" onclick={() => { close(); void install.start(); }}><Icon name="install" />Install ToDone</button>
-    {/if}
     <hr />
     <button role="menuitem" onclick={() => { close(); location.hash = '#/activity'; }}><Icon name="activity" />Recent activity</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}><Icon name="trash" />Trash</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}><Icon name="stats" />Stats &amp; storage</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/help'; }}><Icon name="info" />Help</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/changelog'; }}><Icon name="star" />What's new</button>
     <hr />
     <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}><Icon name="export" />Export my data</a>
     {#if app.user?.isAdmin || app.user?.adminLapsed}

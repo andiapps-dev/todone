@@ -603,7 +603,7 @@ func main() {
 		eval(ctx, `getComputedStyle(document.body).backgroundColor`, &v)
 		return v
 	}
-	eval(ctx, `location.hash = '#/settings'`, nil)
+	eval(ctx, `location.hash = '#/notifications'`, nil) // opens Settings at the This device tab, where Appearance is
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[name="theme"]`, chromedp.ByQuery)), "Settings has the choice of appearance")
 	chooseTheme := func(label string) {
 		click(ctx, fmt.Sprintf(`document.querySelector('input[name="theme"][aria-label=%q]')`, label))

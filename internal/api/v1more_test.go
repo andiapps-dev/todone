@@ -676,3 +676,16 @@ func TestV1NewRoutesRefuseBadInput(t *testing.T) {
 		t.Errorf("members of an unknown list: %d", r.code)
 	}
 }
+
+func TestTheReleaseNotesAreForSignedInPeopleOnly(t *testing.T) {
+	e := newEnv(t)
+	e.srv.SetChangelog("## [9.9.9] — 2026-01-01\n\n- A note.\n")
+	if r := e.raw("", "GET", "/api/changelog", nil); r.code != 401 {
+		t.Errorf("signed out: %d", r.code)
+	}
+	var got struct{ Markdown string }
+	e.signIn("sam").do("GET", "/api/changelog", nil).json(t, &got)
+	if !strings.Contains(got.Markdown, "[9.9.9]") {
+		t.Errorf("markdown = %q", got.Markdown)
+	}
+}

@@ -26,6 +26,9 @@ import (
 //go:embed static
 var staticFS embed.FS
 
+//go:embed CHANGELOG.md
+var changelog string
+
 func need(key string) string {
 	v := os.Getenv(key)
 	if v == "" {
@@ -144,6 +147,7 @@ func main() {
 	srv.SetDev(isDev)
 	pages, _ := fs.Sub(staticFS, "static")
 	srv.SetPages(pages)
+	srv.SetChangelog(changelog)
 	// The built PWA (npm run build writes static/app). Absent on a fresh clone;
 	// then / redirects to the sign-in check page.
 	if appFS, err := fs.Sub(staticFS, "static/app"); err == nil {

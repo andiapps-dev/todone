@@ -14,7 +14,7 @@ describe('icons in the account menu', () => {
     ui = await boot();
     await ui.click(ui.$('button[aria-label="Account"]'));
     const items = ui.$$('[role="menu"] [role="menuitem"]');
-    expect(items.length).toBe(7); // no Install (already installed here) and no admin entry
+    expect(items.length).toBe(8); // no Install (already installed here) and no admin entry
     const d = items.map((b) => b.querySelector('svg.icon path')?.getAttribute('d'));
     expect(items.filter((_, i) => !d[i]).map((b) => b.textContent)).toEqual([]);
     expect(new Set(d).size).toBe(items.length);

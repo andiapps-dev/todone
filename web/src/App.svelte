@@ -9,6 +9,7 @@
   import Lists from './components/Lists.svelte';
   import Settings from './components/Settings.svelte';
   import Help from './components/Help.svelte';
+  import Changelog from './components/Changelog.svelte';
   import Activity from './components/Activity.svelte';
   import ShortcutList from './components/ShortcutList.svelte';
   import Admin from './components/Admin.svelte';
@@ -155,6 +156,8 @@
       {#key app.route.list}<Activity listId={app.route.list} />{/key}
     {:else if app.route.name === 'help'}
       <Help />
+    {:else if app.route.name === 'changelog'}
+      <Changelog />
     {:else if app.route.name === 'stats'}
       <Stats />
     {:else if app.route.name === 'trash'}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from '../app.svelte';
+  import { install } from '../lib/install.svelte';
   import { getTheme, setTheme, type Theme } from '../lib/theme';
   import AvatarSetting from './AvatarSetting.svelte';
   import DaySettings from './DaySettings.svelte';
@@ -18,41 +19,67 @@
     setTheme(t);
   }
 
-  let page = $state<HTMLElement>();
+  // Settings are grouped so there is no long list: about you, about this device, and the apps that connect to ToDone.
+  // Every group stays on the page (only hidden), so what one needs from another keeps working.
+  type Tab = 'you' | 'device' | 'apps';
+  const TABS: [Tab, string][] = [['you', 'You'], ['device', 'This device'], ['apps', 'Apps']];
+  let tab = $state<Tab>('you');
   let deviceOff = $state(false);
-  /** Bring the section the address names into view. */
-  function show(): void {
-    if (!section) return;
-    const label = section === 'device' ? 'This device' : 'Connected apps';
-    page?.querySelector(`section[aria-label="${label}"]`)?.scrollIntoView?.({ block: 'start' });
-  }
-  $effect(show);
+  /** Open the group the address names (the old Notifications and sharing addresses). */
+  $effect(() => {
+    if (section) tab = section === 'device' ? 'device' : 'apps';
+  });
 </script>
 
 <TopBar title="Settings" back="#/" />
 
-<div class="settings" bind:this={page}>
-  <AvatarSetting />
-  <DaySettings onready={show} {deviceOff} />
-  <DeviceSettings onready={show} onstate={(on) => (deviceOff = !on)} />
+<div class="tabs" role="tablist" aria-label="Settings">
+  {#each TABS as [id, label] (id)}
+    <button class="tab" class:on={tab === id} role="tab" aria-selected={tab === id} onclick={() => (tab = id)}>{label}</button>
+  {/each}
+</div>
 
-  <section class="card stack-left" aria-label="Connected apps">
-    <h2>Connected apps</h2>
-    <p class="dim">Browser extension, Android voice app and API access.</p>
-    <a class="btn primary" href="#/connect">Manage integrations</a>
-    {#if app.user}<ShareDefault />{/if}
-  </section>
+<div class="settings">
+  <div role="tabpanel" aria-label="You" hidden={tab !== 'you'}>
+    <AvatarSetting />
+    <DaySettings {deviceOff} />
+  </div>
 
-  <section class="card stack-left" aria-label="Appearance">
-    <h2>Appearance</h2>
-    <div role="radiogroup" aria-label="Appearance">
-      {#each THEMES as [t, label] (t)}
-        <label class="share-choice">
-          <input type="radio" name="theme" value={t} checked={theme === t} onchange={() => chooseTheme(t)} aria-label={label} />
-          <span>{label}</span>
-        </label>
-      {/each}
-    </div>
-    <p class="dim small">Automatic follows this device.</p>
-  </section>
+  <div role="tabpanel" aria-label="This device" hidden={tab !== 'device'}>
+    <DeviceSettings onstate={(on) => (deviceOff = !on)} />
+
+    <section class="card stack-left" aria-label="Appearance">
+      <h2>Appearance</h2>
+      <div role="radiogroup" aria-label="Appearance">
+        {#each THEMES as [t, label] (t)}
+          <label class="share-choice">
+            <input type="radio" name="theme" value={t} checked={theme === t} onchange={() => chooseTheme(t)} aria-label={label} />
+            <span>{label}</span>
+          </label>
+        {/each}
+      </div>
+      <p class="dim small">Automatic follows this device.</p>
+    </section>
+  </div>
+
+  <div role="tabpanel" aria-label="Apps" hidden={tab !== 'apps'}>
+    <section class="card stack-left" aria-label="Connected apps">
+      <h2>Connected apps</h2>
+      <p class="dim">Browser extension, Android voice app and API access.</p>
+      <a class="btn primary" href="#/connect">Manage integrations</a>
+      {#if app.user}<ShareDefault />{/if}
+    </section>
+
+    <section class="card stack-left" aria-label="Install ToDone">
+      <h2>Install ToDone</h2>
+      {#if install.isInstalled}
+        <p class="dim">ToDone is installed on this device.</p>
+      {:else if install.canOfferInstall}
+        <p class="dim">Put ToDone on your Home Screen or desktop. It opens like an app, and on an iPhone reminders need it.</p>
+        <button class="btn primary" onclick={() => void install.start()}>{install.canPrompt ? 'Install' : 'Show me how'}</button>
+      {:else}
+        <p class="dim">This browser has no way to install ToDone.</p>
+      {/if}
+    </section>
+  </div>
 </div>
