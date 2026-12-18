@@ -67,13 +67,13 @@ describe('connection codes and keys', () => {
     expect(ui.$('.token-box')).toBeNull();
   });
 
-  it('say so when there are none, and refuse a sixth rather than ask the server', async () => {
+  it('say so when there are none, and refuse an eleventh rather than ask the server', async () => {
     ui = await boot({ hash: '#/connect' });
     ui.server.on('/api/v1/keys', () => ({ json: { tokens: [] } }));
     await ui.go('#/connect');
     expect(ui.$$('.connect-panel')[1].textContent).toContain('No access keys yet.');
     expect(ui.find('.connect button[type="submit"]', 'Create access key')!.hasAttribute('disabled')).toBe(false);
-    ui.server.on('/api/v1/keys', () => ({ json: { tokens: [1, 2, 3, 4, 5].map((i) => token(i, `Key ${i}`)) } }));
+    ui.server.on('/api/v1/keys', () => ({ json: { tokens: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => token(i, `Key ${i}`)) } }));
     await ui.go('#/settings');
     await ui.go('#/connect');
     expect(ui.find('.connect button[type="submit"]', 'Create access key')!.hasAttribute('disabled')).toBe(true);
@@ -169,9 +169,9 @@ describe('connection codes and keys', () => {
 
   it('show the reason when the server refuses', async () => {
     ui = await boot({ hash: '#/connect' });
-    ui.server.on('/api/v1/keys', (_b, method) => (method === 'POST' ? { status: 400, json: { error: 'You can have at most 5 keys.' } } : undefined));
+    ui.server.on('/api/v1/keys', (_b, method) => (method === 'POST' ? { status: 400, json: { error: 'You can have at most 10 keys.' } } : undefined));
     await ui.click(ui.find('.connect button[type="submit"]', 'Create access key'));
-    expect(ui.$('[role="alert"]')!.textContent).toContain('at most 5');
+    expect(ui.$('[role="alert"]')!.textContent).toContain('at most 10');
     expect(ui.$('.token-box')).toBeNull();
   });
 

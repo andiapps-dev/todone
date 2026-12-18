@@ -1759,7 +1759,7 @@
         }
       },
       "post": {
-        "summary": "Make an API key (signed-in browser only; at most 5)",
+        "summary": "Make an API key (signed-in browser only; at most 10)",
         "x-access": "cookie",
         "requestBody": {
           "required": true,

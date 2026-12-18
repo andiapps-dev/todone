@@ -19,11 +19,11 @@ import (
 const TokenPrefix = "tdn_"
 
 // ErrKeyLimit is the person already holding the most keys allowed.
-var ErrKeyLimit = errors.New("you already have 5 keys, which is the most; delete one first")
+var ErrKeyLimit = errors.New("you already have 10 keys, which is the most; delete one first")
 
-// MaxTokens is how many API keys one person may hold. A person who already held more (the limit was 10) keeps them
-// and can make no new one until they are under it.
-const MaxTokens = 5
+// MaxTokens is how many API keys one person may hold. A person who somehow holds more keeps them and can
+// make no new one until they are under it.
+const MaxTokens = 10
 
 // The scopes a key may carry. "write" includes "read" and "capture"; "read" and "capture" are separate.
 const (

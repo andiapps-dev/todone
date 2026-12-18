@@ -191,7 +191,7 @@ li.task { display: flex; align-items: center; gap: 12px; min-height: 56px; paddi
 li.task:last-child { border-bottom: 0; }
 li.task.dragging { z-index: 4; box-shadow: var(--shadow-lg); border-radius: 12px; border-bottom-color: transparent; transition: none; }
 ul.tasks > li:not(.dragging) { transition: transform 0.12s; }
-.handle { cursor: grab; touch-action: none; user-select: none; color: var(--line-strong); min-width: 22px; min-height: 44px; margin-right: -4px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.05rem; }
+.handle { cursor: grab; touch-action: none; user-select: none; color: var(--dim); opacity: 0.55; min-width: 22px; min-height: 44px; margin-right: -4px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.05rem; }
 .check { appearance: none; -webkit-appearance: none; flex: none; width: 26px; height: 26px; margin: 0; border-radius: 50%; border: 2px solid var(--line-strong); background-color: transparent; cursor: pointer; transition: background-color 0.12s, border-color 0.12s; }
 .check:checked { background-color: var(--accent); border-color: var(--accent); background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5l4.5 4.5L19 7.5'/></svg>"); background-size: 78%; background-position: center; background-repeat: no-repeat; }
 .check:disabled { opacity: 0.5; cursor: default; }
@@ -200,6 +200,7 @@ ul.tasks > li:not(.dragging) { transition: transform 0.12s; }
 li.task.done .title { color: var(--dim); text-decoration: line-through; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8rem; color: var(--dim); }
 .chip-s.bad { color: var(--bad); font-weight: 600; }
+.chip-s.now { color: var(--accent); font-weight: 600; }
 
 /* ---------- bottom sheet ---------- */
 .sheet-backdrop { position: fixed; inset: 0; z-index: 50; background: rgb(8 12 20 / 0.45); animation: fade 0.18s ease-out; }
@@ -230,7 +231,7 @@ textarea.notes { display: block; width: 100%; max-width: 100%; resize: vertical;
 .inline-add { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--dim); }
 .inline-add input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; }
 .inline-add input:focus { outline: none; }
-.sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
+.sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; position: sticky; bottom: 0; background: var(--surface); padding-bottom: env(safe-area-inset-bottom); }
 .trash-btn { flex: none; display: inline-grid; place-items: center; min-width: 48px; min-height: 48px; border: 0; background: none; color: var(--bad); border-radius: 12px; cursor: pointer; }
 .trash-btn:hover, .trash-btn:focus-visible { background: color-mix(in srgb, var(--bad) 12%, transparent); }
 form.rename { display: grid; gap: 12px; padding-right: 30px; }
@@ -454,6 +455,7 @@ ol.install-steps { padding-left: 1.2em; display: grid; gap: 10px; margin: 8px 0 
 .views.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .views.four .view-card { min-height: 68px; padding: 8px 8px; gap: 2px 4px; }
 .views.four .view-card .view-icon { font-size: 1.15rem; }
+.views.four .view-card .view-icon svg { width: 22px; height: 22px; }
 .views.four .view-card .view-name { font-size: clamp(0.68rem, 3.1vw, 0.95rem); overflow-wrap: anywhere; }
 .views.four .view-card .view-count { font-size: 0.9rem; }
 @media (min-width: 560px) { .views.four { gap: 10px; } .views.four .view-card { min-height: 76px; padding: 10px 12px; gap: 4px 6px; } .views.four .view-card .view-name { font-size: 0.95rem; } .views.four .view-card .view-count { font-size: inherit; } }
@@ -499,10 +501,10 @@ ol.install-steps { padding-left: 1.2em; display: grid; gap: 10px; margin: 8px 0 
 .connect-h { font-size: 1.1rem; margin: 0; }
 .connect-sub { font-size: 0.8rem; margin: 4px 0 0; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); }
 .connect-rule { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
-.connect-form { display: grid; gap: 12px; justify-items: start; }
+.connect-form { display: grid; gap: 12px; justify-items: start; grid-template-columns: minmax(0, 1fr); }
 .connect-field { display: grid; gap: 4px; width: 100%; font-weight: 600; }
 .connect-field input { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: var(--bg); color: inherit; font: inherit; font-weight: 400; }
-.connect-perms { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0; width: 100%; display: grid; gap: 6px; }
+.connect-perms { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 0; width: 100%; justify-self: stretch; box-sizing: border-box; display: grid; gap: 6px; }
 .connect-perms legend { font-weight: 600; padding: 0 4px; }
 .connect-facts { display: grid; gap: 2px; width: 100%; }
 .connect-facts dt { color: var(--dim); font-size: 0.85rem; margin-top: 8px; }
@@ -523,6 +525,13 @@ ol.install-steps { padding-left: 1.2em; display: grid; gap: 10px; margin: 8px 0 
 .token-list .link-btn { grid-row: 1 / span 2; grid-column: 2; }
 .token-list .token-buttons { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
 .token-list .token-buttons .link-btn { grid-row: auto; grid-column: auto; }
+.token-list .token-name, .event-list .token-name { overflow-wrap: anywhere; }
+.token-list .dim { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  /* The buttons go under the key's details, so a long name and its details keep the whole width. */
+  .token-list li { grid-template-columns: minmax(0, 1fr); }
+  .token-list .token-buttons { grid-row: auto; grid-column: 1; justify-content: flex-start; margin-top: 6px; }
+}
 .pick-lists { list-style: none; margin: 4px 0 0 28px; padding: 0; display: grid; gap: 4px; max-height: 180px; overflow: auto; }
 .key-history { width: 100%; }
 .key-history summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
@@ -592,6 +601,7 @@ li.task.parent > .task-line .title { font-weight: 600; }
 .zoom-crumbs .crumb-sep { color: var(--dim); }
 .zoom-title-row { display: flex; align-items: flex-start; gap: 10px; }
 .zoom-title { flex: 1; min-width: 0; margin: 2px 0 8px; font-size: 1.55rem; line-height: 1.15; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.zoom-title.long { font-size: 1.2rem; line-height: 1.25; }
 .zoom-title.done { color: var(--dim); text-decoration: line-through; }
 .zoom-details { flex: none; margin-top: 4px; }
 .zoom-head .bar { margin-top: 2px; }
@@ -735,9 +745,10 @@ li.task.selected > .task-line { background: color-mix(in srgb, var(--accent) 14%
 .select-bar .sb-top { display: flex; align-items: center; gap: 4px; }
 .select-bar .count { font-weight: 700; padding-left: 4px; white-space: nowrap; }
 /* The actions get a word each: five little icons on their own do not say what they do. */
-.select-bar .sb-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.select-bar .sb-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
 .select-bar .sb-actions .menu-root { display: grid; }
-.sb-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-height: 54px; padding: 4px 2px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--fg); font-size: 0.72rem; font-weight: 600; cursor: pointer; }
+.sb-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-width: 0; min-height: 54px; padding: 4px 1px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--fg); font-size: 0.7rem; font-weight: 600; cursor: pointer; }
+.sb-btn span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-btn:disabled { opacity: 0.45; cursor: default; }
 .sb-btn.danger { color: var(--bad); }
 .sb-btn[aria-pressed="true"] { background: var(--accent-soft); }
@@ -830,7 +841,7 @@ ul.activity .act-folded li { padding: 6px 0; border: 0; }
   .topbar.stacked { flex-wrap: wrap; row-gap: 0; }
   .topbar.stacked .bar-title { order: 1; flex-basis: 100%; font-size: 1.6rem; line-height: 1.2; padding: 0 4px 4px; -webkit-line-clamp: 3; }
   /* Inside a task the task's own name is the heading; the list's is just where you are. */
-  .topbar.stacked.sub .bar-title { font-size: 1rem; font-weight: 600; color: var(--dim); }
+  .topbar.stacked.sub .bar-title { font-size: 1rem; font-weight: 600; color: var(--dim); -webkit-line-clamp: 1; padding-bottom: 0; line-height: 1.5; }
 }
 
 /* Tick boxes and radio buttons in the app's colour, not the browser's. */
@@ -885,7 +896,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .place-none { margin: 0; padding: 12px; }
 .rem-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 10px 54px; }
 .pick-several { margin-left: auto; margin-right: 8px; }
-.hold-tip { margin: 4px 4px 8px; }
+.hold-tip { margin: 4px 4px 8px; display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+.hold-tip .link-btn { padding: 2px 0; font-size: inherit; }
 .select-space { height: 140px; }
 /* On a touch screen the row has no ⋯, so close up the space between the star and the › after it. */
 @media (hover: none) {
@@ -1046,3 +1058,13 @@ label.btn.disabled { opacity: 0.6; }
 .release header { margin-bottom: 8px; }
 .release header p { margin: 2px 0 0; }
 .release ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 6px; }
+
+/* Navigation icons: the drawn set, coloured where the emoji used to be (see Icon.svelte). */
+.side-ico { display: inline-grid; place-items: center; width: 24px; flex: none; color: var(--dim); }
+.side-ico.ico-sun, .view-icon.ico-sun { color: #d9822b; }
+.side-ico.ico-cal, .view-icon.ico-cal { color: #2b7bd9; }
+.side-ico.ico-star, .view-icon.ico-star { color: #d9a621; }
+.view-icon { display: inline-grid; place-items: center; }
+
+/* 1.30: Help opens with a short “start here”; the Integrations and Settings pages use the wide screen. */
+.help-intro { margin: 4px 4px 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2, rgba(127,127,127,.1)); line-height: 1.45; }

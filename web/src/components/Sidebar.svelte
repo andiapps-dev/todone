@@ -128,9 +128,9 @@
 <nav class="sidebar" aria-label="Lists and views">
   <a class="brand sidebar-brand" href="#/">To<span>Done</span></a>
   <ul class="side-list">
-    <li><a href="#/today" aria-current={here === 'today' ? 'page' : undefined}><span aria-hidden="true">☀️</span><span class="side-name">Today</span><span class="side-count" class:bad={counts.overdue > 0}>{counts.today || ''}</span></a></li>
-    <li><a href="#/upcoming" aria-current={here === 'upcoming' ? 'page' : undefined}><span aria-hidden="true">📅</span><span class="side-name">Upcoming</span><span class="side-count">{counts.upcoming || ''}</span></a></li>
-    <li><a href="#/important" aria-current={here === 'important' ? 'page' : undefined}><span aria-hidden="true">⭐</span><span class="side-name">Important</span><span class="side-count">{counts.important || ''}</span></a></li>
+    <li><a href="#/today" aria-current={here === 'today' ? 'page' : undefined}><span class="side-ico ico-sun" aria-hidden="true"><Icon name="sun" size={20} /></span><span class="side-name">Today</span><span class="side-count" class:bad={counts.overdue > 0}>{counts.today || ''}</span></a></li>
+    <li><a href="#/upcoming" aria-current={here === 'upcoming' ? 'page' : undefined}><span class="side-ico ico-cal" aria-hidden="true"><Icon name="calendar" size={20} /></span><span class="side-name">Upcoming</span><span class="side-count">{counts.upcoming || ''}</span></a></li>
+    <li><a href="#/important" aria-current={here === 'important' ? 'page' : undefined}><span class="side-ico ico-star" aria-hidden="true"><Icon name="star" size={20} /></span><span class="side-name">Important</span><span class="side-count">{counts.important || ''}</span></a></li>
     {#if inbox}
       <li><a href={`#/l/${inbox.id}`} aria-current={here === inbox.id ? 'page' : undefined}><span aria-hidden="true">📥</span><span class="side-name">Inbox</span><span class="side-count" class:bad={inbox.overdue > 0}>{inbox.left || ''}</span></a></li>
     {/if}
@@ -174,10 +174,10 @@
   {/if}
   <!-- Everything the home page's top bar and account menu lead to, so it is reachable from any page. -->
   <ul class="side-list side-more">
-    <li><a href="#/search" aria-current={here === 'search' ? 'page' : undefined}><span aria-hidden="true">🔍</span><span class="side-name">Search</span></a></li>
-    <li><a href="#/reminders" aria-current={here === 'reminders' ? 'page' : undefined}><span aria-hidden="true">🔔</span><span class="side-name">Reminders</span><span class="side-count bad">{dueNow || ''}</span></a></li>
-    <li><a href="#/settings" aria-current={here === 'settings' ? 'page' : undefined}><span aria-hidden="true">⚙️</span><span class="side-name">Settings</span></a></li>
-    <li><a href="#/help" aria-current={here === 'help' ? 'page' : undefined}><span aria-hidden="true">❔</span><span class="side-name">Help</span></a></li>
+    <li><a href="#/search" aria-current={here === 'search' ? 'page' : undefined}><span class="side-ico" aria-hidden="true"><Icon name="search" size={20} /></span><span class="side-name">Search</span></a></li>
+    <li><a href="#/reminders" aria-current={here === 'reminders' ? 'page' : undefined}><span class="side-ico" aria-hidden="true"><Icon name="bell" size={20} /></span><span class="side-name">Reminders</span><span class="side-count bad">{dueNow || ''}</span></a></li>
+    <li><a href="#/settings" aria-current={here === 'settings' ? 'page' : undefined}><span class="side-ico" aria-hidden="true"><Icon name="settings" size={20} /></span><span class="side-name">Settings</span></a></li>
+    <li><a href="#/help" aria-current={here === 'help' ? 'page' : undefined}><span class="side-ico" aria-hidden="true"><Icon name="info" size={20} /></span><span class="side-name">Help</span></a></li>
   </ul>
   <a class="side-trash" href="#/trash" aria-current={here === 'trash' ? 'page' : undefined}><Icon name="trash" size={18} /><span class="side-name">Trash</span><span class="side-count">{trashCount || ''}</span></a>
 </nav>

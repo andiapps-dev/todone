@@ -60,15 +60,6 @@
       </div>
       <p class="dim small">Automatic follows this device.</p>
     </section>
-  </div>
-
-  <div role="tabpanel" aria-label="Apps" hidden={tab !== 'apps'}>
-    <section class="card stack-left" aria-label="Connected apps">
-      <h2>Connected apps</h2>
-      <p class="dim">Browser extension, Android voice app and API access.</p>
-      <a class="btn primary" href="#/connect">Manage integrations</a>
-      {#if app.user}<ShareDefault />{/if}
-    </section>
 
     <section class="card stack-left" aria-label="Install ToDone">
       <h2>Install ToDone</h2>
@@ -80,6 +71,15 @@
       {:else}
         <p class="dim">This browser has no way to install ToDone.</p>
       {/if}
+    </section>
+  </div>
+
+  <div role="tabpanel" aria-label="Apps" hidden={tab !== 'apps'}>
+    <section class="card stack-left" aria-label="Connected apps">
+      <h2>Connected apps</h2>
+      <p class="dim">Browser extension, Android voice app and API access.</p>
+      <a class="btn primary" href="#/connect">Manage integrations</a>
+      {#if app.user}<ShareDefault />{/if}
     </section>
   </div>
 </div>

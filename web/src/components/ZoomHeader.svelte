@@ -28,7 +28,7 @@
     {/each}
   </nav>
   <div class="zoom-title-row">
-    <h1 class="zoom-title" class:done={task.completed}>{task.title}</h1>
+    <h1 class="zoom-title" class:long={task.title.length > 60} class:done={task.completed}>{task.title}</h1>
     <button type="button" class="btn small zoom-details" aria-label={`Details for “${task.title}”`} onclick={() => app.openTask(listId, task.id)}>Details</button>
   </div>
   {#if progress.total > 0}

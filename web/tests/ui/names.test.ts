@@ -33,7 +33,7 @@ describe('names that match the words on screen', () => {
     expect(mismatched('.select-bar')).toEqual([]);
     t.e.setImportant(t.a, true);
     await ui.settle();
-    expect(ui.$('.select-bar')!.textContent).toContain('Not important');
+    expect(ui.$('.select-bar')!.textContent).toContain('Unstar');
     expect(mismatched('.select-bar')).toEqual([]);
   });
 

@@ -25,7 +25,7 @@ const (
 	keyWritesPerSecond = 0.5
 )
 
-// What all of one person's keys may read between them, so five keys are not five times the allowance.
+// What all of one person's keys may read between them, so ten keys are not ten times the allowance.
 const (
 	personKeyReadBurst      = 150
 	personKeyReadsPerSecond = 3.0
