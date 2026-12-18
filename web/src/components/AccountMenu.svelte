@@ -30,7 +30,7 @@
     <button role="menuitem" onclick={() => { close(); location.hash = '#/trash'; }}><Icon name="trash" />Trash</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/stats'; }}><Icon name="stats" />Stats &amp; storage</button>
     <button role="menuitem" onclick={() => { close(); location.hash = '#/help'; }}><Icon name="info" />Help</button>
-    <button role="menuitem" onclick={() => { close(); location.hash = '#/changelog'; }}><Icon name="star" />What's new</button>
+    <button role="menuitem" onclick={() => { close(); location.hash = '#/changelog'; }}><Icon name="sparkle" />What's new</button>
     <hr />
     <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}><Icon name="export" />Export my data</a>
     {#if app.user?.isAdmin || app.user?.adminLapsed}

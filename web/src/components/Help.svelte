@@ -9,6 +9,8 @@
 <TopBar title="Help" back="#/" />
 
 <div class="help">
+  <p class="help-intro"><b>Start here:</b> type a task in the box at the bottom of a list. Say when in plain words (“Call mom tomorrow at 9am”) and ToDone sets the date. Tap the circle to finish a task, and press and hold a task for more.</p>
+
   <details class="card">
     <summary>Adding tasks</summary>
     <ul>

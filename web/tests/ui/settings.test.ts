@@ -14,7 +14,7 @@ const theme = (name: string) => ui.$<HTMLInputElement>(`input[name="theme"][aria
 describe('the Settings screen', () => {
   it('has what is about you first, then this device, connected apps, and how it looks', async () => {
     ui = await boot({ hash: '#/settings' });
-    expect(sections()).toEqual(['Your picture', 'Your day', 'This device', 'Appearance', 'Connected apps', 'Where shared things go', 'Install ToDone']);
+    expect(sections()).toEqual(['Your picture', 'Your day', 'This device', 'Appearance', 'Install ToDone', 'Connected apps', 'Where shared things go']);
     expect(ui.$('section[aria-label="Your day"] button[aria-label^="Morning summary time"]')!.getAttribute('data-value')).toBe('07:00');
     const connect = ui.$('section[aria-label="Connected apps"] a[href="#/connect"]')!;
     expect(connect.classList.contains('btn')).toBe(true); // a button to be seen, not a line of small print
@@ -70,9 +70,9 @@ describe('the Settings screen', () => {
     expect(shown()).toEqual(['You']);
     await ui.clickText('.tabs .tab', 'Apps');
     expect(shown()).toEqual(['Apps']);
-    expect(ui.$('section[aria-label="Install ToDone"]')).not.toBeNull();
     await ui.clickText('.tabs .tab', 'This device');
     expect(shown()).toEqual(['This device']);
+    expect(ui.$('[aria-label="This device"] section[aria-label="Install ToDone"]')).not.toBeNull();
   });
 
   it('is where the Reminders list and the Connect page point', async () => {
@@ -92,8 +92,7 @@ describe('Install ToDone in Settings', () => {
 
   it('offers the steps where the browser cannot install by itself, and is gone from the account menu', async () => {
     Object.defineProperty(navigator, 'userAgent', { value: IOS, configurable: true });
-    ui = await boot({ hash: '#/settings' });
-    await ui.clickText('.tabs .tab', 'Apps');
+    ui = await boot({ hash: '#/notifications' });
     expect(card().textContent).toContain('Home Screen');
     await ui.clickText('section[aria-label="Install ToDone"] .btn', 'Show me how');
     expect(ui.$('.sheet')!.textContent).toContain('Install ToDone');

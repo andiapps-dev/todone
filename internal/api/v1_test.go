@@ -287,16 +287,16 @@ func TestAReadKeyCannotCaptureAndAWriteKeyCan(t *testing.T) {
 	}
 }
 
-func TestAtMostFiveKeysEvenWhenAskedAtOnce(t *testing.T) {
+func TestAtMostTenKeysEvenWhenAskedAtOnce(t *testing.T) {
 	e := newEnv(t)
 	sam := e.signIn("sam")
-	if store.MaxTokens != 5 {
-		t.Fatalf("the limit is %d, the plan says 5", store.MaxTokens)
+	if store.MaxTokens != 10 {
+		t.Fatalf("the limit is %d, the plan says 10", store.MaxTokens)
 	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	made, refused := 0, 0
-	for i := 0; i < 20; i++ {
+	for i := 0; i < 25; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -308,7 +308,7 @@ func TestAtMostFiveKeysEvenWhenAskedAtOnce(t *testing.T) {
 				made++
 			case 400:
 				refused++
-				assertEnvelope(t, "the sixth key", r, "key_limit")
+				assertEnvelope(t, "an eleventh key", r, "key_limit")
 			default:
 				t.Errorf("create: %d %s", r.code, r.body)
 			}
@@ -319,8 +319,8 @@ func TestAtMostFiveKeysEvenWhenAskedAtOnce(t *testing.T) {
 	if err := rawDB.QueryRow(`SELECT count(*) FROM api_tokens WHERE user_id=$1`, sam.user.ID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if made != 5 || n != 5 || refused != 15 {
-		t.Fatalf("made %d, stored %d, refused %d: want 5, 5, 15", made, n, refused)
+	if made != 10 || n != 10 || refused != 15 {
+		t.Fatalf("made %d, stored %d, refused %d: want 10, 10, 15", made, n, refused)
 	}
 	// deleting one makes room for exactly one
 	var list struct {
@@ -336,25 +336,25 @@ func TestAtMostFiveKeysEvenWhenAskedAtOnce(t *testing.T) {
 	}
 }
 
-func TestSomeoneWithMoreThanFiveKeepsThemAndMakesNoMore(t *testing.T) {
+func TestSomeoneWithMoreThanTenKeepsThemAndMakesNoMore(t *testing.T) {
 	e := newEnv(t)
 	sam := e.signIn("sam")
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 12; i++ {
 		if _, err := rawDB.Exec(`INSERT INTO api_tokens(user_id, token_hash, label) VALUES($1, decode(md5($2::text),'hex'), $2)`, sam.user.ID, fmt.Sprint("old", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if r := sam.do("POST", "/api/v1/keys", map[string]any{"label": "new"}); r.code != 400 {
-		t.Fatalf("a person with 7 keys made another: %d", r.code)
+		t.Fatalf("a person with 12 keys made another: %d", r.code)
 	}
 	var list struct {
 		Tokens []store.APIToken `json:"tokens"`
 	}
 	sam.do("GET", "/api/v1/keys", nil).json(t, &list)
-	if len(list.Tokens) != 7 {
+	if len(list.Tokens) != 12 {
 		t.Fatalf("they lost keys: %d", len(list.Tokens))
 	}
-	for _, tk := range list.Tokens[:3] { // down to 4
+	for _, tk := range list.Tokens[:3] { // down to 9
 		sam.do("DELETE", fmt.Sprintf("/api/v1/keys/%d", tk.ID), nil)
 	}
 	sam.mintKey("fits", "read")

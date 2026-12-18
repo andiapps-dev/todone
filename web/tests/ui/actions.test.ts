@@ -186,11 +186,11 @@ describe('picking several tasks', () => {
 
   it('stars them together, then unstars when they are all starred', async () => {
     const { e, id } = await selecting(['A', 'B'], ['A', 'B']);
-    await ui.click(ui.$('.select-bar button[aria-label="Mark the selected as important"]'));
+    await ui.click(ui.$('.select-bar button[aria-label="Star the selected: mark them as important"]'));
     expect(e.tasks(id, null).every((t) => t.important)).toBe(true);
     ui.app.startSelect(e.tasks(id, null)[0].id);
     await ui.settle();
-    expect(ui.$('.select-bar button[aria-label="Not important: remove the selected from Important"]')).not.toBeNull();
+    expect(ui.$('.select-bar button[aria-label="Unstar the selected: remove them from Important"]')).not.toBeNull();
   });
 
   it('moves them to another list together', async () => {

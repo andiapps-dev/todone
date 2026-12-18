@@ -681,7 +681,7 @@
   {/if}
 
   {#if shown.length > 0}
-    {#if view.canEdit && shown.length > 0}<HoldTip />{/if}
+    {#if view.canEdit && shown.length > 0 && !zoom}<HoldTip />{/if}
     {#if grouped}
       {#each secs as sec (sec.key)}
         {@const open = !collapsed.has(sec.key)}

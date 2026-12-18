@@ -157,7 +157,7 @@ describe('picking several on pages across lists', () => {
     await ui.clickText('.pick-several', 'Select');
     await ui.clickText('.select-bar button', 'Select all');
     expect([...ui.app.selected].sort()).toEqual([eggs, other].sort());
-    await ui.clickText('.select-bar .sb-btn', 'Important');
+    await ui.clickText('.select-bar .sb-btn', 'Star');
     expect([e.task(eggs)!.important, e.task(other)!.important]).toEqual([true, true]);
   });
   it('leaving the page ends it', async () => {

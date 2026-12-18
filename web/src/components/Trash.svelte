@@ -25,12 +25,12 @@
 
 <TopBar title="Trash" back="#/" />
 
-<p class="dim small trash-note">Deleted tasks and lists stay here for {TRASH_DAYS} days, then are removed for good.</p>
+{#if items.length > 0}<p class="dim small trash-note">Deleted tasks and lists stay here for {TRASH_DAYS} days, then are removed for good.</p>{/if}
 
 {#if items.length === 0}
   <div class="empty-state">
     <p class="empty-title">The trash is empty</p>
-    <p class="dim">Anything you delete will wait here for {TRASH_DAYS} days.</p>
+    <p class="dim">Deleted tasks and lists wait here for {TRASH_DAYS} days, then are removed for good.</p>
   </div>
 {:else}
   <ul class="trash-list">

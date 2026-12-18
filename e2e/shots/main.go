@@ -186,6 +186,16 @@ func seed() {
 		give(dayOf, "")
 	}
 
+	// 1.30: very long names everywhere, so a layout that only works for short ones shows up.
+	longT := "Renew the registration for the family minivan and also ask the garage about the strange rattling noise from the back left wheel before the long trip"
+	ll, lt := list(tokenSam, "Everything we need to sort out before the big family reunion at the lake house in August",
+		[]any{longT, false, time.Now().Add(-24 * time.Hour).Format("2006-01-02")},
+		[]any{"https://example.com/a/very/long/link/with/no/spaces/that/keeps/going/and/going/and/going/forever?x=1234567890abcdef"},
+		[]any{"Supercalifragilisticexpialidocious_Pneumonoultramicroscopicsilicovolcanoconiosis_Hippopotomonstrosesquippedaliophobia"},
+		[]any{"Short one"})
+	sub(tokenSam, ll, lt[0], "Ask whether the garage can also check the brakes, the tyre pressure and the spare wheel while the car is in", false, 0)
+	push(tokenSam, change("reminder", reminderID(me(tokenSam), lt[0]), "task_id", lt[0], "remind_at", time.Now().Add(-30*time.Minute).UTC().Format(time.RFC3339)))
+
 	kl, kt := list(tokenKim, "Family chores", []any{"Take out recycling"}, []any{"Walk the dog", true}, []any{"Fold laundry"})
 	call(tokenKim, "PUT", "/api/lists/"+kl+"/members/sam", map[string]string{"role": "editor"})
 	// Due today on a shared list: one is Kim's, one is mine, and Milk (on my own list) is nobody's.
@@ -212,7 +222,7 @@ func main() {
 	defer c1()
 	ctx, c2 := chromedp.NewContext(actx)
 	defer c2()
-	ctx, c3 := context.WithTimeout(ctx, 90*time.Second)
+	ctx, c3 := context.WithTimeout(ctx, 150*time.Second)
 	defer c3()
 
 	must := func(err error, what string) {
@@ -478,6 +488,40 @@ func main() {
 	wait(`!!document.querySelector('.select-bar')`)
 	eval(`document.querySelector('.select-bar button[aria-label="Schedule the selected tasks"]')?.click()`)
 	shot("25-select-date-menu")
+
+	// 1.30: the same screens with very long names.
+	eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+	eval(`location.hash = '#/'`)
+	wait(`!!document.querySelector('a.list-card')`)
+	shot("30-long-home")
+	eval(`[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('big family reunion'))?.click()`)
+	wait(`document.querySelectorAll('li.task').length >= 4`)
+	shot("31-long-list")
+	eval(`[...document.querySelectorAll('li.task')].find(li => li.innerText.includes('Renew the registration'))?.querySelector(':scope > .task-line .task-main')?.click()`)
+	wait(`!!document.querySelector('.zoom-head')`)
+	shot("32-long-zoom")
+	eval(`document.querySelector('.zoom-details')?.click()`)
+	wait(`!!document.querySelector('.sheet .sheet-foot')`)
+	shot("33-long-sheet")
+	eval(`history.back()`)
+	wait(`!document.querySelector('.sheet')`)
+	eval(`document.querySelector('.zoom-crumbs a')?.click()`)
+	wait(`!document.querySelector('.zoom-head')`)
+	eval(`document.querySelector('li.task .task-line')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`)
+	wait(`!!document.querySelector('.actions')`)
+	eval(`[...document.querySelectorAll('.action-list button')].find(b => b.innerText.includes('Select tasks'))?.click()`)
+	wait(`!!document.querySelector('.select-bar')`)
+	eval(`[...document.querySelectorAll('li.task .task-main')].slice(0, 2).forEach(b => b.click())`)
+	shot("34-long-select")
+	eval(`location.hash = '#/reminders'`)
+	wait(`document.body.innerText.includes('Reminders')`)
+	shot("35-long-reminders")
+	eval(`location.hash = '#/today'`)
+	time.Sleep(600 * time.Millisecond)
+	shot("36-long-today")
+	eval(`location.hash = '#/connect'`)
+	wait(`document.body.innerText.includes('Connect')`)
+	shot("37-long-connect")
 }
 
 // shotWidth and shotHeight are the screen size photographed: a phone by default; SHOTS_W / SHOTS_H (for example

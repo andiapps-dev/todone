@@ -78,7 +78,7 @@
 <!-- A reminder is its task's row (ring or checkbox and all) with when it is for, and what can be done about it. -->
 {#snippet reminder(it: Item, isDue: boolean)}
   {@const task = (app.version, e().task(it.task.id))}
-  {#snippet when()}<span class="chip-s when" class:bad={isDue}>🔔 {isDue ? describeWhen(it.at, app.nowMs) : describeWhen(it.at, app.nowMs).replace(/^.*?(\d{1,2}:\d{2}.*)$/, '$1')}{it.repeat ? ` · ${describeRepeat(it.repeat, it.days)}` : ''}</span>{/snippet}
+  {#snippet when()}<span class="chip-s when" class:now={isDue}>🔔 {isDue ? describeWhen(it.at, app.nowMs) : describeWhen(it.at, app.nowMs).replace(/^.*?(\d{1,2}:\d{2}.*)$/, '$1')}{it.repeat ? ` · ${describeRepeat(it.repeat, it.days)}` : ''}</span>{/snippet}
   {#snippet buttons()}
     <div class="actions rem-actions">
       {#if isDue}

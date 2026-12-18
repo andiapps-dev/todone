@@ -33,7 +33,7 @@ For a person's own scripts and tools (Home Assistant, a Shortcut, a cron job). D
 [`internal/api/openapi/v1.json`](../internal/api/openapi/v1.json), which is also served at
 `GET /api/v1/openapi.json`; a test fails if that file and the routes in `internal/api/v1.go` differ.
 
-- **Keys.** A signed-in person makes up to **5** keys in the app (Settings → Connected apps → Manage integrations → API),
+- **Keys.** A signed-in person makes up to **10** keys in the app (Settings → Connected apps → Manage integrations → API),
   each with a name, what it may do (`capture`: save links and tasks, `read`, or `write`, which includes both) and,
   optionally, **which lists** it may use. The secret (`tdn_…`) is shown once; only a hash is kept, and the list shows its first
   8 characters. A key works until its owner deletes it (set `TOKEN_IDLE_DAYS` to expire unused ones), with one exception: while
@@ -72,7 +72,7 @@ For a person's own scripts and tools (Home Assistant, a Shortcut, a cron job). D
 | `POST /api/v1/tasks/{id}/reminders` `{remindAt, repeat?, repeatDays?, tz?, tzMode?, wall?, id?}`, `DELETE /api/v1/reminders/{id}` | `write`. Reminders are yours alone: nobody else's are ever shown or deletable |
 | `GET /api/v1/changes?cursor=` | `read`. What changed since the cursor, deletions included (`deleted: true`), lists you lost access to in `removed`, and the `cursor` to use next. Without a cursor: everything you can see. Poll this instead of a webhook |
 | `GET /api/v1/capture/targets`, `POST /api/v1/capture`, `POST /api/v1/capture/say`, `POST /api/v1/capture/say/{id}/undo` | As the `/api/capture*` routes below; need `capture` (or `write`) |
-| `GET /api/v1/keys`, `POST /api/v1/keys` `{label, scopes?, lists?}`, `PATCH /api/v1/keys/{id}` `{label}`, `POST /api/v1/keys/{id}/rotate`, `DELETE /api/v1/keys/{id}` | Signed-in browser only. A `POST` with no `scopes` makes a `capture` key; the sixth key is `400` with code `key_limit` |
+| `GET /api/v1/keys`, `POST /api/v1/keys` `{label, scopes?, lists?}`, `PATCH /api/v1/keys/{id}` `{label}`, `POST /api/v1/keys/{id}/rotate`, `DELETE /api/v1/keys/{id}` | Signed-in browser only. A `POST` with no `scopes` makes a `capture` key; the eleventh key is `400` with code `key_limit` |
 
 **Writes are the app's own writes.** A `POST` or `PATCH` becomes the same field changes the apps send, stamped by the server's
 clock, and goes through the same code as `/api/sync/push`: the same validation, role limits (a viewer's key cannot change a task, a

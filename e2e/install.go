@@ -41,8 +41,8 @@ func installScenarios() {
 	check(!waitJS(and2, `!!document.querySelector('.install-banner')`, 1500*time.Millisecond), "and stays hidden after a reload")
 	click(and2, `document.querySelector('button[aria-label="Account"]')`)
 	check(waitJS(and2, `[...document.querySelectorAll('[role=menuitem]')].length > 3 && ![...document.querySelectorAll('[role=menuitem]')].some(b => b.innerText === 'Install ToDone')`, 2*time.Second), "Install ToDone is no longer in the account menu")
-	eval(and2, `location.hash = '#/settings/sharing'`, nil)
-	check(waitJS(and2, `!!document.querySelector('section[aria-label="Install ToDone"] button')`, 3*time.Second), "it is in Settings, under Apps")
+	eval(and2, `location.hash = '#/notifications'`, nil)
+	check(waitJS(and2, `!!document.querySelector('section[aria-label="Install ToDone"] button')`, 3*time.Second), "it is in Settings, under This device")
 	closeAnd2()
 
 	// iPhone: no install button exists, so the steps are shown.

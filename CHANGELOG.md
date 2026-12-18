@@ -5,10 +5,24 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.30.0] — 2026-12-18 — Interface polish, and 10 access keys
+
+- **Up to 10 access keys** (it was 5).
+- **Line icons instead of emoji** in the sidebar and on the home cards (Today, Upcoming, Important, Search, Reminders, Settings, Help), in colour. **What's new** has its own sparkle icon instead of the Important star.
+- **"Press and hold…" hint is calmer.** It sits on one line with **Got it**, shows at most three times, and is not repeated inside a task.
+- **Inside a task**, the list's name is a single quiet line and a very long task name is set smaller, so the page is not mostly header.
+- **Task details**: **Move…**, **Task actions…** and the bin stay on screen while you scroll.
+- **Date shortcuts** highlight one choice only (Tomorrow and This weekend no longer both light up on a Saturday).
+- **Access keys on a phone**: Rename, Replace secret and Revoke sit under the key's details instead of squeezing them.
+- **Selecting tasks**: the bar's buttons fit on a narrow phone (**Important** is now **Star**), and a long label is cut with … instead of overflowing.
+- **Reminders that are due now** are shown in the accent colour; red stays for overdue.
+- **Empty pages say more**: Trash no longer says "30 days" twice, Search suggests what to try, and Help starts with a short "Start here".
+- **Very long names** (lists, tasks, links with no spaces) are checked on phone and desktop screenshots and by tests.
+
 ## [1.29.0] — 2026-12-18 — Tidier settings, and what's new
 
 - **Settings are in tabs.** **You**, **This device** and **Apps** replace one long page. **Install ToDone** moved from the
-  account menu to the **Apps** tab.
+  account menu to the **This device** tab.
 - **What's new.** The account menu has a **What's new** page that shows these release notes.
 - **Administrators are confirmed automatically.** If it has been a while since you signed in, opening **People & use**
   re-checks your admin group through the sign-in service and brings you back, instead of asking you to sign out and in.

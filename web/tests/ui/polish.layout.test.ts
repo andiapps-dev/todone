@@ -90,20 +90,20 @@ describe('the bar for picking several tasks', () => {
 
   it('gives every action a word as well as an icon, in two rows with the count on top', async () => {
     await picking();
-    expect(labels()).toEqual(['Done', 'Date', 'Important', 'On top', 'Move', 'Delete']);
+    expect(labels()).toEqual(['Done', 'Date', 'Star', 'On top', 'Move', 'Delete']);
     expect(ui.$$('.select-bar .sb-btn svg.icon')).toHaveLength(6); // drawn icons, one style
     expect(ui.$('.select-bar .sb-top .count')!.textContent).toBe('1 selected');
     expect(ui.$('.select-bar .sb-top button[aria-label="Cancel selecting"]')).not.toBeNull();
   });
 
-  it('offers Not important when everything picked is important, and still offers Move (within the one list there is)', async () => {
+  it('offers Unstar when everything picked is important, and still offers Move (within the one list there is)', async () => {
     await listWith('A');
     const id = ui.app.engine!.listIds()[0];
     const t = ui.app.engine!.tasks(id, null)[0].id;
     ui.app.engine!.setImportant(t, true);
     ui.app.startSelect(t);
     await ui.settle();
-    expect(labels()).toEqual(['Done', 'Date', 'Not important', 'On top', 'Move', 'Delete']);
+    expect(labels()).toEqual(['Done', 'Date', 'Unstar', 'On top', 'Move', 'Delete']);
   });
 
   it('shows no stars on the rows while picking, but keeps their place so nothing shifts', async () => {

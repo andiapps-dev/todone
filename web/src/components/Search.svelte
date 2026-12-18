@@ -69,7 +69,7 @@
 {/if}
 
 {#if idle}
-  <div class="empty-state slim"><p class="empty-title">{listId ? `Search ${scopeName}` : 'Search all your lists'}</p><p class="dim">Type a word, or use Filters to find overdue or dated tasks.</p></div>
+  <div class="empty-state slim"><p class="empty-title">{listId ? `Search ${scopeName}` : 'Search all your lists'}</p><p class="dim">Type a word, or use Filters to find overdue or dated tasks.</p><p class="dim small">Try a person's name, a place, or part of a task you remember.</p></div>
 {:else}
 <div class="count-line">
   <p class="dim small result-count" class:sr-only={results.length === 0} aria-live="polite">{results.length} {results.length === 1 ? 'task' : 'tasks'} match</p>

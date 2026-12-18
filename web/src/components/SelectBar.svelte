@@ -116,7 +116,7 @@
         <DateMenu {close} disabled={n === 0} none onpick={schedule} />
       {/snippet}
     </Menu>
-    <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Not important: remove the selected from Important' : 'Mark the selected as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Not important' : 'Important'}</span></button>
+    <button type="button" class="sb-btn" disabled={n === 0} aria-pressed={allStarred} aria-label={allStarred ? 'Unstar the selected: remove them from Important' : 'Star the selected: mark them as important'} onclick={star}><Icon name="star" /><span>{allStarred ? 'Unstar' : 'Star'}</span></button>
     <button type="button" class="sb-btn" disabled={open.length === 0} aria-pressed={allKept} aria-label={allKept ? 'Not on top: stop keeping the selected on top' : 'On top: keep the selected tasks on top'} onclick={keep}><Icon name="keeptop" /><span>{allKept ? 'Not on top' : 'On top'}</span></button>
     {#if canCategorise}<button type="button" class="sb-btn" disabled={n === 0} aria-label="Set the category of the selected tasks" onclick={() => (categorising = true)}><Icon name="tag" /><span>Category</span></button>{/if}
     <button type="button" class="sb-btn" disabled={!canMove} aria-label="Move the selected tasks" onclick={() => (moving = true)}><Icon name="move" /><span>Move</span></button>

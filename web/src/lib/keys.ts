@@ -2,7 +2,7 @@
 import type { KeyScope } from './api';
 
 /** The most keys a person can have; the server enforces it, this is for the words on the page. */
-export const KEY_LIMIT = 5;
+export const KEY_LIMIT = 10;
 
 export const ACCESS: { id: string; label: string; scopes: KeyScope[] }[] = [
   { id: 'capture', label: 'Save links and tasks (extension, voice app)', scopes: ['capture'] },
