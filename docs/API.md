@@ -27,6 +27,103 @@ the session token is stored.
 A user row is created at first sign-in. People can only be shared a list after
 they have signed in once.
 
+## The public API (`/api/v1`) and API keys
+
+For a person's own scripts and tools (Home Assistant, a Shortcut, a cron job). Described by
+[`internal/api/openapi/v1.json`](../internal/api/openapi/v1.json), which is also served at
+`GET /api/v1/openapi.json`; a test fails if that file and the routes in `internal/api/v1.go` differ.
+
+- **Keys.** A signed-in person makes up to **5** keys in the app (Settings → Connected apps → Manage integrations → API),
+  each with a name, what it may do (`capture`: save links and tasks, `read`, or `write`, which includes both) and,
+  optionally, **which lists** it may use. The secret (`tdn_…`) is shown once; only a hash is kept, and the list shows its first
+  8 characters. A key works until its owner deletes it (set `TOKEN_IDLE_DAYS` to expire unused ones), with one exception: while
+  `SESSION_MAX_DAYS` is above 0, a key stops working (`401`, code `owner_signin_required`) once its owner has not signed in for
+  that long, and works again when they do. Group membership is only checked at sign-in, so this is what stops a person removed
+  from the group keeping working keys for ever; with `SESSION_MAX_DAYS=0` (what both deployments use) there is no such pause, and
+  removing someone is still the admin's **Revoke**. Keys cannot make or delete keys, and never give admin power. Existing
+  connection codes are `capture` keys.
+- **Keys limited to lists.** `POST /api/v1/keys` takes `lists`: 1 to 50 list ids the person can see. Such a key sees only those
+  lists: others are `404` (as if they did not exist) in every route, in `/changes` and in the capture targets; it cannot create
+  lists or use `capture/say` (which can make one), and `GET /api/v1/me` reports `lists`. A list shared with the person later is
+  not included; a list the person loses is gone for the key too. A key with no `lists` (`null`) uses every list.
+- **Renaming and replacing.** `PATCH /api/v1/keys/{id}` `{label}` renames a key; `POST /api/v1/keys/{id}/rotate` gives it a new
+  secret (shown once, like a new key) and ends the old one at once, keeping its name, access and lists. Both are for the signed-in
+  browser only, and both are in the key's history (`renamed`, `rotated`).
+- **Calling.** `Authorization: Bearer tdn_…`. No CORS: keys are for servers and scripts, not web pages.
+- **Errors** are always `{"error": {"code": "not_found", "message": "…"}}`: `invalid`, `unauthorized`, `forbidden`,
+  `not_found`, `conflict`, `method_not_allowed`, `too_large`, `rate_limited`, `key_limit`, `idempotency_mismatch`,
+  `owner_signin_required`, `internal_error`.
+
+| | |
+|---|---|
+| `GET /api/v1/me` | Any key: `{id, username, displayName, scopes}` |
+| `GET /api/v1/lists`, `GET /api/v1/lists/{id}`, `GET /api/v1/lists/{id}/categories` | `read`. Lists you own or share, with your `role` |
+| `POST /api/v1/lists` `{name, color?, icon?, id?}`, `PATCH /api/v1/lists/{id}`, `DELETE /api/v1/lists/{id}` | `write`. Only the owner changes or deletes a list; delete moves it to the Trash |
+| `GET /api/v1/lists/{id}/tasks` | `read`. Tasks and subtasks in the list's order, a page at a time: `limit` (1-200, default 50), `cursor` (the last page's `next`), `done`, `due_before`, `due_after`, `assignee` (an id or `me`), `category`, `parent` (`top`, `any` or a task id), `q` |
+| `GET /api/v1/tasks` | `read`. The same tasks and filters as a list's, across every list the key may use, ordered by list then position; `cursor` pages through it |
+| `GET /api/v1/lists/{id}/members` | `read`. `{owner, members}` with ids, so an `assignee` can be named. Anyone who can see the list may ask |
+| `POST /api/v1/lists/{id}/categories` `{name, color?, id?}`, `PATCH /api/v1/categories/{id}`, `DELETE /api/v1/categories/{id}` | `write`. Owner and editors, as in the app; a helper or viewer is `403`. Deleting a category leaves its tasks as they are; they show no category |
+| `GET /api/v1/trash` | `read`. `{lists, tasks}` that were deleted and can still be restored (30 days) |
+| `POST /api/v1/tasks/{id}/restore`, `POST /api/v1/lists/{id}/restore` | `write`. Brings it back: a list with its tasks, a task by itself (a subtask deleted on its own is restored on its own, as in the app). A task whose list is in the Trash is `409` (`conflict`): restore the list first. Restoring what is not deleted changes nothing; what has been emptied is `404` |
+| `GET /api/v1/tasks/{id}`, `/subtasks`, `/reminders`, `/history` | `read`. A task's `ETag` header is its `etag` |
+| `POST /api/v1/lists/{id}/tasks`, `POST /api/v1/tasks/{id}/subtasks` `{title, notes?, due?, assignee?, categoryId?, url?, important?, repeat?, repeatEvery?, repeatDays?, position?: "top"\|"bottom", id?}` | `write`. Added at the bottom unless `position` says top. `assignee` may be `me` |
+| `PATCH /api/v1/tasks/{id}` | `write`. Only the fields sent change. `"completed": true` ticks it as the app does (a repeating task moves to its next date). Send `If-Match: <etag>` to be refused with `412` if it changed since you read it; without it the last write wins, field by field, as in the app. A task's list and parent never change |
+| `POST /api/v1/tasks/{id}/complete`, `/reopen`, `DELETE /api/v1/tasks/{id}` | `write`. Delete moves it (and what is under it) to the Trash |
+| `POST /api/v1/tasks/{id}/reminders` `{remindAt, repeat?, repeatDays?, tz?, tzMode?, wall?, id?}`, `DELETE /api/v1/reminders/{id}` | `write`. Reminders are yours alone: nobody else's are ever shown or deletable |
+| `GET /api/v1/changes?cursor=` | `read`. What changed since the cursor, deletions included (`deleted: true`), lists you lost access to in `removed`, and the `cursor` to use next. Without a cursor: everything you can see. Poll this instead of a webhook |
+| `GET /api/v1/capture/targets`, `POST /api/v1/capture`, `POST /api/v1/capture/say`, `POST /api/v1/capture/say/{id}/undo` | As the `/api/capture*` routes below; need `capture` (or `write`) |
+| `GET /api/v1/keys`, `POST /api/v1/keys` `{label, scopes?, lists?}`, `PATCH /api/v1/keys/{id}` `{label}`, `POST /api/v1/keys/{id}/rotate`, `DELETE /api/v1/keys/{id}` | Signed-in browser only. A `POST` with no `scopes` makes a `capture` key; the sixth key is `400` with code `key_limit` |
+
+**Writes are the app's own writes.** A `POST` or `PATCH` becomes the same field changes the apps send, stamped by the server's
+clock, and goes through the same code as `/api/sync/push`: the same validation, role limits (a viewer's key cannot change a task, a
+helper's can tick, assign, date and annotate), history, notices to people given a task, and live updates.
+
+**Retrying.** Every `POST` that makes something accepts `Idempotency-Key` (up to 100 characters) or your own `id`: the same one
+again answers `200` with `Idempotent-Replay: true` and the thing the first request made, never a second one. The server also
+remembers for 24 hours what each `Idempotency-Key` was used for: the same key sent for a *different* request (another body) is
+`422` with code `idempotency_mismatch`, instead of quietly answering with the first one's result. After a day the key is forgotten.
+
+**Limits.** Per key: 60 reads in a burst, then 1 a second; 30 writes in a burst, then 1 every 2 seconds. Over it is `429`
+(`rate_limited`) with `Retry-After`. A key's limit never slows another key or the person's own app. Every answer carries
+`RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the allowance is full again) for the limit that applies
+to that request. Reads are also counted per person across all their keys (150 in a burst, then 3 a second), so making more keys
+does not buy more reads. There is no limit by address on the key routes: keys are 256-bit random secrets, so guessing is
+infeasible, and behind the proxies an address is not a reliable thing to count; floods are for Pangolin or Traefik to stop.
+
+**Versioning.** `/api/v1` only ever gets additions: new routes, new optional fields, new fields in answers. Clients must ignore
+fields they do not know. Anything removed or changed in meaning would be a `/api/v2`, and `/api/v1` would then answer with a
+`Deprecation` header and a `Sunset` date at least six months ahead before it went.
+
+**Deliberately not offered.** Moving a task to another list (a task's list never changes; the app's move copies the task with its
+subtasks and reminders and deletes the original, which is not one atomic thing to promise a script: add it to the new list and
+delete the old). Changing who a list is shared with. Webhooks (poll `/changes`). Keys that expire by date.
+
+**Audit trail.** Every key remembers where and with what it was last used (`lastUsedFrom`, `lastUsedAgent` on `GET /api/v1/keys`),
+and `GET /api/v1/keys/events` (signed-in browser only, never a key) is the person's own history, newest first: a key made,
+first used, renamed, replaced, deleted, or ended by an administrator, each with the key's name, the start of its secret, what it could do, and where
+it came from. The newest 200 events per person are kept. Settings → Manage integrations → "Key activity" shows them. The
+address is what the proxies in front of ToDone report (`X-Forwarded-For`, else the connection's), and a client can add to that
+header: it is a lead for a person reading their own history, never used to allow or refuse anything. Text is stripped of control
+and invisible characters and cut at 200. Key events are also written to the server log. The dev copy of the database (`seed`) never
+includes them.
+
+**The API reference.** `/api/docs` is Swagger UI on the description above, for signed-in people only (anyone else is sent to
+sign in and back). Choose **Authorize**, paste a key, then **Try it out** on any call: the requests are real, from the page, with
+only that key (the page sends no cookie), so a "Read and write" key changes real data. Explore with "Read only". The files are
+served from this site under a policy that allows nothing from elsewhere, and are the published library unchanged (a test checks
+their hashes; to update, replace the files in `internal/api/apidocs/` and the sums in `apidocs_test.go`, and keep `LICENSE` and
+`NOTICE`). The description itself, `/api/v1/openapi.json`, stays public.
+
+**The `todone` command-line tool.** `go run ./cmd/todone help` lists it: `me`, `lists`, `tasks LIST`, `show`, `add LIST TITLE`,
+`edit`, `done`, `reopen`, `rm`, `trash`, `restore`, `changes` and `smoke` (`tasks --all` reads every list). It talks only HTTP, like any other client (a test fails if it imports
+anything of the server's), takes its address and key from `--url`/`--key`, `TODONE_URL`/`TODONE_KEY` or `TODONE_KEY_FILE`, waits
+out a `429`, and never prints the key. `todone smoke` tries every kind of call on a scratch list it deletes again, and checks
+that each operation it used is in the published description. `./smoke-dev.sh` runs it against todone-dev; `release.sh dev` calls
+it after deploying. It needs a "Read and write" key in `$TODONE_DEV_KEY` or `~/.config/todone/dev-key`; without one it warns
+loudly and carries on, since a missing key says nothing about the release. After `seed-dev.sh` the key must be made again.
+
+The older `/api/capture*` and `/api/tokens` paths still work, with the same rules.
+
 ## Endpoints
 
 | | |

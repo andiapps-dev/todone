@@ -27,7 +27,7 @@ describe('the Settings screen', () => {
     expect(ui.$('section[aria-label="Your day"] button[aria-label^="Morning summary time"]')!.getAttribute('data-value')).toBe('07:00');
     const connect = ui.$('section[aria-label="Connected apps"] a[href="#/connect"]')!;
     expect(connect.classList.contains('btn')).toBe(true); // a button to be seen, not a line of small print
-    expect(connect.textContent).toBe('Connect a browser or app');
+    expect(connect.textContent).toBe('Manage integrations');
   });
 
   it('switches between Automatic, Light and Dark and remembers it', async () => {

@@ -119,7 +119,30 @@ func linkScenarios() {
 	check(waitJS(sam, `document.querySelector('.token')?.textContent.trim().startsWith('tdn_')`, 4*time.Second), "creating a connection code shows it")
 	var code string
 	eval(sam, `document.querySelector('.token').textContent.trim()`, &code)
-	check(waitJS(sam, `[...document.querySelectorAll('.token-list li')].some(li => li.innerText.includes('Chrome'))`, 3*time.Second), "it is listed by name")
+	check(waitJS(sam, `[...document.querySelectorAll('.token-list li')].some(li => li.innerText.includes('Browser extension'))`, 3*time.Second), "it is listed by name")
+
+	// The API reference (Swagger UI) renders under its strict content-security policy, and a key typed into Authorize
+	// makes a real call from the page.
+	fmt.Println("the API reference")
+	docs, closeDocs := session(token) // its own browser: the app keeps its page
+	must(chromedp.Run(docs, chromedp.Navigate(base+"/api/docs"), chromedp.WaitVisible(`.swagger-ui .opblock`, chromedp.ByQuery)), "open the API reference")
+	var ops int
+	eval(docs, `document.querySelectorAll('.swagger-ui .opblock').length`, &ops)
+	check(ops >= 20, "it lists the operations (%d)", ops)
+	click(docs, `document.querySelector('.swagger-ui .btn.authorize')`)
+	must(chromedp.Run(docs, chromedp.WaitVisible(`.auth-container input[type=text]`, chromedp.ByQuery)), "Authorize asks for a key")
+	typeInto(docs, `.auth-container input[type=text]`, code)
+	check(waitJS(docs, `[...document.querySelectorAll('.auth-container button')].some(b => b.innerText.includes('Logout'))`, 3*time.Second), "the key is accepted")
+	click(docs, `document.querySelector('.auth-btn-wrapper .btn-done, .modal-btn.btn-done')`)
+	click(docs, `document.querySelector('.opblock-summary-path[data-path="/api/v1/me"]').closest('.opblock-summary-control, .opblock-summary')`)
+	check(waitJS(docs, `!!document.querySelector('.opblock.is-open .try-out__btn')`, 3*time.Second), "the operation opens")
+	click(docs, `document.querySelector('.opblock.is-open .try-out__btn')`)
+	click(docs, `document.querySelector('.opblock.is-open .execute')`)
+	check(waitJS(docs, `document.querySelector('.opblock.is-open .live-responses-table tbody .response-col_status')?.innerText.trim().startsWith('200')`, 5*time.Second), "Try it out with the key answers 200")
+	var csp int
+	eval(docs, `performance.getEntriesByType('resource').filter(r => !r.name.startsWith(location.origin)).length`, &csp)
+	check(csp == 0, "nothing was loaded from outside this site (%d)", csp)
+	closeDocs()
 
 	// What the extension does: list lists, then save a page; it appears live in the open list.
 	st, targets := bearer(code, "GET", "/api/capture/targets", nil)
@@ -141,6 +164,8 @@ func linkScenarios() {
 
 	eval(sam, `location.hash = '#/connect'`, nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.token-list li`, chromedp.ByQuery)), "connect screen again")
+	check(waitJS(sam, `[...document.querySelectorAll('.event-list li')].some(li => li.textContent.includes('First used') && li.textContent.includes('Browser extension'))`, 4*time.Second), "the key's history says it was first used")
+	check(waitJS(sam, `[...document.querySelectorAll('.event-list li')].some(li => li.textContent.includes('Created'))`, 2*time.Second), "and when it was created")
 	click(sam, `document.querySelector('.token-list li .link-btn')`)
 	check(waitJS(sam, `!document.querySelector('.token-list li')`, 4*time.Second), "deleting a code removes it")
 	st, _ = bearer(code, "GET", "/api/capture/targets", nil)

@@ -108,7 +108,10 @@ Added later (see API.md). A connection code lets the browser extension add tasks
    `SESSION_MAX_DAYS=0`, by choice: nobody who uses the app has to sign in again), and
    keeps their connection codes, unless an admin presses **Revoke**: removing someone is both steps (DEPLOY.md). Sessions
    unused for 60 days and codes unused for 90 end by themselves. Closing it properly
-   means re-checking groups in the background (an Authelia refresh token); not built.
+   means re-checking groups in the background (an Authelia refresh token); not built. API keys follow the same rule when
+   `SESSION_MAX_DAYS` is above 0: a key stops working (401 `owner_signin_required`) once its owner has not signed in for that long,
+   so a removed member's keys end with their sessions. With 0, as deployed, only **Revoke** ends them. A key can also be limited to
+   chosen lists, which bounds what a leaked one can reach.
 2. **Single-factor.** The Authelia policy is `one_factor`. A stolen family password
    is enough to reach lists from the internet. `two_factor` for the client is a
    one-line change in `configuration.yml` once everyone has enrolled TOTP.
@@ -118,7 +121,8 @@ Added later (see API.md). A connection code lets the browser extension add tasks
    the proxies a household can look like one), so unauthenticated floods are for Pangolin or Traefik to stop. There
    are no quotas on how much one person stores (5000 changes per request, no cap on rows), and `/api/people` lists
    everyone who has signed in. Acceptable for a family. Brute force against tokens is infeasible (256 bits) and
-   passwords are Authelia's to defend.
+   passwords are Authelia's to defend. API keys have their own limits per key and per person (docs/API.md); there is no
+   throttle on wrong keys by address, a decision: the secrets cannot be guessed, and the address behind the proxies is unreliable.
 4. **Sharing needs no consent.** An owner can add any signed-in person to a list; it
    simply appears for them. They can leave it.
 5. **Cookie name.** `__Host-` prefixing would add a little defence against subdomain

@@ -129,15 +129,32 @@ func (s *Server) tokensList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"tokens": ts})
 }
 
+// tokenEvents is the person's own key history: when each key was made, first used and deleted, and from where.
+func (s *Server) tokenEvents(w http.ResponseWriter, r *http.Request) {
+	evs, err := s.store.KeyEvents(r.Context(), auth.User(r.Context()).ID, 100)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": evs})
+}
+
 func (s *Server) tokensCreate(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		Label string `json:"label"`
+		Label  string   `json:"label"`
+		Scopes []string `json:"scopes"`
+		// Lists limits the key to these lists (null or left out: every list the person can see).
+		Lists []string `json:"lists"`
 	}
 	if !decode(w, r, &b) {
 		return
 	}
-	secret, t, err := s.store.CreateToken(r.Context(), auth.User(r.Context()).ID, b.Label)
+	secret, t, err := s.store.CreateKey(r.Context(), auth.User(r.Context()).ID, store.KeyIn{Label: b.Label, Scopes: b.Scopes, Lists: b.Lists})
 	if err != nil {
+		if errors.Is(err, store.ErrKeyLimit) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "key_limit"})
+			return
+		}
 		if errors.Is(err, store.ErrBadRequest) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return

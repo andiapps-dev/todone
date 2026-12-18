@@ -91,6 +91,13 @@ func (s *Store) RevokeUser(ctx context.Context, userID string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
+	// each key's end is written into the person's key history before the keys go
+	src := sourceOf(ctx)
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO api_key_events(user_id, key_id, key_label, key_prefix, scopes, event, from_addr, agent, at)
+SELECT user_id, id, label, prefix, scopes, 'revoked_by_admin', $2, $3, $4 FROM api_tokens WHERE user_id=$1`, userID, src.From, src.Agent, s.now()); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID); err != nil {
 		return err
 	}

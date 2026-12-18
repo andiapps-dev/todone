@@ -17,6 +17,20 @@ const (
 	writesPerSecond = 5
 )
 
+// What one API key may do: 60 reads in a burst then one a second, 30 writes in a burst then one every two seconds.
+const (
+	keyReadBurst       = 60
+	keyReadsPerSecond  = 1.0
+	keyWriteBurst      = 30
+	keyWritesPerSecond = 0.5
+)
+
+// What all of one person's keys may read between them, so five keys are not five times the allowance.
+const (
+	personKeyReadBurst      = 150
+	personKeyReadsPerSecond = 3.0
+)
+
 type bucket struct {
 	left float64
 	at   time.Time
@@ -36,6 +50,12 @@ func newLimiter(burst int, rate float64) *limiter {
 
 // take uses one request from key's allowance, or says how long until there is one.
 func (l *limiter) take(key string) (ok bool, wait time.Duration) {
+	ok, wait, _ = l.takeInfo(key)
+	return ok, wait
+}
+
+// takeInfo is take that also says how much of the allowance is left, for the RateLimit headers.
+func (l *limiter) takeInfo(key string) (ok bool, wait time.Duration, left float64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -47,11 +67,14 @@ func (l *limiter) take(key string) (ok bool, wait time.Duration) {
 	b.left = min(l.burst, b.left+now.Sub(b.at).Seconds()*l.rate)
 	b.at = now
 	if b.left < 1 {
-		return false, time.Duration((1 - b.left) / l.rate * float64(time.Second))
+		return false, time.Duration((1 - b.left) / l.rate * float64(time.Second)), b.left
 	}
 	b.left--
-	return true, 0
+	return true, 0, b.left
 }
+
+// untilFull is how many seconds until an allowance with this much left is whole again.
+func (l *limiter) untilFull(left float64) int { return int((l.burst-left)/l.rate) + 1 }
 
 // limit counts a request that does something against the person's allowance. It goes behind sign-in.
 func (s *Server) limit(next http.HandlerFunc) http.Handler {

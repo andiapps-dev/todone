@@ -18,7 +18,7 @@ func TestDatabaseFailuresAreCleanErrorsOnEveryRoute(t *testing.T) {
 	sam.addTask(list, "Milk")
 	kim := e.signIn("kim")
 
-	broken := []string{"entities", "lists", "list_members", "conflicts", "push_subscriptions", "reminder_state", "api_tokens", "user_settings"}
+	broken := []string{"entities", "lists", "list_members", "conflicts", "push_subscriptions", "reminder_state", "api_tokens", "api_key_events", "user_settings"}
 	for _, tbl := range broken {
 		if _, err := rawDB.Exec(`ALTER TABLE ` + tbl + ` RENAME TO ` + tbl + `_off`); err != nil {
 			t.Fatalf("breaking %s: %v", tbl, err)
@@ -58,8 +58,12 @@ func TestDatabaseFailuresAreCleanErrorsOnEveryRoute(t *testing.T) {
 		{"POST", "/api/capture/say/" + newID() + "/undo", map[string]any{}},
 		{"GET", "/api/export", nil},
 		{"GET", "/api/tokens", nil},
+		{"GET", "/api/v1/keys/events", nil},
 		{"POST", "/api/tokens", map[string]string{"label": "x"}},
 		{"DELETE", "/api/tokens/1", nil},
+		{"PATCH", "/api/v1/keys/1", map[string]string{"label": "y"}},
+		{"POST", "/api/v1/keys/1/rotate", nil},
+		{"POST", "/api/v1/keys", map[string]any{"label": "x", "scopes": []string{"read"}, "lists": []string{list}}},
 		{"GET", "/api/admin/users", nil},
 		{"POST", "/api/admin/users/" + newID() + "/revoke", map[string]any{}},
 		{"POST", "/api/admin/users/" + newID() + "/restore", map[string]any{}},

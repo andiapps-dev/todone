@@ -38,8 +38,8 @@
 
   <section class="card stack-left" aria-label="Connected apps">
     <h2>Connected apps</h2>
-    <p class="dim">Save web pages from your computer's browser, or add tasks from the ToDone Voice app on Android.</p>
-    <a class="btn primary" href="#/connect">Connect a browser or app</a>
+    <p class="dim">Browser extension, Android voice app and API access.</p>
+    <a class="btn primary" href="#/connect">Manage integrations</a>
     {#if app.user}<ShareDefault />{/if}
   </section>
 

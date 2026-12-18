@@ -206,6 +206,9 @@ func (s *Store) ownReminder(ctx context.Context, userID, reminderID string, fiel
 	if err != nil {
 		return fieldInfo{}, err
 	}
+	if !inScope(ctx, listID) {
+		return fieldInfo{}, ErrNotFound
+	}
 	fields := map[string]merge.FieldState{}
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return fieldInfo{}, err

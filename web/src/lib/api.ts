@@ -92,12 +92,36 @@ export interface ConflictItem {
   keptStamp: string;
 }
 
-/** A personal connection code (capture token) for the browser extension. The secret is only ever shown at creation. */
+/** What an API key may do: "capture" saves links and tasks, "read" reads, "write" changes (and includes the others). */
+export type KeyScope = 'capture' | 'read' | 'write';
+
+/** A personal API key (also the connection code for the browser extension). The secret is only ever shown at creation. */
 export interface ApiToken {
   id: number;
   label: string;
+  scopes: KeyScope[];
+  /** The first characters of the secret, to tell keys apart. */
+  prefix: string;
   createdAt: string;
   lastUsedAt: string | null;
+  /** Where and with what it was last used, as the proxies in front of the server reported it ('' if never). */
+  lastUsedFrom: string;
+  lastUsedAgent: string;
+  /** The lists the key is limited to; null when it can use every list the person can see. */
+  lists: string[] | null;
+}
+
+/** One thing that happened to one of the person's keys. */
+export interface KeyEvent {
+  id: number;
+  event: 'created' | 'first_used' | 'renamed' | 'rotated' | 'deleted' | 'revoked_by_admin';
+  keyId: number;
+  keyLabel: string;
+  keyPrefix: string;
+  scopes: KeyScope[];
+  from: string;
+  agent: string;
+  at: string;
 }
 
 /** The server's answer to a spoken (or typed) sentence: see POST /api/capture/say in docs/API.md. */
@@ -267,12 +291,23 @@ export class Api {
   undoSay = (id: string) => this.call<{ removed: number }>('POST', `/api/capture/say/${id}/undo`);
   say = (body: { text: string; id?: string; defaultList?: string; tz?: string }) => this.call<SayResult>('POST', '/api/capture/say', body);
 
-  // ---- connection codes for the browser extension ----
+  // ---- API keys (and the browser extension's connection codes): see /api/v1/keys in docs/API.md ----
   async tokens(): Promise<ApiToken[]> {
-    return (await this.call<{ tokens: ApiToken[] }>('GET', '/api/tokens')).tokens;
+    return (await this.call<{ tokens: ApiToken[] }>('GET', '/api/v1/keys')).tokens;
   }
-  createToken = (label: string) => this.call<{ token: string; item: ApiToken }>('POST', '/api/tokens', { label });
-  deleteToken = (id: number) => this.call<void>('DELETE', `/api/tokens/${id}`);
+  async keyEvents(): Promise<KeyEvent[]> {
+    return (await this.call<{ events?: KeyEvent[] }>('GET', '/api/v1/keys/events')).events ?? [];
+  }
+  createToken = (label: string, scopes: KeyScope[] = ['capture'], lists?: string[]) =>
+    this.call<{ token: string; item: ApiToken }>('POST', '/api/v1/keys', lists ? { label, scopes, lists } : { label, scopes });
+  renameToken = (id: number, label: string) => this.call<ApiToken>('PATCH', `/api/v1/keys/${id}`, { label });
+  /** A new secret for the same key; the old one stops working at once. */
+  rotateToken = (id: number) => this.call<{ token: string; item: ApiToken }>('POST', `/api/v1/keys/${id}/rotate`);
+  /** The lists a key could be limited to: the ones the person can see (id and name). */
+  async keyLists(): Promise<{ id: string; name: string }[]> {
+    return (await this.call<{ lists: { id: string; name: string }[] }>('GET', '/api/v1/lists')).lists;
+  }
+  deleteToken = (id: number) => this.call<void>('DELETE', `/api/v1/keys/${id}`);
 
   // ---- web push ----
   pushConfig = () => this.call<{ enabled: boolean; publicKey?: string }>('GET', '/api/push/config');

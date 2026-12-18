@@ -65,6 +65,7 @@ type Users interface {
 	SessionUser(ctx context.Context, token string, ttl time.Duration) (store.User, error)
 	DeleteSession(ctx context.Context, token string) error
 	TokenUser(ctx context.Context, token string) (store.User, error)
+	KeyUser(ctx context.Context, token string) (store.User, store.KeyInfo, error)
 }
 
 type pending struct {
@@ -425,6 +426,28 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 	})
 }
 
+// RequirePage is Require for a page a person opens in the browser: with no valid session they are sent to sign in and
+// then back to the page, instead of being shown a JSON 401. (Require stays a plain 401 for the app's own requests.)
+func (a *Auth) RequirePage(next http.Handler) http.Handler {
+	signedIn := a.Require(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(SessionCookie)
+		if err != nil || c.Value == "" {
+			a.toSignIn(w, r)
+			return
+		}
+		if _, err := a.users.SessionUser(r.Context(), c.Value, a.ttl()); errors.Is(err, store.ErrNotFound) {
+			a.toSignIn(w, r)
+			return
+		}
+		signedIn.ServeHTTP(w, r)
+	})
+}
+
+func (a *Auth) toSignIn(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/auth/login?return="+url.QueryEscape(r.URL.Path), http.StatusFound)
+}
+
 // BearerToken returns the capture token in an Authorization header, if any.
 func BearerToken(r *http.Request) string {
 	h := r.Header.Get("Authorization")
@@ -434,11 +457,11 @@ func BearerToken(r *http.Request) string {
 	return ""
 }
 
-// RequireOrToken is Require for the few endpoints a capture token may use: it
-// accepts either the browser's session cookie or "Authorization: Bearer
-// tdn_...". Tokens work nowhere else (Require never looks at them), and a token
-// never makes anyone an admin.
-func (a *Auth) RequireOrToken(next http.Handler) http.Handler {
+// RequireOrToken is Require for the endpoints an API key may use: it accepts either the browser's session cookie or
+// "Authorization: Bearer tdn_...", and a key must hold `need` (see store.ScopeAllows). Keys work nowhere else
+// (Require never looks at them), and a key never makes anyone an admin. A person signed in with the cookie is
+// not limited by scopes: those limit keys.
+func (a *Auth) RequireOrToken(need string, next http.Handler) http.Handler {
 	viaCookie := a.Require(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok := BearerToken(r)
@@ -446,9 +469,15 @@ func (a *Auth) RequireOrToken(next http.Handler) http.Handler {
 			viaCookie.ServeHTTP(w, r)
 			return
 		}
-		u, err := a.users.TokenUser(r.Context(), tok)
+		u, key, err := a.users.KeyUser(r.Context(), tok)
 		if errors.Is(err, store.ErrNotFound) {
 			unauthorized(w)
+			return
+		}
+		if errors.Is(err, store.ErrOwnerSignIn) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error(), "code": "owner_signin_required"})
 			return
 		}
 		if err != nil {
@@ -458,8 +487,37 @@ func (a *Auth) RequireOrToken(next http.Handler) http.Handler {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "internal error"})
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+		if need != "" && !store.ScopeAllows(key.Scopes, need) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "this key does not have " + need + " access"})
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxKey{}, u)
+		ctx = context.WithValue(ctx, scopesKey{}, key)
+		ctx = store.WithListScope(ctx, key.Lists) // a key limited to some lists reaches no others, wherever it asks
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+type scopesKey struct{}
+
+// KeyScopes is what the API key that made this request may do, and whether it was made with a key at all.
+func KeyScopes(ctx context.Context) ([]string, bool) {
+	k, ok := ctx.Value(scopesKey{}).(store.KeyInfo)
+	return k.Scopes, ok
+}
+
+// KeyLists is the lists the key that made this request is limited to; nil is every list the person can see.
+func KeyLists(ctx context.Context) []string {
+	k, _ := ctx.Value(scopesKey{}).(store.KeyInfo)
+	return k.Lists
+}
+
+// KeyID is which API key made this request, and whether one did.
+func KeyID(ctx context.Context) (int64, bool) {
+	k, ok := ctx.Value(scopesKey{}).(store.KeyInfo)
+	return k.ID, ok
 }
 
 func unauthorized(w http.ResponseWriter) {
