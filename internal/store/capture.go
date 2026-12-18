@@ -65,6 +65,15 @@ WHERE (l.owner_id = $1 OR m.role = 'editor')
 	if err := s.addCaptureCategories(ctx, out); err != nil {
 		return nil, err
 	}
+	if Limited(ctx) {
+		kept := out[:0]
+		for _, t := range out {
+			if inScope(ctx, t.ID) {
+				kept = append(kept, t)
+			}
+		}
+		out = kept
+	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
 		return a < b || (a == b && out[i].ID < out[j].ID)
@@ -173,6 +182,9 @@ func (s *Store) Capture(ctx context.Context, userID string, r CaptureReq) (Captu
 	}
 	if (r.ListID == "") == (strings.TrimSpace(r.NewList) == "") {
 		return CaptureRes{}, bad("choose a list, or give a name for a new one (not both)")
+	}
+	if Limited(ctx) && r.ListID == "" {
+		return CaptureRes{}, ErrForbidden // a key limited to some lists cannot make another
 	}
 	title := truncate(strings.Join(strings.Fields(r.Title), " "), 500)
 	if title == "" && r.URL != "" {

@@ -5,6 +5,18 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.28.0] — 2026-12-18 — The API, in full
+
+- **API keys can be limited to chosen lists.** When you make a key, choose "Only the lists I choose": it cannot see or
+  change anything else. Keys can be renamed, and **Replace secret** gives a key a new secret and ends the old one at once.
+- **More of the API.** Tasks across every list, a list's members, creating and editing categories, the Trash with restoring
+  a task or list, and `todone trash` / `todone restore` for the command-line tool.
+- **Safer retrying.** Using the same `Idempotency-Key` for a different request is now refused instead of answered with the
+  first one's result. Every answer says how much allowance is left (`RateLimit-*`), and the API's compatibility promise
+  is written down.
+- **Keys follow their owner.** If the server is set to require signing in again after a number of days
+  (`SESSION_MAX_DAYS`), a person's keys pause when they have been away that long, and work again when they sign in.
+
 ## [1.27.0] — 2026-12-17 — A picture of you, and an update that applies itself
 
 - **Choose a picture for yourself.** In **Settings**, **Your picture** lets you pick a photo. It is cut to a circle and

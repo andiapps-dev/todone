@@ -290,6 +290,9 @@ func (s *Store) UserByID(ctx context.Context, id string) (User, error) {
 func listRole(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, listID, userID string) (string, error) {
+	if !inScope(ctx, listID) { // a key limited to some lists reaches no others
+		return "", ErrNotFound
+	}
 	var owner string
 	err := q.QueryRowContext(ctx, `SELECT owner_id FROM lists WHERE id=$1`, listID).Scan(&owner)
 	if errors.Is(err, sql.ErrNoRows) {

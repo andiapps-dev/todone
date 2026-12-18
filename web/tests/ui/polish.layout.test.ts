@@ -215,8 +215,7 @@ describe('the Connect page', () => {
     ui = await boot({ hash: '#/connect' });
     const heads = ui.$$('.connect-h').map((h) => h.textContent!.trim());
     for (const h of heads) expect(h, h).not.toMatch(/^\d/);
-    expect(heads).toContain('First, install the extension');
-    expect(heads).toContain('Then make a connection code');
-    expect(ui.$$('.connect-steps li')).toHaveLength(4);
+    expect(ui.$$('.tabs .tab').map((t) => t.textContent)).toEqual(['Extension', 'Android app', 'API']);
+    expect(ui.$$('.connect-steps li')).toHaveLength(5);
   });
 });

@@ -113,7 +113,7 @@ func TestFaultsInSharingAndAdmin(t *testing.T) {
 			if _, err := s.AdminUsers(ctx); err != nil {
 				return err
 			}
-			if _, _, err := s.CreateToken(ctx, w.owner.ID, "watch"); err != nil {
+			if _, _, err := s.CreateToken(ctx, w.owner.ID, "watch", nil); err != nil {
 				return err
 			}
 			ts, err := s.Tokens(ctx, w.owner.ID)

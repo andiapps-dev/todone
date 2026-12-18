@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -39,6 +40,8 @@ type Server struct {
 	store *store.Store
 	// writes holds each person's request allowance (ratelimit.go).
 	writes *limiter
+	// keyReads and keyWrites are each API key's own allowance of requests (see v1.go).
+	keyReads, keyWrites, personKeyReads *limiter
 	// reminders is the scheduler's record, when reminders are sent by this server.
 	reminders *reminders.Health
 
@@ -63,7 +66,7 @@ func New(st *store.Store, a *auth.Auth, baseURL string) (*Server, error) {
 	if err != nil || u.Host == "" {
 		return nil, fmt.Errorf("bad base URL %q", baseURL)
 	}
-	s := &Server{writes: newLimiter(writeBurst, writesPerSecond), store: st, auth: a, hub: NewHub(), origin: u.Scheme + "://" + u.Host, ping: pingInterval, httpsSite: u.Scheme == "https"}
+	s := &Server{writes: newLimiter(writeBurst, writesPerSecond), keyReads: newLimiter(keyReadBurst, keyReadsPerSecond), keyWrites: newLimiter(keyWriteBurst, keyWritesPerSecond), personKeyReads: newLimiter(personKeyReadBurst, personKeyReadsPerSecond), store: st, auth: a, hub: NewHub(), origin: u.Scheme + "://" + u.Host, ping: pingInterval, httpsSite: u.Scheme == "https"}
 	st.SetNotifier(func(e store.Event) { go s.fanout(e) })
 	return s, nil
 }
@@ -176,7 +179,9 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/reminders/{id}/snooze", s.reminderSnooze)
 	api("POST /api/reminders/{id}/done", s.reminderDone)
 	// Capture: save a link to a list. The one place a personal token works.
-	capture := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.RequireOrToken(s.limit(h))) }
+	capture := func(pattern string, h http.HandlerFunc) {
+		mux.Handle(pattern, s.auth.RequireOrToken(store.ScopeCapture, s.limit(h)))
+	}
 	capture("GET /api/capture/targets", s.captureTargets)
 	capture("POST /api/capture", s.capture)
 	capture("POST /api/capture/say", s.say)
@@ -196,6 +201,12 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/conflicts", s.conflicts)
 	api("POST /api/conflicts/{id}/dismiss", s.dismissConflict)
 
+	mux.Handle("/api/v1/", s.v1Handler())
+
+	// The API reference (Swagger UI): signed-in people only. A person who is not is sent to sign in and back here.
+	mux.Handle("GET /api/docs", s.auth.RequirePage(http.HandlerFunc(s.docsPage)))
+	mux.Handle("GET /api/docs/{file}", s.auth.RequirePage(http.HandlerFunc(s.docsPage)))
+
 	// Unknown /api paths are a JSON 404, not an HTML page.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 
@@ -211,6 +222,8 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				writeErr(w, http.StatusInternalServerError, "internal error")
 			}
 		}()
+		// Where the request came from, for the audit trail of API keys (see store.Source).
+		r = r.WithContext(store.WithSource(r.Context(), requestFrom(r), r.UserAgent()))
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
@@ -256,22 +269,32 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			// web page could ride on (a page cannot add that header without a CORS
 			// preflight, which this server never grants), so the browser extension,
 			// whose origin is chrome-extension://..., is let through. Only capture
-			// routes: everything else still needs the same-origin cookie checks.
-			if strings.HasPrefix(r.URL.Path, "/api/capture") && auth.BearerToken(r) != "" {
+			// routes and the public API (/api/v1, where a key is the only way in apart from the person's own
+			// cookie, which has no bearer header): everything else still needs the same-origin cookie checks.
+			if (strings.HasPrefix(r.URL.Path, "/api/capture") || strings.HasPrefix(r.URL.Path, "/api/v1/")) && auth.BearerToken(r) != "" {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if o := r.Header.Get("Origin"); o != "" && o != s.origin {
-				writeErr(w, http.StatusForbidden, "cross-origin request refused")
-				return
-			}
-			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-				writeErr(w, http.StatusForbidden, "cross-site request refused")
+			if s.refuseCrossSite(w, r) {
 				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// refuseCrossSite is the same-origin check for a request that changes something with the person's cookie: it says
+// no (and writes the reply) when the browser reports another origin or a cross-site request.
+func (s *Server) refuseCrossSite(w http.ResponseWriter, r *http.Request) bool {
+	if o := r.Header.Get("Origin"); o != "" && o != s.origin {
+		writeErr(w, http.StatusForbidden, "cross-origin request refused")
+		return true
+	}
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		writeErr(w, http.StatusForbidden, "cross-site request refused")
+		return true
+	}
+	return false
 }
 
 func (s *Server) signinPage(w http.ResponseWriter, r *http.Request) {
@@ -646,4 +669,17 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+// requestFrom is the address a request came from as the proxies in front report it (X-Forwarded-For, which a client can
+// add to), else the connection's own. It is written down for a person to read, never used to allow or refuse anything.
+func requestFrom(r *http.Request) string {
+	if f := r.Header.Get("X-Forwarded-For"); f != "" {
+		return f
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }

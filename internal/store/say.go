@@ -157,6 +157,9 @@ WHERE type='listpref' AND id=$1`, merge.ListPrefID(userID, listID)).Scan(&bottom
 // CaptureSay adds what a sentence asks for: items to a list, or as subtasks of a task, at the top, in
 // the order said. It goes through the ordinary sync path as the person.
 func (s *Store) CaptureSay(ctx context.Context, userID string, r SayReq) (SayRes, error) {
+	if Limited(ctx) {
+		return SayRes{}, ErrForbidden // a sentence can make lists and pick any of them: not for a key limited to some
+	}
 	bad := func(format string, a ...any) error {
 		return fmt.Errorf("%w: "+format, append([]any{ErrBadRequest}, a...)...)
 	}

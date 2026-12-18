@@ -107,8 +107,9 @@ func main() {
 	if idle <= 0 {
 		idle = auth.DefaultSessionTTL
 	}
-	// A connection code (extension, phone, watch) not used for this long stops working (0 = never).
-	tokenDays, _ := strconv.Atoi(env("TOKEN_IDLE_DAYS", "90"))
+	// An API key does not expire by default: it works until its owner deletes it. Set this to make one that has
+	// not been used for that many days stop working (0 = never).
+	tokenDays, _ := strconv.Atoi(env("TOKEN_IDLE_DAYS", "0"))
 	st.SetTokenIdle(time.Duration(tokenDays) * 24 * time.Hour)
 	// A sign-in lasts at most this long however active the person is; then they
 	// pass through Authelia again (and their group is re-checked). 0 = no limit,

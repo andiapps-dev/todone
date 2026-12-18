@@ -1,0 +1,5 @@
+body { margin: 0; background: #fff; }
+.docs-head { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 20px; background: #f5f6f8; border-bottom: 1px solid #d9dde3; font: 14px/1.4 system-ui, sans-serif; color: #2c3440; }
+.docs-head a { color: #1a7f4b; font-weight: 600; text-decoration: none; }
+.docs-head p { margin: 0; flex: 1; min-width: 260px; }
+.swagger-ui .topbar { display: none; }
