@@ -45,7 +45,7 @@
   let listening = $state(false);
   let text = $state('');
   // Dates, times and repeats typed into the sentence ("call mom friday at 9am", "bins every tuesday") are picked out
-  // and shown, so nothing is decided silently; the ✕ keeps the words exactly as typed.
+  // and shown, so nothing is decided silently; "Keep as typed" leaves the words exactly as they are.
   let literal = $state(false);
   const tag = $derived(findTag(text, categories));
   // While a "#" is being typed, offer the categories it could mean (a tap completes it).

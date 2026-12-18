@@ -4,7 +4,6 @@
   import { onMount } from 'svelte';
   import { app } from '../app.svelte';
   import { browserStorage, computeStats, formatBytes, type BrowserStorage } from '../lib/stats';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   const s = $derived.by(() => {
@@ -17,14 +16,13 @@
     disk = await browserStorage();
   });
 
-  const kinds: Record<string, string> = { task: 'tasks', list: 'lists', reminder: 'reminders', listpref: 'list settings' };
+  /** The kinds of stored record, in words: one and many. */
+  const kinds: Record<string, [string, string?]> = { task: ['task'], category: ['category', 'categories'], list: ['list'], reminder: ['reminder'], listpref: ['list setting'] };
   const usedPct = $derived(disk?.usage != null && disk.quota ? Math.max(0.5, (disk.usage / disk.quota) * 100) : 0);
   const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 </script>
 
-<TopBar title="Stats" back="#/">
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
+<TopBar title="Stats" back="#/" />
 
 <section class="card stack-left" aria-label="Lists">
   <h2>Lists</h2>
@@ -94,7 +92,7 @@
     <li><b>{s.data.pending}</b><span>changes waiting to sync</span></li>
   </ul>
   <p class="dim small">
-    {Object.entries(s.data.rowCounts).map(([k, n]) => `${n} ${kinds[k] ?? k}`).join(' · ')}
+    {Object.entries(s.data.rowCounts).map(([k, n]) => plural(n, ...(kinds[k] ?? [k]))).join(' · ')}
   </p>
   {#if disk?.appFiles != null && disk.files != null && disk.files > disk.appFiles * 3 && disk.files - disk.appFiles > 2 * 1024 * 1024}
     <p class="dim small">The files above are the real size of what ToDone keeps. Your browser counts {formatBytes(disk.files)} for them, probably space left from older versions of the app that it has not given back yet. That is the browser's own bookkeeping, and the total at the top includes it.</p>

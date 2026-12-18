@@ -1,8 +1,7 @@
 <script lang="ts">
-  import SearchButton from './SearchButton.svelte';
+  import Icon from './Icon.svelte';
   import { onViewKey } from '../lib/viewkeys';
   import TaskRow from './TaskRow.svelte';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
   import { app } from '../app.svelte';
   import { search, DEFAULT_FILTERS } from '../lib/search';
@@ -68,9 +67,7 @@
   ] as const);
 </script>
 
-<TopBar title="Reminders" back="#/">
-  {#snippet actions()}<SearchButton /><SyncStatus />{/snippet}
-</TopBar>
+<TopBar title="Reminders" back="#/" />
 
 <nav class="tabs" aria-label="Reminder views">
   {#each TABS as t (t.id)}
@@ -90,7 +87,7 @@
         <button class="btn small" onclick={() => snooze(it, inMinutes(app.nowMs, 60), 'Snoozed 1 hour')}>1 hour</button>
         <button class="btn small" onclick={() => snooze(it, tomorrowMorning(app.nowMs), 'Snoozed until tomorrow')}>Tomorrow</button>
       {/if}
-      <button class="btn small ghost" onclick={() => remove(it)}>Remove</button>
+      <button class="btn small ghost" onclick={() => remove(it)}><Icon name="trash" size={16} />Remove</button>
     </div>
   {/snippet}
   {#if task}

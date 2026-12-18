@@ -388,7 +388,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
     opens a dropdown. This is the only thing called Repeat on the sheet; the reminder's own repeat is called "Repeat this reminder".
   - *Reminders*: always on view with a count, "No reminders yet" when empty, and one **+ Add reminder** button. It opens
     a **popup** (`ReminderPopup.svelte`), so nothing on the sheet moves: a short list of one-tap times (In 1 hour, This
-    evening while it is still before 7 pm, Tomorrow 9 AM, This weekend, Next week, the day before a due date), **On the
+    evening while it is still before 7 pm, Tomorrow morning, This weekend, Next week, the day before a due date), **On the
     due day** (greyed, saying why, without a due date) and **Pick date & time…**, which shows the calendar in the same
     popup. Tapping a reminder changes it there. Adding or changing one says what was set, with Undo, and the same time
     is never added twice. **Remind me…** in a task's press-and-hold menu opens the same popup. On a wide screen the
@@ -490,8 +490,10 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   list keeps no copy and older apps are unaffected. It therefore needs a connection and says so: "You're offline"
   (nothing asked), "Couldn't load history" with Try again, and it loads by itself on reconnecting. A move is a new
   task, tied to the old one by `moved_from`; reading follows the chain while the person can see each list. Kept a year,
-  and erased with the task when the Trash is emptied. Not copied to dev by the seeding tool. Reminders are private and
-  are not recorded.
+  and erased with the task when the Trash is emptied. Not copied to dev by the seeding tool. A person's reminder changes
+  are entries only they are given (`private_to`, `history_reminders.go`); what reminders do by themselves is not said.
+  Subtasks and move destinations are not stored as entries of their own: reading gathers what is under the task and
+  turns the deletion half of a move into where it went, naming only lists the reader can see.
 
 ## Reminders in depth
 

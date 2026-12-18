@@ -63,10 +63,10 @@
     return {
       me: app.user!.id,
       today: app.today(),
+      nowMs: app.nowMs,
       people,
       category: (id: string) => e.category(id)?.name,
       list: (id: string) => (e.listIds().includes(id) ? e.listName(id) : undefined),
-      listId: task?.listId ?? '',
     };
   });
   const days = $derived(historyDays(entries, app.today()));
@@ -82,7 +82,7 @@
           {#each day.entries as entry (entry.id)}
             {@const line = describeEntry(entry, names)}
             <li class="history-entry">
-              <p><b>{line.who}</b> {line.did} <span class="dim small">· {clockOf(entry.at)}</span></p>
+              <p><b>{line.who}</b> {line.did} <span class="dim small">· {clockOf(entry.at)}{line.mine ? ' · only you see this' : ''}</span></p>
               {#if line.detail}
                 <details>
                   <summary class="dim small">Show the text</summary>

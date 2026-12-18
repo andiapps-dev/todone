@@ -14,7 +14,6 @@
   import { rowKeyAction } from '../lib/rowkeys';
   import { MAX_TASK_DEPTH } from '../lib/schema';
   import type { SortMode, Task } from '../lib/engine';
-  import Bell from './Bell.svelte';
   import BulkAdd from './BulkAdd.svelte';
   import ImportOutline from './ImportOutline.svelte';
   import Composer from './Composer.svelte';
@@ -25,10 +24,8 @@
   import ListLook from './ListLook.svelte';
   import Menu from './Menu.svelte';
   import People from './People.svelte';
-  import SearchButton from './SearchButton.svelte';
   import ZoomHeader from './ZoomHeader.svelte';
   import Sheet from './Sheet.svelte';
-  import SyncStatus from './SyncStatus.svelte';
   import TaskRow from './TaskRow.svelte';
   import HoldTip from './HoldTip.svelte';
   import TaskSheet from './TaskSheet.svelte';
@@ -529,9 +526,8 @@
     <a class="btn" href="#/">Back to lists</a>
   </div>
 {:else}
-  <TopBar stacked sub={!!zoom} title={view.name} icon={look.icon} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
+  <TopBar stacked searchList={id} sub={!!zoom} title={view.name} icon={look.icon} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
     {#snippet actions()}
-      <SearchButton listId={id} /><Bell /><SyncStatus />
       <Menu label="List options">
         {#snippet children(close)}
           <!-- The menu is the list's, but inside a task some of it acts on that task's subtasks (adding, importing, the

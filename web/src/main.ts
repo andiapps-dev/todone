@@ -3,7 +3,7 @@ import './app.css';
 import App from './App.svelte';
 import { app } from './app.svelte';
 import { install } from './lib/install.svelte';
-import { POLL_EVERY_MS, shouldCheck, updateAction } from './lib/updates';
+import { POLL_EVERY_MS, hasUnsentText, reloadSoon, shouldCheck, updateAction } from './lib/updates';
 import { applyTheme, getTheme } from './lib/theme';
 import { hideVoiceCover, showVoiceCover } from './lib/voicecover';
 
@@ -68,9 +68,15 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
       return;
     }
     // The page in memory is still the old version. Edits are saved on the device
-    // before anything else, so reloading never loses work: keep a banner up until
-    // they reload, and reload by ourselves as soon as they look away.
+    // before anything else, so reloading never loses work: say so, then reload by
+    // ourselves a moment later (sooner if they look away). Only words typed into a
+    // box and not yet sent hold it back, because a reload would lose those.
     app.updateReady = true;
+    reloadSoon(
+      () => location.reload(),
+      () => !document.hidden && hasUnsentText(document.activeElement),
+      (held) => (app.updateHeld = held),
+    );
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) location.reload();
     });

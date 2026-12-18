@@ -206,6 +206,11 @@ type User struct {
 	DisplayName string `json:"displayName"`
 	// IsAdmin comes from the App-ToDone-Admin LDAP group, refreshed at sign-in.
 	IsAdmin bool `json:"isAdmin"`
+	// AdminLapsed is true for a member of the admin group whose last sign-in is too old to be trusted with admin
+	// power (see SetAdminFresh). The app still offers the admin page, which asks them to sign in again.
+	AdminLapsed bool `json:"adminLapsed,omitempty"`
+	// AvatarV is when the person's picture last changed (Unix seconds), 0 for none. It makes the picture's address change.
+	AvatarV int64 `json:"avatarV,omitempty"`
 	// Disabled is an admin's block; it is never sent to clients.
 	Disabled bool `json:"-"`
 }

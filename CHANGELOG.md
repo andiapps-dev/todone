@@ -5,15 +5,38 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
-## [1.26.0] — 2026-12-16 — A task's history
+## [1.27.0] — 2026-12-17 — A picture of you, and an update that applies itself
+
+- **Choose a picture for yourself.** In **Settings**, **Your picture** lets you pick a photo. It is cut to a circle and
+  shown in the round button at the top right, on all your devices. Only you see it; shared lists still show initials.
+  Without one, you still see your initial.
+- **"People & use" stays in the menu for administrators.** If it has been a while since you signed in, the page asks
+  you to sign in again instead of the item disappearing.
+- **A new version applies itself.** When ToDone has been updated while it is open, the "ToDone has been updated" message
+  says it is reloading and does so after a few seconds, instead of waiting for a tap. If you have words typed into a box,
+  it waits until you have finished.
+
+## [1.26.0] — 2026-12-16 — A task's history, and a tidier screen
 
 - **See everything that happened to a task.** **History**, at the bottom of a task's details, lists who created,
   renamed, ticked, assigned, moved or deleted it and who changed its date or notes, with when and what it was before.
-  It starts from this release: earlier changes were never kept.
+  It starts from this release: earlier changes were never kept. Reminders you add, change or remove are there too,
+  seen only by you.
+- **Subtasks and moves are included.** A task's History also shows subtasks added, ticked, deleted or moved in and out
+  under it, and where the task itself was moved from and to.
 - It comes from the server when you open it, so it needs a connection, and says so when there is none. It loads by
   itself when you're back.
-- History is kept for a year, and goes when the task is emptied from the Trash. Reminders are yours alone and are not
-  in it.
+- History is kept for a year, and goes when the task is emptied from the Trash.
+- **Long task names have room on a phone.** The link button and **Category** sit under the name instead of squeezing
+  it into a narrow column.
+- **Every screen has search, reminders and the sync dot** at the top, in the same order.
+- **On a computer, dialogs open in the middle** of the screen rather than rising from the bottom as on a phone.
+- **"Today" moves on at midnight** when ToDone has been left open, without a reload.
+- **Fixed:** rows squashed into each other in a long **Move…** list; long list names cut off without "…" in the
+  sidebar; details showing through behind the ✕; the "Reminder set" message covering a button or a popup's title; a
+  filter being blamed in **Recent activity** when nobody else had done anything.
+- **Clearer words and buttons:** removing a person or a reminder shows a trash can; the typed-date preview's ✕ is now
+  **Keep as typed**; the reminder popup says **‹ Back**; "Tomorrow 9 AM" is now **Tomorrow morning**.
 
 ## [1.25.0] — 2026-12-15 — Say when in more ways, and reminders in a popup
 

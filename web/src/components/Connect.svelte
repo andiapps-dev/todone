@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { app } from '../app.svelte';
   import type { ApiToken } from '../lib/api';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   let tokens = $state<ApiToken[]>([]);
@@ -56,9 +55,7 @@
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'never');
 </script>
 
-<TopBar title="Save links & connect apps" back="#/">
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
+<TopBar title="Save links & connect apps" back="#/" />
 
 <section class="connect">
   <p class="dim">Save the page you are on to a list from your computer's browser, or add tasks from the ToDone Voice app on Android.</p>

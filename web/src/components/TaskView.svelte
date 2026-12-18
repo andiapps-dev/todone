@@ -2,8 +2,6 @@
   import { app, listHash } from '../app.svelte';
   import TaskRow from './TaskRow.svelte';
   import SelectBar from './SelectBar.svelte';
-  import SearchButton from './SearchButton.svelte';
-  import Bell from './Bell.svelte';
   import DateMenu from './DateMenu.svelte';
   import HoldTip from './HoldTip.svelte';
   import { onViewKey } from '../lib/viewkeys';
@@ -14,7 +12,6 @@
   import WhoChip from './WhoChip.svelte';
   import WhoseFilter from './WhoseFilter.svelte';
   import Menu from './Menu.svelte';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   let { kind }: { kind: 'today' | 'important' | 'upcoming' } = $props();
@@ -119,9 +116,7 @@
   {/if}
 {/snippet}
 
-<TopBar {title} back="#/">
-  {#snippet actions()}<SearchButton /><Bell /><SyncStatus />{/snippet}
-</TopBar>
+<TopBar {title} back="#/" />
 
 <div class="count-line">
   <p class="dim small result-count" aria-live="polite">{total === 0 ? '' : `${total} ${total === 1 ? 'task' : 'tasks'}`}</p>

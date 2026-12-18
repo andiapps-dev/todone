@@ -1,19 +1,32 @@
 // What the server's task history says, in words. The entries are fetched when someone opens History (they are not
 // synced); this only turns them into sentences, so it needs no server and no page.
+import { clockLabel } from './morning';
 import { describeTaskRepeat } from './recurtask';
-import { describeDay } from './when';
+import { describeDay, describeWhen } from './when';
 
 export interface HistoryEntry {
   id: number;
   /** Who did it; absent for someone no longer known. */
   userId?: string;
   name?: string;
-  /** A task field, or 'created', 'moved' or 'ticked' (a repeating task completed). */
+  /** A task field, or 'created', 'moved', 'moved_out' (something under it went elsewhere), 'ticked' (a repeating task
+   * completed) or 'reminder' (the reader's own). */
   field: string;
   old?: unknown;
   new?: unknown;
+  /** The title of what this happened to, when that is something under the task. */
+  sub?: string;
+  /** Where a move was from and to; left out when the reader cannot see that list. */
+  from?: HistoryPlace;
+  to?: HistoryPlace;
   /** When they did it (RFC 3339). */
   at: string;
+}
+
+/** A list, and the title of the task something sat under there. */
+export interface HistoryPlace {
+  list: string;
+  under?: string;
 }
 
 export interface HistoryPage {
@@ -28,12 +41,11 @@ export interface HistoryPage {
 export interface HistoryNames {
   me: string;
   today: string;
+  nowMs: number;
   people: Record<string, string>;
   category: (id: string) => string | undefined;
   /** The list's name, or undefined for one this person does not have. */
   list: (id: string) => string | undefined;
-  /** The task's own list, to tell a move between lists from one within it. */
-  listId: string;
 }
 
 export interface HistoryLine {
@@ -42,6 +54,8 @@ export interface HistoryLine {
   did: string;
   /** Longer text folded under the line (notes, a link). */
   detail?: { label: string; text: string }[];
+  /** Only the reader sees this entry. */
+  mine?: boolean;
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -73,6 +87,67 @@ const repeats = (v: unknown): string => {
   return describeTaskRepeat(r.repeat, r.every, r.days).replace(/^(Every|Monthly)/, (w) => w.toLowerCase());
 };
 
+interface Reminder {
+  at: string | null;
+  onDue: string;
+  repeat: string;
+  days: number[];
+}
+
+function reminder(r: Reminder, nowMs: number): string {
+  if (r.onDue) return `on the due day at ${clockLabel(r.onDue)}`;
+  const when = describeWhen(r.at!, nowMs);
+  if (!r.repeat) return `for ${when}`;
+  return `repeating ${repeats({ repeat: r.repeat, every: 1, days: r.days })}, next ${when}`;
+}
+
+function reminderDid(e: HistoryEntry, nowMs: number): string {
+  const was = e.old as Reminder | null;
+  const is = e.new as Reminder | null;
+  if (!was) return `added a reminder ${reminder(is!, nowMs)}`;
+  if (!is) return `removed a reminder ${reminder(was, nowMs)}`;
+  return `changed a reminder from ${reminder(was, nowMs).replace(/^for /, '')} to ${reminder(is, nowMs).replace(/^for /, '')}`;
+}
+
+type ListName = HistoryNames['list'];
+
+const listCalled = (id: string, list: ListName): string => list(id) ?? 'another list';
+
+/** The task itself was moved. */
+function moved(e: HistoryEntry, list: ListName): string {
+  const { from, to } = e;
+  if (!from || !to) return 'moved it'; // from somewhere this person cannot see
+  if (from.list !== to.list) return `moved it from ${listCalled(from.list, list)} to ${listCalled(to.list, list)}${to.under ? `, under “${to.under}”` : ''}`;
+  if (from.under === to.under) return to.under ? `moved it along with “${to.under}”` : 'moved it';
+  return to.under ? `moved it under “${to.under}”` : `moved it out from under “${from.under}” to the top of the list`;
+}
+
+/** Something under the task came, went or was ticked. */
+function subDid(e: HistoryEntry, names: HistoryNames): string {
+  const it = `the subtask “${e.sub}”`;
+  const { from, to } = e;
+  switch (e.field) {
+    case 'created':
+      return `added ${it}`;
+    case 'completed':
+      return `${e.new ? 'completed' : 'reopened'} ${it}`;
+    case 'ticked':
+      return e.new ? `completed ${it} (next due ${describeDay(text(e.new), names.today)})` : `completed ${it}`;
+    case 'deleted':
+      return `${e.new ? 'deleted' : 'restored'} ${it}`;
+    case 'moved':
+      if (from && from.list !== to?.list) return `moved ${it} here from ${listCalled(from.list, names.list)}`;
+      if (from?.under && from.under !== to?.under) return `moved ${it} here from under “${from.under}”`;
+      return `moved ${it} here`;
+    case 'moved_out':
+      if (!to) return `moved ${it} elsewhere`;
+      if (from?.list !== to.list) return `moved ${it} to ${listCalled(to.list, names.list)}${to.under ? `, under “${to.under}”` : ''}`;
+      return to.under ? `moved ${it} under “${to.under}”` : `moved ${it} to the top of the list`;
+    default:
+      return `changed ${it}`;
+  }
+}
+
 export function describeEntry(e: HistoryEntry, names: HistoryNames): HistoryLine {
   const who = e.userId === names.me ? 'You' : (e.name ?? 'Someone');
   const person = (v: unknown): string => {
@@ -85,14 +160,12 @@ export function describeEntry(e: HistoryEntry, names: HistoryNames): HistoryLine
   const category = (v: unknown): string => names.category(text(v)) ?? 'a category';
   const line = (did: string, more?: HistoryLine['detail']): HistoryLine => ({ who, did, ...(more ? { detail: more } : {}) });
 
+  if (e.sub) return line(subDid(e, names));
   switch (e.field) {
     case 'created':
       return line(`created it as ${quoted(e.new)}`);
-    case 'moved': {
-      const from = text(e.old);
-      if (from && from !== names.listId) return line(`moved it from ${names.list(from) ?? 'another list'}`);
-      return line('moved it');
-    }
+    case 'moved':
+      return line(moved(e, names.list));
     case 'title':
       return line(`renamed it from ${quoted(e.old)} to ${quoted(e.new)}`);
     case 'description':
@@ -118,6 +191,8 @@ export function describeEntry(e: HistoryEntry, names: HistoryNames): HistoryLine
       return line(e.new ? 'kept it on top' : 'stopped keeping it on top');
     case 'url':
       return line(!e.old ? 'added a link' : !e.new ? 'removed the link' : 'changed the link', detail(e));
+    case 'reminder':
+      return { ...line(reminderDid(e, names.nowMs)), mine: true };
     case 'deleted':
       return line(e.new ? 'deleted it' : 'restored it');
     default:

@@ -37,11 +37,20 @@ func compact(v json.RawMessage) string {
 	return b.String()
 }
 
-// said is each entry as "field old>new", newest first.
+// said is each entry as "field old>new", newest first; of something under the task, "field(its title)", and of a
+// move "@from>to", each "list" or "list/the task it was under" and "?" for one the reader is not told.
 func said(es []HistoryEntry) string {
 	var out []string
 	for _, e := range es {
-		out = append(out, fmt.Sprintf("%s %s>%s", e.Field, compact(e.Old), compact(e.New)))
+		field := e.Field
+		if e.Sub != "" {
+			field += "(" + e.Sub + ")"
+		}
+		line := fmt.Sprintf("%s %s>%s", field, compact(e.Old), compact(e.New))
+		if e.Field == "moved" || e.Field == "moved_out" {
+			line += " @" + placeSaid(e.From) + ">" + placeSaid(e.To)
+		}
+		out = append(out, line)
 	}
 	return strings.Join(out, "; ")
 }
@@ -51,6 +60,16 @@ func wantSaid(t *testing.T, es []HistoryEntry, want ...string) {
 	if got := said(es); got != strings.Join(want, "; ") {
 		t.Errorf("history:\n got %s\nwant %s", got, strings.Join(want, "; "))
 	}
+}
+
+func placeSaid(p *HistoryPlace) string {
+	switch {
+	case p == nil:
+		return "?"
+	case p.Under == "":
+		return p.List
+	}
+	return p.List + "/" + p.Under
 }
 
 // pause lets the next stamp fall in a later millisecond, so "newest first" has one answer.
@@ -244,14 +263,14 @@ func TestAMovedTaskKeepsItsHistory(t *testing.T) {
 	third := f.moveTo(t, f.u, second, other, parent) // nesting is a move too
 
 	got := f.history(t, f.u, third)
-	wantSaid(t, got, `moved "`+other+`">"Cake"`, `moved "`+f.list+`">"Cake"`, `important false>true`, `created >"Cake"`)
+	wantSaid(t, got, "moved > @"+other+">"+other+"/Party", "moved > @"+f.list+">"+other, `important false>true`, `created >"Cake"`)
 
 	// Someone on the list it is in now, but not the one it came from, is not told what happened there.
 	kim := mkUser(t, f.s, "kim")
 	if err := f.s.SetMember(ctx, f.u.ID, other, kim.ID, "viewer"); err != nil {
 		t.Fatal(err)
 	}
-	wantSaid(t, f.history(t, kim, third), `moved "`+other+`">"Cake"`, `moved >"Cake"`)
+	wantSaid(t, f.history(t, kim, third), "moved > @"+other+">"+other+"/Party", "moved > @?>"+other)
 }
 
 func TestUndoingAMoveLeavesTheOriginalsHistoryReadable(t *testing.T) {
@@ -350,4 +369,380 @@ func TestEmptyingTheTrashErasesTheHistoryBehindTheTaskToo(t *testing.T) {
 	if err := f.s.db.QueryRow(`SELECT fields FROM entities WHERE id=$1`, second).Scan(&raw); err != nil || strings.Contains(string(raw), "moved_from") {
 		t.Errorf("stub: %s %v", raw, err)
 	}
+}
+
+func reminderSaid(es []HistoryEntry) []HistoryEntry {
+	var out []HistoryEntry
+	for _, e := range es {
+		if e.Field == "reminder" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func remindState(at string) string { return `{"at":"` + at + `","days":[],"onDue":"","repeat":""}` }
+
+func TestARemindersChangesAreItsOwnersAlone(t *testing.T) {
+	f := newFx(t)
+	task := f.add(t, "Cake", nil)
+	kim := mkUser(t, f.s, "kim")
+	if err := f.s.SetMember(ctx, f.u.ID, f.list, kim.ID, "editor"); err != nil {
+		t.Fatal(err)
+	}
+	rem := merge.ReminderID(f.u.ID, task)
+	one, two := "2031-05-04T09:00:00Z", "2031-05-05T09:00:00Z"
+	set := func(kv ...any) {
+		pause()
+		mustOK(t, push(t, f.s, f.u, f.d.change(merge.TypeReminder, rem, kv...)))
+	}
+	set("task_id", task, "remind_at", one)
+	set("remind_at", two)
+	set("acked_for", two) // "Got it" changes nothing that shows
+	set("deleted", true)
+	set("deleted", false)                   // undo
+	set("deleted", true)                    //
+	set("deleted", false, "remind_at", one) // set again
+
+	got := reminderSaid(f.history(t, f.u, task))
+	wantSaid(t, got,
+		"reminder null>"+remindState(one),
+		"reminder "+remindState(two)+">null",
+		"reminder null>"+remindState(two),
+		"reminder "+remindState(two)+">null",
+		"reminder "+remindState(one)+">"+remindState(two),
+		"reminder null>"+remindState(one))
+	if theirs := reminderSaid(f.history(t, kim, task)); len(theirs) != 0 {
+		t.Errorf("someone else reads them: %s", said(theirs))
+	}
+	// Paging keeps to the reader's own as well.
+	h, err := f.s.History(ctx, kim.ID, task, fmt.Sprintf("%d.%d", time.Now().Add(time.Hour).UnixMicro(), 1))
+	if err != nil || len(reminderSaid(h.Entries)) != 0 || len(h.Entries) != 1 {
+		t.Errorf("kim's page: %s %v", said(h.Entries), err)
+	}
+}
+
+func TestWhatRemindersDoByThemselvesIsNotHistory(t *testing.T) {
+	f := newFx(t)
+	task := f.add(t, "Bins", nil, "due_date", "2031-05-05")
+	rem := merge.ReminderID(f.u.ID, task)
+	set := func(id string, kv ...any) {
+		pause()
+		mustOK(t, push(t, f.s, f.u, f.d.change(merge.TypeReminder, id, kv...)))
+	}
+	count := func() int { return len(reminderSaid(f.history(t, f.u, task))) }
+
+	// "On the due day" follows the date; choosing another time of day is the person's.
+	set(rem, "task_id", task, "remind_at", nil, "on_due", "07:00", "tz", "America/New_York")
+	set(rem, "remind_at", "2031-05-05T11:00:00Z")
+	set(rem, "remind_at", "2031-05-06T11:00:00Z")
+	if count() != 1 {
+		t.Fatalf("following the date: %s", said(f.history(t, f.u, task)))
+	}
+	set(rem, "on_due", "08:00", "remind_at", "2031-05-06T12:00:00Z")
+	if count() != 2 {
+		t.Errorf("a new time of day: %d", count())
+	}
+
+	// A daily reminder moving on, and being re-timed for another zone.
+	daily := newID()
+	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	set(daily, "task_id", task, "remind_at", past, "repeat", "daily", "tz", "America/New_York", "tz_mode", "follow", "wall", "09:00")
+	before := count()
+	if err := f.s.AdvanceReminder(ctx, DueReminder{ID: daily, OwnerID: f.u.ID, At: past, Repeat: "daily", Mode: "follow", Wall: "09:00", TZ: "America/New_York"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SetZone(ctx, f.u.ID, "Asia/Tokyo", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if count() != before {
+		t.Errorf("the server's own moves were recorded: %s", said(f.history(t, f.u, task)))
+	}
+	// Snoozing is the person's.
+	if err := f.s.SnoozeReminder(ctx, f.u.ID, rem, time.Date(2031, 5, 6, 13, 30, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if count() != before+1 {
+		t.Errorf("snooze: %d, want %d", count(), before+1)
+	}
+}
+
+func TestMovingATaskSaysNothingAboutItsReminders(t *testing.T) {
+	f := newFx(t)
+	task := f.add(t, "Cake", nil)
+	at := "2031-05-04T09:00:00Z"
+	mustOK(t, push(t, f.s, f.u, f.d.change(merge.TypeReminder, merge.ReminderID(f.u.ID, task), "task_id", task, "remind_at", at)))
+	other := newID()
+	mustOK(t, push(t, f.s, f.u, f.d.list(other, "Other")))
+
+	// As the app does it: the copy and its reminder, then the originals deleted.
+	pause()
+	moved := newID()
+	c := f.d.task(moved, other, "Cake", "V", nil)
+	c.Fields["moved_from"] = merge.FieldState{Value: jv(task), Stamp: f.d.clock.Now()}
+	newRem := merge.ReminderID(f.u.ID, moved)
+	mustOK(t, push(t, f.s, f.u, c, f.d.change(merge.TypeReminder, newRem, "task_id", moved, "remind_at", at),
+		f.d.change(merge.TypeTask, task, "deleted", true), f.d.change(merge.TypeReminder, merge.ReminderID(f.u.ID, task), "deleted", true)))
+	wantSaid(t, reminderSaid(f.history(t, f.u, moved)), "reminder null>"+remindState(at))
+
+	// A reminder added to the moved task afterwards is news.
+	pause()
+	mustOK(t, push(t, f.s, f.u, f.d.change(merge.TypeReminder, newID(), "task_id", moved, "remind_at", "2031-05-09T09:00:00Z")))
+	if got := reminderSaid(f.history(t, f.u, moved)); len(got) != 2 {
+		t.Errorf("added after the move: %s", said(got))
+	}
+
+	// Undoing a move brings the original and its reminder back without a word.
+	pause()
+	mustOK(t, push(t, f.s, f.u, f.d.change(merge.TypeTask, moved, "deleted", true), f.d.change(merge.TypeReminder, newRem, "deleted", true),
+		f.d.change(merge.TypeTask, task, "deleted", false), f.d.change(merge.TypeReminder, merge.ReminderID(f.u.ID, task), "deleted", false)))
+	wantSaid(t, reminderSaid(f.history(t, f.u, task)), "reminder null>"+remindState(at))
+}
+
+// child adds a task under another.
+func (f *fx) child(t *testing.T, list, parent, title string) string {
+	t.Helper()
+	pause()
+	id := newID()
+	mustOK(t, push(t, f.s, f.u, f.d.task(id, list, title, "V", parent)))
+	return id
+}
+
+func TestATasksHistoryTellsWhatHappenedUnderIt(t *testing.T) {
+	f := newFx(t)
+	cake := f.add(t, "Cake", nil)
+	icing := f.child(t, f.list, cake, "Icing")
+	sugar := f.child(t, f.list, icing, "Sugar") // at any depth
+	pause()
+	f.edit(t, f.u, f.d, sugar, "completed", true)
+	pause()
+	f.edit(t, f.u, f.d, sugar, "completed", false)
+	// Only that it came, went or was ticked: not what else changed about it, nor its reminders.
+	pause()
+	f.edit(t, f.u, f.d, icing, "title", "Frosting", "important", true)
+	mustOK(t, push(t, f.s, f.u, f.d.change(merge.TypeReminder, newID(), "task_id", icing, "remind_at", "2031-05-04T09:00:00Z")))
+	pause()
+	f.edit(t, f.u, f.d, icing, "deleted", true, "trashed", true)
+	got := f.history(t, f.u, cake)
+	wantSaid(t, got,
+		`deleted(Frosting) false>true`,
+		`completed(Sugar) true>false`,
+		`completed(Sugar) false>true`,
+		`created(Sugar) >"Sugar"`,
+		`created(Frosting) >"Icing"`,
+		`created >"Cake"`)
+	// Its own history stays its own, with what is under it.
+	if got := f.history(t, f.u, sugar); len(got) != 3 || got[0].Sub != "" {
+		t.Errorf("the subtask's own: %s", said(got))
+	}
+}
+
+func TestARepeatingTaskReadyingItsSubtasksIsNotListed(t *testing.T) {
+	f := newFx(t)
+	bins := f.add(t, "Bins", nil, "due_date", "2031-05-05", "repeat", "weekly")
+	glass := f.child(t, f.list, bins, "Glass")
+	lids := f.child(t, f.list, glass, "Lids")
+	pause()
+	f.edit(t, f.u, f.d, lids, "completed", true)
+	pause()
+	mustOK(t, push(t, f.s, f.u,
+		f.d.change(merge.TypeTask, bins, "due_date", "2031-05-12", "last_done", "2031-05-05"),
+		f.d.change(merge.TypeTask, lids, "completed", false)))
+	wantSaid(t, f.history(t, f.u, bins),
+		`ticked "2031-05-05">"2031-05-12"`,
+		`completed(Lids) false>true`,
+		`created(Lids) >"Lids"`, `created(Glass) >"Glass"`, `created >"Bins"`)
+	// Unticking one by hand later is listed.
+	pause()
+	f.edit(t, f.u, f.d, lids, "completed", true)
+	later := time.Now().Add(time.Minute)
+	f.s.now = func() time.Time { return later }
+	mustOK(t, push(t, f.s, f.u, merge.Change{Type: merge.TypeTask, ID: lids, Fields: map[string]merge.FieldState{
+		"completed": {Value: jv(false), Stamp: hlc.Stamp(fmt.Sprintf("%013x-0000-phone", later.UnixMilli()))}}}))
+	if got := f.history(t, f.u, bins); got[0].Field != "completed" || got[0].Sub != "Lids" || compact(got[0].New) != "false" {
+		t.Errorf("unticked by hand: %s", said(got))
+	}
+}
+
+func TestAMovedTaskBringsWhatHappenedUnderItAlong(t *testing.T) {
+	f := newFx(t)
+	cake := f.add(t, "Cake", nil)
+	icing := f.child(t, f.list, cake, "Icing")
+	eggs := f.child(t, f.list, cake, "Eggs")
+	pause()
+	f.edit(t, f.u, f.d, icing, "completed", true)
+	pause()
+	f.edit(t, f.u, f.d, eggs, "deleted", true, "trashed", true)
+	other := newID()
+	mustOK(t, push(t, f.s, f.u, f.d.list(other, "Other")))
+
+	// As the app does it: copies of the whole branch, then the originals deleted.
+	pause()
+	cake2, icing2 := newID(), newID()
+	c := f.d.task(cake2, other, "Cake", "V", nil)
+	c.Fields["moved_from"] = merge.FieldState{Value: jv(cake), Stamp: f.d.clock.Now()}
+	s := f.d.task(icing2, other, "Icing", "V", cake2)
+	s.Fields["moved_from"] = merge.FieldState{Value: jv(icing), Stamp: f.d.clock.Now()}
+	mustOK(t, push(t, f.s, f.u, c, s))
+	mustOK(t, push(t, f.s, f.u, f.d.change(merge.TypeTask, cake, "deleted", true), f.d.change(merge.TypeTask, icing, "deleted", true)))
+
+	wantSaid(t, f.history(t, f.u, cake2),
+		"moved > @"+f.list+">"+other,
+		`deleted(Eggs) false>true`,
+		`completed(Icing) false>true`,
+		`created(Eggs) >"Eggs"`, `created(Icing) >"Icing"`, `created >"Cake"`)
+}
+
+func TestMovingSomethingOutFromUnderATaskOrIntoItIsItsHistory(t *testing.T) {
+	f := newFx(t)
+	other := newID()
+	mustOK(t, push(t, f.s, f.u, f.d.list(other, "Other")))
+	cake := f.add(t, "Cake", nil)
+	party := f.add(t, "Party", nil)
+	icing := f.child(t, f.list, cake, "Cake") // moveTo names every copy "Cake"
+
+	out := f.moveTo(t, f.u, icing, other, nil) // to another list
+	wantSaid(t, f.history(t, f.u, cake)[:1], "moved_out(Cake) > @"+f.list+"/Cake>"+other)
+	wantSaid(t, f.history(t, f.u, out)[:1], "moved > @"+f.list+"/Cake>"+other)
+
+	in := f.moveTo(t, f.u, party, f.list, cake) // under this one
+	wantSaid(t, f.history(t, f.u, cake)[:1], "moved(Cake) > @"+f.list+">"+f.list+"/Cake")
+	frosting := f.child(t, f.list, cake, "Frosting")
+	deeper := f.moveTo(t, f.u, in, f.list, frosting) // from one place under it to another
+	wantSaid(t, f.history(t, f.u, cake)[:1], "moved(Cake) > @"+f.list+"/Cake>"+f.list+"/Frosting")
+	in = deeper
+	f.moveTo(t, f.u, in, f.list, nil) // and out again
+	wantSaid(t, f.history(t, f.u, cake)[:1], "moved_out(Cake) > @"+f.list+"/Frosting>"+f.list)
+
+	// Someone who cannot see where it went is told only that it went.
+	kim := mkUser(t, f.s, "kim")
+	if err := f.s.SetMember(ctx, f.u.ID, f.list, kim.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range f.history(t, kim, cake) {
+		if e.To != nil && e.To.List == other {
+			t.Errorf("told of a list they cannot see: %s", said([]HistoryEntry{e}))
+		}
+	}
+}
+
+func TestATickFromANotificationDoesNotListItsSubtasksAsReopened(t *testing.T) {
+	f := newFx(t)
+	bins := f.add(t, "Bins", nil, "due_date", "2031-05-05", "repeat", "weekly")
+	glass := f.child(t, f.list, bins, "Glass")
+	pause()
+	f.edit(t, f.u, f.d, glass, "completed", true)
+	// The subtask was the only one, so the parent moved on in the app; here it is the notification's Done button.
+	later := time.Now().Add(time.Minute)
+	f.s.now = func() time.Time { return later }
+	if err := f.s.CompleteTask(ctx, f.u.ID, f.list, bins); err != nil {
+		t.Fatal(err)
+	}
+	got := f.history(t, f.u, bins)
+	if got[0].Field != "ticked" {
+		t.Errorf("newest: %s", said(got))
+	}
+	for _, e := range got {
+		if e.Field == "completed" && compact(e.New) == "false" {
+			t.Errorf("listed as reopened: %s", said(got))
+		}
+	}
+}
+
+func TestPagesCountOnlyWhatIsShown(t *testing.T) {
+	f := newFx(t)
+	cake := f.add(t, "Cake", nil)
+	icing := f.child(t, f.list, cake, "Icing")
+	// Renaming a subtask is not part of the parent's history, so these take no room on its pages.
+	for i := 0; i < HistoryPage; i++ {
+		f.edit(t, f.u, f.d, icing, "important", i%2 == 0)
+		f.edit(t, f.u, f.d, cake, "important", i%2 == 0)
+	}
+	pause()
+	f.edit(t, f.u, f.d, icing, "completed", true)
+	first, err := f.s.History(ctx, f.u.ID, cake, "")
+	if err != nil || len(first.Entries) != HistoryPage || first.Next == "" {
+		t.Fatalf("first page: %d %q %v", len(first.Entries), first.Next, err)
+	}
+	rest, err := f.s.History(ctx, f.u.ID, cake, first.Next)
+	if err != nil || len(rest.Entries) != 3 || rest.Next != "" {
+		t.Fatalf("second page: %s %q %v", said(rest.Entries), rest.Next, err)
+	}
+	if first.Entries[0].Sub != "Icing" || rest.Entries[1].Sub != "Icing" || rest.Entries[2].Field != "created" {
+		t.Errorf("ends: %s / %s", said(first.Entries[:1]), said(rest.Entries))
+	}
+	// Exactly a page has no "older".
+	party := f.add(t, "Party", nil)
+	for i := 0; i < HistoryPage-1; i++ {
+		f.edit(t, f.u, f.d, party, "important", i%2 == 0)
+	}
+	if h, _ := f.s.History(ctx, f.u.ID, party, ""); len(h.Entries) != HistoryPage || h.Next != "" {
+		t.Errorf("exactly a page: %d %q", len(h.Entries), h.Next)
+	}
+}
+
+func TestWhatIsUnderATaskDoesNotGiveAwayAnotherList(t *testing.T) {
+	f := newFx(t)
+	private, shared := newID(), newID()
+	mustOK(t, push(t, f.s, f.u, f.d.list(private, "Private"), f.d.list(shared, "Shared")))
+	kim := mkUser(t, f.s, "kim")
+	if err := f.s.SetMember(ctx, f.u.ID, shared, kim.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	cake := newID()
+	mustOK(t, push(t, f.s, f.u, f.d.task(cake, shared, "Cake", "V", nil)))
+	// Brought in from a list Kim cannot see, and another sent to it.
+	present := newID()
+	mustOK(t, push(t, f.s, f.u, f.d.task(present, private, "Present", "V", nil)))
+	f.moveTo(t, f.u, present, shared, cake)
+	card := f.child(t, shared, cake, "Card")
+	f.moveTo(t, f.u, card, private, nil)
+
+	got := f.history(t, kim, cake)
+	wantSaid(t, got[:3],
+		"moved_out(Card) > @"+shared+"/Cake>?",
+		`created(Card) >"Card"`,
+		"moved(Cake) > @?>"+shared+"/Cake")
+	mine := f.history(t, f.u, cake)
+	wantSaid(t, mine[:3],
+		"moved_out(Card) > @"+shared+"/Cake>"+private,
+		`created(Card) >"Card"`,
+		"moved(Cake) > @"+private+">"+shared+"/Cake")
+
+	// And what was under a task before it moved is not told to someone who joined it afterwards, on the new list only.
+	trip := newID()
+	mustOK(t, push(t, f.s, f.u, f.d.task(trip, private, "Trip", "V", nil)))
+	secret := f.child(t, private, trip, "Surprise")
+	pause()
+	f.edit(t, f.u, f.d, secret, "deleted", true, "trashed", true)
+	trip2 := f.moveTo(t, f.u, trip, shared, nil)
+	wantSaid(t, f.history(t, kim, trip2), "moved > @?>"+shared)
+	if got := f.history(t, f.u, trip2); len(got) != 4 || got[1].Sub != "Surprise" {
+		t.Errorf("the owner: %s", said(got))
+	}
+}
+
+func TestUndoingAMoveOutFromUnderATask(t *testing.T) {
+	f := newFx(t)
+	other := newID()
+	mustOK(t, push(t, f.s, f.u, f.d.list(other, "Other")))
+	cake := f.add(t, "Cake", nil)
+	icing := f.child(t, f.list, cake, "Icing")
+	gone := f.moveTo(t, f.u, icing, other, nil)
+	pause()
+	mustOK(t, push(t, f.s, f.u, f.d.change(merge.TypeTask, gone, "deleted", true), f.d.change(merge.TypeTask, icing, "deleted", false)))
+	wantSaid(t, f.history(t, f.u, cake)[:2], "deleted(Icing) true>false", "moved_out(Icing) > @"+f.list+"/Cake>"+other)
+}
+
+func TestASubtaskEmptiedFromTheTrashLeavesNoTraceAbove(t *testing.T) {
+	f := newFx(t)
+	cake := f.add(t, "Cake", nil)
+	icing := f.child(t, f.list, cake, "Icing")
+	pause()
+	f.edit(t, f.u, f.d, icing, "deleted", true, "trashed", true)
+	inDays(f, 31)
+	if _, err := f.s.PurgeTrash(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantSaid(t, f.history(t, f.u, cake), `created >"Cake"`)
 }

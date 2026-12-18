@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dueAt } from '../../src/lib/when';
 import { boot } from './harness';
-import { closePopup, openRemind, openRepeat, pickTime, remind, setReminderAt, whenItem } from './pick';
+import { closePopup, openRemind, openRepeat, pickDay, pickTime, remind, setReminderAt, whenItem } from './pick';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -64,8 +64,8 @@ describe('the picker', () => {
 describe('the same reminder twice', () => {
   it('is not added from a quick time or the picker, and the person is told', async () => {
     const { e, id } = await opened();
-    await remind(ui, 'Tomorrow 9 AM');
-    await remind(ui, 'Tomorrow 9 AM');
+    await remind(ui, 'Tomorrow morning');
+    await remind(ui, 'Tomorrow morning');
     expect(e.reminderEntries(id)).toHaveLength(1);
     expect(ui.$('.toast')!.textContent).toContain('Already set');
   });
@@ -118,7 +118,7 @@ describe('Remind me on a task\'s menu', () => {
   it('sets a quick time in two taps', async () => {
     const { e, id } = await task();
     await menu();
-    await ui.click(whenItem(ui, 'Tomorrow 9 AM'));
+    await ui.click(whenItem(ui, 'Tomorrow morning'));
     expect(e.reminderEntries(id)).toHaveLength(1);
     expect(ui.$('.actions')).toBeNull(); // the menu goes away
     expect(ui.$('.toast')!.textContent).toContain('Reminder set');
@@ -146,6 +146,7 @@ describe('the popup', () => {
     expect(ui.$('.rem-popup [data-day]')).not.toBeNull();
     expect(ui.$('.rem-popup [data-hour]')).toBeNull(); // hour buttons wait behind "Other…"
     expect(ui.$('select[aria-label="Repeat this reminder"]')).toBeNull();
+    await pickDay(ui, '2031-05-04'); // a day to come, so 3 PM has not passed whenever this runs
     await ui.click(ui.find('.rem-popup .time-chips .chip-btn', '3:00 PM'));
     expect(ui.$('.rem-summary')!.textContent).toContain('3:00');
     await ui.click(ui.$('.rem-popup .other-time'));
@@ -153,7 +154,7 @@ describe('the popup', () => {
     await openRepeat(ui);
     expect(ui.$('select[aria-label="Repeat this reminder"]')).not.toBeNull();
     await ui.click(ui.$('.rem-popup [aria-label="Back"]'));
-    expect(whenItem(ui, 'Tomorrow 9 AM')).not.toBeNull();
+    expect(whenItem(ui, 'Tomorrow morning')).not.toBeNull();
   });
 
   it('closes on Escape without closing the task behind it', async () => {
@@ -169,7 +170,7 @@ describe('the popup', () => {
 describe('removing a reminder', () => {
   it('uses a trash can, not an ✕, so it cannot be mistaken for closing the row', async () => {
     await opened();
-    await remind(ui, 'Tomorrow 9 AM');
+    await remind(ui, 'Tomorrow morning');
     const btn = ui.$('.rem-row button[aria-label^="Remove the reminder"]')!;
     expect(btn.textContent!.trim()).not.toBe('✕');
     expect(btn.querySelector('svg')).not.toBeNull();

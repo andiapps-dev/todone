@@ -112,11 +112,15 @@ func TestAnAdminDemotedInLDAPLosesAdminWithoutWaitingAYear(t *testing.T) {
 		t.Fatalf("an old session is still treated as admin: %d", r.code)
 	}
 	var me struct {
-		IsAdmin bool `json:"isAdmin"`
+		IsAdmin     bool `json:"isAdmin"`
+		AdminLapsed bool `json:"adminLapsed"`
 	}
 	sam.do("GET", "/api/me", nil).json(t, &me)
 	if me.IsAdmin {
 		t.Error("/api/me still says admin, so the UI would show screens that now refuse")
+	}
+	if !me.AdminLapsed {
+		t.Error("/api/me must say the admin power lapsed, so the app keeps offering the admin page and asks for a new sign-in")
 	}
 	if r := sam.do("GET", "/api/people", nil); r.code != 200 {
 		t.Fatalf("ordinary use must carry on: %d", r.code)

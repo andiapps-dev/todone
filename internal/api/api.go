@@ -151,6 +151,9 @@ func (s *Server) Handler() http.Handler {
 
 	api := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(s.limit(h))) }
 	api("GET /api/me", s.me)
+	api("GET /api/me/avatar", s.avatarGet)
+	api("PUT /api/me/avatar", s.avatarPut)
+	api("DELETE /api/me/avatar", s.avatarDelete)
 	api("GET /api/version", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
 	})

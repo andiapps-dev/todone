@@ -1,10 +1,10 @@
 <script lang="ts">
   import { app } from '../app.svelte';
   import { getTheme, setTheme, type Theme } from '../lib/theme';
+  import AvatarSetting from './AvatarSetting.svelte';
   import DaySettings from './DaySettings.svelte';
   import DeviceSettings from './DeviceSettings.svelte';
   import ShareDefault from './ShareDefault.svelte';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   // Everything a person can set for themselves, in one place. What is about them (kept on the server) comes first,
@@ -29,11 +29,10 @@
   $effect(show);
 </script>
 
-<TopBar title="Settings" back="#/">
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
+<TopBar title="Settings" back="#/" />
 
 <div class="settings" bind:this={page}>
+  <AvatarSetting />
   <DaySettings onready={show} {deviceOff} />
   <DeviceSettings onready={show} onstate={(on) => (deviceOff = !on)} />
 

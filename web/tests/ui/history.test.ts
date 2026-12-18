@@ -59,6 +59,37 @@ describe('a task\'s history', () => {
     expect(ui.$('.history-more')).toBeNull();
   });
 
+  it('names lists from this device in moves, and subtasks by their title', async () => {
+    let entries: unknown[] = [];
+    const t = await details(() => page(entries));
+    const here = ui.app.engine!.listIds()[0];
+    const move = (id: number, field: string, sub: string | undefined, from: unknown, to: unknown) => ({ ...entry(id, field, undefined, undefined), sub, from, to });
+    entries = [
+      move(5, 'moved', undefined, { list: 'gone' }, { list: here }),
+      move(4, 'moved_out', 'Forms', { list: here, under: 'Dentist' }, { list: here }),
+      move(3, 'moved_out', 'Card', { list: here, under: 'Dentist' }, { list: 'gone' }),
+      move(2, 'moved', 'Floss', { list: here }, { list: here, under: 'Dentist' }),
+      { ...entry(1, 'completed', false, true), sub: 'Floss' },
+    ];
+    await t.open();
+    expect(ui.$$('.history-entry').map((l) => l.textContent!.replace(/\s+/g, ' ').trim().replace(/ · .*/, ''))).toEqual([
+      'Kim moved it from another list to Home',
+      'Kim moved the subtask “Forms” to the top of the list',
+      'Kim moved the subtask “Card” to another list',
+      'Kim moved the subtask “Floss” here',
+      'Kim completed the subtask “Floss”',
+    ]);
+  });
+
+  it('marks a reminder entry as the reader\'s alone', async () => {
+    const t = await details(() => page([entry(2, 'reminder', { at: new Date().toISOString(), onDue: '', repeat: '', days: [] }, null), entry(1, 'completed', false, true)]));
+    await t.open();
+    const lines = ui.$$('.history-entry').map((l) => l.textContent!);
+    expect(lines[0]).toContain('removed a reminder for');
+    expect(lines[0]).toContain('only you see this');
+    expect(lines[1]).not.toContain('only you see this');
+  });
+
   it('says so when there is nothing yet, also for a task the server has not had', async () => {
     let status = 200;
     const t = await details(() => (status === 200 ? page([]) : { status, json: { error: 'not found' } }));

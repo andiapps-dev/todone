@@ -58,7 +58,7 @@ export function quickTimes(nowMs: number, today: string): { id: string; label: s
   if (hour) out.push({ id: '1h', label: 'In 1 hour', iso: hour.iso });
   const evening = dueAt(today, '19:00');
   if (evening && Date.parse(evening) > nowMs) out.push({ id: 'evening', label: 'This evening', iso: evening });
-  out.push({ id: 'tomorrow', label: 'Tomorrow 9 AM', iso: tomorrowMorning(nowMs) });
+  out.push({ id: 'tomorrow', label: 'Tomorrow morning', iso: tomorrowMorning(nowMs) });
   return out;
 }
 

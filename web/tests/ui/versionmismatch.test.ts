@@ -142,6 +142,45 @@ describe('a page that is not', () => {
   });
 });
 
+describe('reloading by itself', () => {
+  it('says it is reloading and does so after a few seconds, with nobody pressing anything', async () => {
+    ui = await boot({ setup: (s) => (s.headers = server('99.0.0-new', '99.0.0')) });
+    const restart = vi.fn();
+    ui.app.restart = restart;
+    expect(dialog()!.textContent).toContain('Reloading now…');
+    expect(restart).not.toHaveBeenCalled(); // a moment to read it first
+    await vi.waitFor(() => expect(restart).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    expect(sessionStorage.getItem(MISMATCH_RELOADED)).toBe('99.0.0-new');
+  });
+
+  it('waits while there are words typed into a box and not sent, and says so', async () => {
+    ui = await boot({ setup: (s) => (s.headers = server(THIS_BUILD)) });
+    const box = document.createElement('input');
+    box.value = 'half a task';
+    document.body.append(box);
+    const restart = vi.fn();
+    ui.app.restart = restart;
+    ui.server.headers = server('99.0.0-new', '99.0.0');
+    await ui.app.engine!.sync();
+    await ui.settle();
+    await new Promise((r) => setTimeout(r, 4500));
+    expect(restart).not.toHaveBeenCalled();
+    expect(dialog()!.textContent).toContain('as soon as you finish typing');
+    box.value = '';
+    await vi.waitFor(() => expect(restart).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    box.remove();
+  });
+
+  it('does not keep reloading when the browser is still serving old files: it offers to clear them instead', async () => {
+    ui = await boot({ before: () => sessionStorage.setItem(MISMATCH_RELOADED, '99.0.0-new'), setup: (s) => (s.headers = server('99.0.0-new', '99.0.0')) });
+    const restart = vi.fn();
+    ui.app.restart = restart;
+    await new Promise((r) => setTimeout(r, 4000));
+    expect(restart).not.toHaveBeenCalled();
+    expect(dialog()!.textContent).not.toContain('Reloading now');
+  });
+});
+
 describe('getting out of it', () => {
   it('Reload now asks the browser for the new files and then reloads, remembering which build it reloaded for', async () => {
     ui = await boot({ setup: (s) => (s.headers = server('99.0.0-new', '99.0.0')) });

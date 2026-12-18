@@ -6,7 +6,6 @@
   import { TRASH_DAYS } from '../lib/schema';
   import { leftText } from '../lib/trash';
   import type { TrashItem } from '../lib/engine';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   const items = $derived.by(() => {
@@ -24,9 +23,7 @@
   const extra = (i: TrashItem) => (i.subtasks > 0 ? ` · with ${i.subtasks} ${i.kind === 'list' ? (i.subtasks === 1 ? 'task' : 'tasks') : i.subtasks === 1 ? 'subtask' : 'subtasks'}` : '');
 </script>
 
-<TopBar title="Trash" back="#/">
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
+<TopBar title="Trash" back="#/" />
 
 <p class="dim small trash-note">Deleted tasks and lists stay here for {TRASH_DAYS} days, then are removed for good.</p>
 

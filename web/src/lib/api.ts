@@ -124,6 +124,10 @@ export interface Me {
   displayName: string;
   /** In the admin group: the People & use page is offered. */
   isAdmin?: boolean;
+  /** In the admin group, but signed in too long ago to be trusted with it: the page asks for a new sign-in. */
+  adminLapsed?: boolean;
+  /** When the person's picture last changed (Unix seconds); absent for none. */
+  avatarV?: number;
 }
 
 export interface ApiOptions {
@@ -203,6 +207,27 @@ export class Api {
   }
 
   me = () => this.call<Me>('GET', '/api/me');
+  /** Keep a JPEG as the person's picture; returns who they now are (with the picture's new version). */
+  async setAvatar(jpeg: Blob): Promise<Me> {
+    let res: Response;
+    try {
+      res = await this.raw('/api/me/avatar', { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg });
+    } catch (e) {
+      throw new NetworkError((e as Error).message || 'network error');
+    }
+    if (res.status === 401) throw new AuthError();
+    if (!res.ok) {
+      const msg = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `could not save (${res.status})`;
+      if (res.status >= 500) throw new NetworkError(msg);
+      throw new HttpError(res.status, msg);
+    }
+    return (await res.json()) as Me;
+  }
+
+  async clearAvatar(): Promise<void> {
+    await this.call<void>('DELETE', '/api/me/avatar');
+  }
+
   /** Administrators only: everyone who uses the app, and how. */
   async adminUsers(): Promise<AdminUser[]> {
     return (await this.call<{ users: AdminUser[] }>('GET', '/api/admin/users')).users;

@@ -323,7 +323,7 @@ func (s *Store) AdvanceReminder(ctx context.Context, d DueReminder, now time.Tim
 		if !ok {
 			return nil
 		}
-		return s.serverEdit(ctx, d.OwnerID, merge.TypeReminder, d.ID, map[string]json.RawMessage{
+		return s.serverEdit(unsaid(ctx), d.OwnerID, merge.TypeReminder, d.ID, map[string]json.RawMessage{
 			"remind_at": jsonString(next.UTC().Format(time.RFC3339)),
 			"last_due":  jsonString(d.At),
 		})
@@ -342,7 +342,7 @@ func (s *Store) AdvanceReminder(ctx context.Context, d DueReminder, now time.Tim
 		return nil
 	}
 	nextS := next.UTC().Format(time.RFC3339)
-	if err := s.serverEdit(ctx, d.OwnerID, merge.TypeReminder, d.ID, map[string]json.RawMessage{
+	if err := s.serverEdit(unsaid(ctx), d.OwnerID, merge.TypeReminder, d.ID, map[string]json.RawMessage{
 		"remind_at": jsonString(nextS),
 		"last_due":  jsonString(d.At),
 	}); err != nil {
@@ -436,7 +436,7 @@ WHERE type='reminder' AND owner_id=$1
 		if !ok || next.Equal(at) {
 			continue
 		}
-		if err := s.serverEdit(ctx, userID, merge.TypeReminder, it.id, map[string]json.RawMessage{
+		if err := s.serverEdit(unsaid(ctx), userID, merge.TypeReminder, it.id, map[string]json.RawMessage{
 			"remind_at": jsonString(next.UTC().Format(time.RFC3339)),
 		}); err != nil {
 			return err

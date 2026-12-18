@@ -5,6 +5,7 @@ import { clockLabel } from './lib/morning';
 import { sameReminder } from './lib/reminderpick';
 import type { ReminderEntry, Repeat } from './lib/engine';
 import { describeDay, describeWhen } from './lib/when';
+import { localDay } from './lib/views';
 import { primeKeyboard } from './lib/primekeyboard';
 import { isWide } from './lib/wide';
 import { getWhose, setWhose, type Whose } from './lib/whose';
@@ -18,6 +19,7 @@ import { parseShare, type SharePayload } from './lib/share';
 import { flushSays, SayQueue, takeVoiceResume } from './lib/say';
 import { saveSharePref } from './lib/sharepref';
 import { alsoDone, describeCompletion } from './lib/completion';
+import { squareJpeg } from './lib/avatar';
 import { describeAssignedToMe, describeOthersDone, showOthersDone } from './lib/othersdone';
 import type { OthersDone } from './lib/engine';
 import type { Spoken } from './lib/spoken';
@@ -173,8 +175,10 @@ class App {
     if (v === 'all' || v === 'me') this.justMe = v === 'me';
   }
 
-  /** A newer version of the app has been downloaded and is waiting for a reload. */
+  /** A newer version of the app has been downloaded and the page is about to reload into it. */
   updateReady = $state(false);
+  /** ...and its reload is being held back, because words are typed in a box and not yet sent. */
+  updateHeld = $state(false);
 
   /** Opened from the "Add by voice" launcher (/?voice=1): show the voice panel, already listening. */
   voiceLaunch = $state(false);
@@ -235,7 +239,11 @@ class App {
       if (this.route.name !== 'list' || !this.route.task) this.sheetDepth = 0;
       this.rememberPlace();
     });
-    setInterval(() => (this.nowMs = Date.now()), 30_000);
+    setInterval(() => this.tick(), 30_000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) this.tick();
+    });
+    window.addEventListener('focus', () => this.tick());
     // The notification's Done/Snooze buttons changed something on the server.
     navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
       if (e.data?.type === 'sync') void this.engine?.sync();
@@ -630,10 +638,18 @@ class App {
     }
   }
 
+  /** The day it was when the clock was last looked at. Reading it is what makes a screen redraw when the day turns. */
+  private day = $state(localDay(Date.now()));
+
+  /** Look at the clock: every 30 seconds, and on coming back to the app (timers are held back while it is away). */
+  tick(): void {
+    this.nowMs = Date.now();
+    this.day = localDay(this.nowMs);
+  }
+
   today(): string {
-    const d = new Date();
-    const p = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    void this.day;
+    return localDay(Date.now());
   }
 
   say(text: string, undo?: () => void, label = 'Undo'): void {
@@ -720,6 +736,22 @@ class App {
     });
     if (gone) this.restart();
     else this.error = 'The copy on this device could not be removed. Close the other ToDone windows and try again.';
+  }
+
+  /** Make this picture the person's own (any image file; it is cut square and shrunk first). */
+  async setAvatar(file: Blob): Promise<void> {
+    const me = await this.api.setAvatar(await squareJpeg(file));
+    this.rememberMe(me);
+  }
+
+  async removeAvatar(): Promise<void> {
+    await this.api.clearAvatar();
+    if (this.user) this.rememberMe({ ...this.user, avatarV: undefined });
+  }
+
+  private rememberMe(me: Me): void {
+    this.user = me;
+    localStorage.setItem(USER_KEY, JSON.stringify(me));
   }
 
   async signOut(): Promise<void> {

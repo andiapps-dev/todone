@@ -134,7 +134,7 @@ describe('inside the reminder popup', () => {
       expect(ui.$(`.rem-popup ${shows}`)).not.toBeNull();
       await ui.click(ui.$('.rem-popup [aria-label="Back"]'));
       expect(ui.$(`.rem-popup ${shows}`)).toBeNull();
-      expect(whenItem(ui, 'Tomorrow 9 AM')).not.toBeNull();
+      expect(whenItem(ui, 'Tomorrow morning')).not.toBeNull();
     }
   });
 

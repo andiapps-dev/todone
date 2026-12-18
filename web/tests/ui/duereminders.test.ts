@@ -139,7 +139,7 @@ describe('the layout', () => {
     await openRemind(ui);
     const labels = ui.$$('.rem-popup .when-item > span:first-child').map((b) => b.textContent!.trim());
     expect(labels).toContain('In 1 hour');
-    expect(labels).toContain('Tomorrow 9 AM');
+    expect(labels).toContain('Tomorrow morning');
     expect(labels).toContain('Next week');
     expect(labels).toContain('On the due day…');
     expect(labels[labels.length - 1]).toBe('Pick date & time…');

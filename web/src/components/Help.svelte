@@ -3,13 +3,10 @@
   import voice from '../../testdata/help-voice.json';
   import { ROLE_HELP } from '../lib/roles';
   import ShortcutList from './ShortcutList.svelte';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 </script>
 
-<TopBar title="Help" back="#/">
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
+<TopBar title="Help" back="#/" />
 
 <div class="help">
   <details class="card">
@@ -17,7 +14,7 @@
     <ul>
       <li>Type in the box at the bottom of a list and press <b>↑</b> or Enter.</li>
       <li>New things go on <b>top</b>, wherever they come from. Press and drag <b>⠿</b> to put them in your own order.</li>
-      <li>Say when in plain words: “Call mom tomorrow at 9am”, “Bins every Tuesday”, “Pay rent next month”, “Gym tomorrow morning”, “Trash every other Tuesday”, “Dentist on 3 Dec 2027”, “Remind me to call mom Friday”. A preview shows what was understood; <b>✕</b> keeps the words as typed.</li>
+      <li>Say when in plain words: “Call mom tomorrow at 9am”, “Bins every Tuesday”, “Pay rent next month”, “Gym tomorrow morning”, “Trash every other Tuesday”, “Dentist on 3 Dec 2027”, “Remind me to call mom Friday”. A preview shows what was understood; <b>Keep as typed</b> leaves your words as they are.</li>
       <li>For many at once, open the list's <b>⋯</b> menu: <b>Add several…</b> or <b>Import a checklist…</b>. Pasting several lines works too.</li>
     </ul>
   </details>
@@ -74,7 +71,7 @@
       <li><b>Viewer</b>: {ROLE_HELP.viewer}</li>
       <li>To give someone a task, open it and choose <b>Assigned to</b>.</li>
       <li><b>Recent activity</b> shows who changed what: in the account menu for every list, or in a list's <b>⋯</b> menu for that one.</li>
-      <li><b>History</b>, at the bottom of a task's details, shows every change to that task: who, when, and what it was before. It needs a connection.</li>
+      <li><b>History</b>, at the bottom of a task's details, shows every change to that task: who, when, and what it was before, with where it was moved and what happened to its subtasks. Your reminder changes are in it, seen only by you. It needs a connection.</li>
     </ul>
   </details>
 
