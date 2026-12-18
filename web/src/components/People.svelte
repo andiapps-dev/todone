@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { ROLE_HELP } from '../lib/roles';
   import { app } from '../app.svelte';
   import { AuthError, HttpError, NetworkError, type Person } from '../lib/api';
@@ -137,7 +138,7 @@
               <option value="helper">Helper</option>
               <option value="viewer">Viewer</option>
             </select>
-            <button class="icon" disabled={busy || offline} aria-label={`Remove ${m.displayName || m.username}`} onclick={() => remove(m)}>✕</button>
+            <button class="icon-btn small danger" disabled={busy || offline} aria-label={`Remove ${m.displayName || m.username}`} title="Remove from this list" onclick={() => remove(m)}><Icon name="trash" size={18} /></button>
           {:else}
             <span class="badge" title={ROLE_HELP[m.role as Role]}>{ROLE_BADGE[m.role] ?? m.role}</span>
           {/if}

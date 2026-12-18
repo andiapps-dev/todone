@@ -353,6 +353,27 @@ func TestFaultsInTaskHistory(t *testing.T) {
 		}
 	}, true)
 
+	// A reminder on a moved task, removed and brought back: every statement that writes a reminder's history.
+	sweepFaults(t, "history, reminders", func() func(*Store) error {
+		w := newFaultWorld(t)
+		copied, old, rem := newID(), merge.ReminderID(w.editor.ID, w.task), newID()
+		c := w.d.task(copied, w.list, "milk", "X", nil)
+		c.Fields["moved_from"] = merge.FieldState{Value: jv(w.task), Stamp: w.d.clock.Now()}
+		mustOK(t, push(t, w.s, w.editor, w.d.change(merge.TypeReminder, old, "task_id", w.task, "remind_at", "2031-05-04T09:00:00Z"), c))
+		return func(s *Store) error {
+			for _, cs := range [][]merge.Change{
+				{w.d.change(merge.TypeReminder, rem, "task_id", copied, "remind_at", "2031-05-05T09:00:00Z")},
+				{w.d.change(merge.TypeReminder, rem, "deleted", true)},
+				{w.d.change(merge.TypeReminder, rem, "deleted", false)},
+			} {
+				if _, err := s.Push(ctx, w.editor.ID, cs); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}, true)
+
 	moved := func() (*faultWorld, string) {
 		w := newFaultWorld(t)
 		id := newID()
@@ -372,6 +393,27 @@ func TestFaultsInTaskHistory(t *testing.T) {
 				return err
 			}
 			_, err = s.PurgeHistory(ctx)
+			return err
+		}
+	}, true)
+
+	// Subtasks nested two deep, one moved to another list, and a repeating one ticked: every statement that reading
+	// what is under a task runs.
+	sweepFaults(t, "history, reading what is under a task", func() func(*Store) error {
+		w := newFaultWorld(t)
+		sub, deep, other, away, moved := newID(), newID(), newID(), newID(), newID()
+		mustOK(t, push(t, w.s, w.owner, w.d.list(other, "Other"),
+			w.d.task(sub, w.list, "eggs", "X", w.task), w.d.task(deep, w.list, "shell", "X", sub),
+			w.d.task(away, w.list, "salt", "Y", w.task)))
+		c := w.d.task(moved, other, "salt", "V", nil)
+		c.Fields["moved_from"] = merge.FieldState{Value: jv(away), Stamp: w.d.clock.Now()}
+		mustOK(t, push(t, w.s, w.owner, c, w.d.change(merge.TypeTask, away, "deleted", true)))
+		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeTask, w.task, "repeat", "daily", "due_date", "2031-05-05"),
+			w.d.change(merge.TypeTask, deep, "completed", true)))
+		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeTask, w.task, "due_date", "2031-05-06", "last_done", "2031-05-05"),
+			w.d.change(merge.TypeTask, deep, "completed", false)))
+		return func(s *Store) error {
+			_, err := s.History(ctx, w.owner.ID, w.task, "")
 			return err
 		}
 	}, true)

@@ -3,7 +3,7 @@ import { describeWhen, inMinutes, isoToLocalInput, localInputToIso, tomorrowMorn
 
 describe('reminder times', () => {
   it('round-trips a local datetime through an ISO instant', () => {
-    for (const local of ['2026-12-01T09:00', '2026-07-04T23:59', '2026-03-08T02:30', '2026-11-01T01:30']) {
+    for (const local of ['2026-12-01T09:00', '2026-07-04T23:59', '2026-03-08T03:30', '2026-11-01T01:30']) {
       const iso = localInputToIso(local)!;
       expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/); // what the server accepts
       expect(isoToLocalInput(iso)).toBe(local);

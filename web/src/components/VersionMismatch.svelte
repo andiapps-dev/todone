@@ -3,6 +3,7 @@
   import { describeMismatch, STILL_MISMATCHED } from '../lib/buildcheck';
   import { clearAppFiles, reloadForUpdate } from '../lib/reloadapp';
   import { onMount } from 'svelte';
+  import { hasUnsentText, reloadSoon } from '../lib/updates';
 
   // Shown, in the middle of the screen and over everything, when this page is not the build the server is running. It
   // cannot be dismissed: the only ways out are to reload (or, if the browser keeps serving old files, to clear them).
@@ -23,6 +24,19 @@
     return () => {
       for (const el of behind) el.removeAttribute('inert');
     };
+  });
+
+  // The notice is the warning, not a question: reload by itself a moment after it appears. Only words typed into a box
+  // and not yet sent hold it back (a reload would lose them). If a reload was already made for this build and the
+  // browser still serves old files, it does not loop: the person is offered the way to clear them instead.
+  let held = $state(false);
+  $effect(() => {
+    if (!m || app.stillMismatched) return;
+    return reloadSoon(
+      () => void reloadNow(),
+      () => !document.hidden && [...document.querySelectorAll('input, textarea')].some((el) => hasUnsentText(el)),
+      (h) => (held = h),
+    );
   });
 
   async function reloadNow(): Promise<void> {
@@ -50,6 +64,7 @@
         <button type="button" class="mismatch-btn" bind:this={reload} disabled={busy} onclick={clearNow}>{busy ? 'Clearing…' : 'Clear the app files and reload'}</button>
         <button type="button" class="mismatch-alt" disabled={busy} onclick={reloadNow}>Just reload</button>
       {:else}
+        <p class="mismatch-still" role="status">{held ? 'Reloading as soon as you finish typing.' : 'Reloading now…'}</p>
         <button type="button" class="mismatch-btn" bind:this={reload} disabled={busy} onclick={reloadNow}>{busy ? 'Reloading…' : 'Reload now'}</button>
       {/if}
     </div>

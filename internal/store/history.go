@@ -199,7 +199,8 @@ ORDER BY made_at DESC, id DESC LIMIT 1`, taskID, r.field).Scan(&id, &by, &first,
 	return true, err
 }
 
-// HistoryEntry is one change to a task. UserID and Name are empty for a person who is no longer known.
+// HistoryEntry is one change to a task, or to something under it (Sub is then its title). UserID and Name are empty
+// for a person who is no longer known.
 type HistoryEntry struct {
 	ID     int64           `json:"id"`
 	UserID string          `json:"userId,omitempty"`
@@ -207,7 +208,17 @@ type HistoryEntry struct {
 	Field  string          `json:"field"`
 	Old    json.RawMessage `json:"old,omitempty"`
 	New    json.RawMessage `json:"new,omitempty"`
-	At     time.Time       `json:"at"`
+	Sub    string          `json:"sub,omitempty"`
+	// Where a move was from and to; either is left out when the reader cannot see that list.
+	From *HistoryPlace `json:"from,omitempty"`
+	To   *HistoryPlace `json:"to,omitempty"`
+	At   time.Time     `json:"at"`
+}
+
+// HistoryPlace is a list, and the task something sat under there ("" for directly in the list).
+type HistoryPlace struct {
+	List  string `json:"list"`
+	Under string `json:"under,omitempty"`
 }
 
 // HistoryResult is a page of a task's history, newest first. People names the users that assignee values refer to.
@@ -229,8 +240,42 @@ func historyCursor(before string) (time.Time, int64, error) {
 	return time.UnixMicro(us), id, nil
 }
 
-// History returns what happened to a task, for anyone who can see its list. A task that was moved carries on the
-// history of the one it came from, but only as far back as this person can see the lists it was in.
+// historyTask is what history needs to know of a task: all of it but the title is fixed when the task is made.
+type historyTask struct {
+	list, parent, title, from string
+}
+
+func (s *Store) historyTasks(ctx context.Context, into map[string]historyTask, query string, args ...any) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		var t historyTask
+		if err := rows.Scan(&id, &t.list, &t.parent, &t.title, &t.from); err != nil {
+			return nil, err
+		}
+		into[id] = t
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+const historyTaskColumns = `e.id::text, e.list_id::text, COALESCE(e.fields->'parent_id'->>'value',''),
+  COALESCE(e.fields->'title'->>'value',''), COALESCE(e.fields->'moved_from'->>'value','')`
+
+// sameMove is how close together the two halves of a move are: the copy being made and the original deleted.
+const sameMove = 10 * time.Second
+
+// sameTick is how close to a tick of a repeating task the unticking of what is under it comes.
+const sameTick = 2 * time.Second
+
+// History returns what happened to a task and to everything under it, for anyone who can see its list. A task that
+// was moved carries on the history of the one it came from, but only as far back as this person can see the lists it
+// was in.
 func (s *Store) History(ctx context.Context, userID, taskID, before string) (HistoryResult, error) {
 	out := HistoryResult{Entries: []HistoryEntry{}, People: map[string]string{}}
 	var cutAt time.Time
@@ -255,88 +300,232 @@ func (s *Store) History(ctx context.Context, userID, taskID, before string) (His
 		return err == nil, nil
 	}
 
-	var tasks []string // this one, then the ones it was moved from
-	seen := map[string]bool{}
-	for id := taskID; id != "" && !seen[id] && len(tasks) <= historyMoves; {
-		var listID string
-		var from sql.NullString
-		err := s.db.QueryRowContext(ctx, `SELECT list_id, fields->'moved_from'->>'value' FROM entities WHERE type='task' AND id=$1`, id).Scan(&listID, &from)
-		if errors.Is(err, sql.ErrNoRows) {
-			break
-		}
+	info := map[string]historyTask{}
+	var chain []string // this one, then the ones it was moved from
+	isChain := map[string]bool{}
+	for id := taskID; id != "" && !isChain[id] && len(chain) <= historyMoves; {
+		found, err := s.historyTasks(ctx, info, `SELECT `+historyTaskColumns+` FROM entities e WHERE e.type='task' AND e.id=$1`, id)
 		if err != nil {
 			return out, err
 		}
-		ok, err := canSee(listID)
+		if len(found) == 0 {
+			break
+		}
+		ok, err := canSee(info[id].list)
 		if err != nil {
 			return out, err
 		}
 		if !ok {
 			break
 		}
-		seen[id] = true
-		tasks = append(tasks, id)
-		id = from.String
+		isChain[id] = true
+		chain = append(chain, id)
+		id = info[id].from
 	}
-	if len(tasks) == 0 {
+	if len(chain) == 0 {
 		return out, ErrNotFound // the same answer for a task that is not there and one that is not theirs to see
 	}
 
-	// The tasks moved from were deleted by the move itself, which is not a deletion the person made: each one's last
-	// is left out.
-	q := `
-SELECT h.id, h.user_id, u.display_name, h.field, h.old_value, h.new_value, h.made_at
-FROM task_history h LEFT JOIN users u ON u.id = h.user_id
-WHERE h.task_id = ANY($1::uuid[])
-  AND h.id NOT IN (SELECT max(id) FROM task_history WHERE task_id = ANY($2::uuid[]) AND field='deleted' AND new_value='true'::jsonb GROUP BY task_id)`
-	args := []any{pq.Array(tasks), pq.Array(tasks[1:])}
-	if before != "" {
-		q += ` AND (h.made_at, h.id) < ($3, $4)`
-		args = append(args, cutAt, cutID)
+	// Everything under any of them. A task's parent is in its own list and never changes.
+	var lists []string
+	for _, id := range chain {
+		lists = append(lists, info[id].list)
 	}
-	rows, err := s.db.QueryContext(ctx, q+fmt.Sprintf(` ORDER BY h.made_at DESC, h.id DESC LIMIT %d`, HistoryPage+1), args...)
+	under, err := s.historyTasks(ctx, info, `
+WITH RECURSIVE tree(id) AS (
+  SELECT id FROM entities WHERE type='task' AND id = ANY($1::uuid[])
+  UNION
+  SELECT c.id FROM entities c JOIN tree ON c.fields->'parent_id'->>'value' = tree.id::text
+  WHERE c.type='task' AND c.list_id = ANY($2::uuid[])
+)
+SELECT `+historyTaskColumns+` FROM tree JOIN entities e ON e.type='task' AND e.id = tree.id`, pq.Array(chain), pq.Array(lists))
+	if err != nil {
+		return out, err
+	}
+	inTree := map[string]bool{}
+	for _, id := range under {
+		inTree[id] = true
+	}
+
+	// The moves away from any of these: what each became, and when.
+	type move struct {
+		to string
+		at time.Time
+	}
+	moves := map[string][]move{}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT e.fields->'moved_from'->>'value', e.id::text, h.made_at FROM entities e
+JOIN task_history h ON h.task_id = e.id AND h.field = 'moved'
+WHERE e.type='task' AND e.fields->'moved_from'->>'value' = ANY($1)`, pq.Array(under))
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
+	var targets []string
 	for rows.Next() {
-		var e HistoryEntry
-		var by, name sql.NullString
-		var old, now []byte
-		if err := rows.Scan(&e.ID, &by, &name, &e.Field, &old, &now, &e.At); err != nil {
+		var from string
+		var m move
+		if err := rows.Scan(&from, &m.to, &m.at); err != nil {
 			return out, err
 		}
-		e.UserID, e.Name, e.Old, e.New = by.String, name.String, old, now
-		out.Entries = append(out.Entries, e)
+		moves[from] = append(moves[from], m)
+		targets = append(targets, m.to)
 	}
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
-	if len(out.Entries) > HistoryPage {
-		out.Entries = out.Entries[:HistoryPage]
-		last := out.Entries[HistoryPage-1]
-		out.Next = fmt.Sprintf("%d.%d", last.At.UnixMicro(), last.ID)
+
+	// And what they sat under, came from or went to, to say where.
+	var others []string
+	for _, id := range append(append([]string{}, under...), targets...) {
+		for _, k := range []string{id, info[id].from, info[id].parent} {
+			if k != "" {
+				others = append(others, k)
+			}
+		}
+	}
+	for _, id := range chain {
+		others = append(others, info[id].from, info[id].parent)
+	}
+	load := func(ids []string) error {
+		_, err := s.historyTasks(ctx, info, `SELECT `+historyTaskColumns+` FROM entities e WHERE e.type='task' AND e.id::text = ANY($1)`, pq.Array(ids))
+		return err
+	}
+	if err := load(others); err != nil {
+		return out, err
+	}
+	var parents []string // of the ones just loaded
+	for _, t := range info {
+		if _, known := info[t.parent]; !known && t.parent != "" {
+			parents = append(parents, t.parent)
+		}
+	}
+	if err := load(parents); err != nil {
+		return out, err
+	}
+	place := func(id string) (*HistoryPlace, error) {
+		t, ok := info[id]
+		if !ok {
+			return nil, nil
+		}
+		see, err := canSee(t.list)
+		if err != nil || !see {
+			return nil, err
+		}
+		return &HistoryPlace{List: t.list, Under: info[t.parent].title}, nil
+	}
+
+	// Of what is under the task, only that it came, went or was ticked; and nobody's reminders but the reader's own,
+	// on the task itself.
+	all := append(append([]string{}, chain...), under...)
+	hr, err := s.db.QueryContext(ctx, `
+SELECT h.id, h.task_id::text, h.user_id, u.display_name, h.field, h.old_value, h.new_value, h.made_at
+FROM task_history h LEFT JOIN users u ON u.id = h.user_id
+WHERE h.task_id = ANY($1::uuid[]) AND (h.private_to IS NULL OR h.private_to = $2)
+  AND (h.task_id = ANY($3::uuid[]) OR h.field IN ('created','completed','ticked','deleted','moved'))
+ORDER BY h.made_at DESC, h.id DESC`, pq.Array(all), userID, pq.Array(chain))
+	if err != nil {
+		return out, err
+	}
+	defer hr.Close()
+	type record struct {
+		HistoryEntry
+		task string
+	}
+	var records []record
+	ticks := map[string][]HistoryEntry{} // of each repeating task
+	for hr.Next() {
+		var r record
+		var by, name sql.NullString
+		var old, now []byte
+		if err := hr.Scan(&r.ID, &r.task, &by, &name, &r.Field, &old, &now, &r.At); err != nil {
+			return out, err
+		}
+		r.UserID, r.Name, r.Old, r.New = by.String, name.String, old, now
+		records = append(records, r)
+		if r.Field == "ticked" {
+			ticks[r.task] = append(ticks[r.task], r.HistoryEntry)
+		}
+	}
+	if err := hr.Err(); err != nil {
+		return out, err
+	}
+	// A repeating task unticks what is under it ready for next time. Nobody reopened those.
+	readied := func(r record) bool {
+		if r.Field != "completed" || !sameJSON(r.New, json.RawMessage(`false`)) {
+			return false
+		}
+		for up := info[r.task].parent; up != ""; up = info[up].parent {
+			for _, t := range ticks[up] {
+				if t.UserID == r.UserID && t.At.Sub(r.At).Abs() <= sameTick {
+					return true
+				}
+			}
+		}
+		return false
 	}
 
 	var people []string
-	for i := range out.Entries {
-		e := &out.Entries[i]
-		switch e.Field {
-		case "moved": // where it came from is told only to someone who can see that list
-			ok, err := canSee(mustString(e.Old))
-			if err != nil {
+	for _, r := range records {
+		e, task := r.HistoryEntry, r.task
+		if before != "" && (e.At.After(cutAt) || (e.At.Equal(cutAt) && e.ID >= cutID)) {
+			continue // already sent
+		}
+		if readied(r) {
+			continue
+		}
+		if !isChain[task] {
+			e.Sub = info[task].title
+		}
+
+		// A move deletes the original. That is not a deletion the person made.
+		if e.Field == "deleted" && sameJSON(e.New, json.RawMessage(`true`)) {
+			to, carried := "", false
+			for _, m := range moves[task] {
+				if m.at.Sub(e.At).Abs() <= sameMove {
+					to, carried = m.to, carried || inTree[m.to] || isChain[m.to]
+				}
+			}
+			switch {
+			case carried:
+				continue // still under this task, under its new id
+			case to != "" && !isChain[task]:
+				e.Field, e.Old, e.New = "moved_out", nil, nil
+				// Where it left from, so the sentence does not depend on where the task itself is now.
+				if e.From, err = place(task); err != nil {
+					return out, err
+				}
+				if e.To, err = place(to); err != nil {
+					return out, err
+				}
+			}
+		}
+		if e.Field == "moved" {
+			from := info[task].from
+			if up := info[from].parent; !isChain[task] && up != "" && info[info[task].parent].from == up {
+				continue // came along with its parent, which says so itself
+			}
+			e.Old, e.New = nil, nil
+			if e.From, err = place(from); err != nil {
 				return out, err
 			}
-			if !ok {
-				e.Old = nil
+			if e.To, err = place(task); err != nil {
+				return out, err
 			}
-		case "assignee":
+		}
+		if len(out.Entries) == HistoryPage { // one more than fits: there is another page
+			last := out.Entries[HistoryPage-1]
+			out.Next = fmt.Sprintf("%d.%d", last.At.UnixMicro(), last.ID)
+			break
+		}
+		if e.Field == "assignee" {
 			for _, v := range []json.RawMessage{e.Old, e.New} {
 				if id := mustString(v); id != "" {
 					people = append(people, id)
 				}
 			}
 		}
+		out.Entries = append(out.Entries, e)
 	}
 	if len(people) > 0 {
 		rs, err := s.db.QueryContext(ctx, `SELECT id::text, display_name FROM users WHERE id::text = ANY($1)`, pq.Array(people))

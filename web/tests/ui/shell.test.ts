@@ -65,11 +65,23 @@ describe('starting up', () => {
     expect(location.hash).toBe(place);
   });
 
-  it('a newer app version waiting is announced with a reload button', async () => {
+  it('a newer app version is announced as reloading now, with a button to do it sooner', async () => {
     ui = await boot();
     ui.app.updateReady = true;
     await ui.settle();
-    expect(ui.$('.update-notice')!.textContent).toContain('A new version of ToDone is ready');
+    const text = ui.$('.update-notice')!.textContent!.replace(/\s+/g, ' ');
+    expect(text).toContain('A new version of ToDone is ready. Reloading now…');
+    expect(text).toContain('Reload now');
+    expect(ui.$('.update-notice')!.getAttribute('role')).toBe('status');
+    expect(ui.$('.update-notice button')!.textContent).toBe('Reload now');
+  });
+
+  it('says so when the reload is being held back for words that are typed and not sent', async () => {
+    ui = await boot();
+    ui.app.updateReady = true;
+    ui.app.updateHeld = true;
+    await ui.settle();
+    expect(ui.$('.update-notice')!.textContent).toContain('Reloading as soon as you finish typing.');
   });
 });
 

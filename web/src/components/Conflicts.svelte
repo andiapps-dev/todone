@@ -1,5 +1,4 @@
 <script lang="ts">
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
   import { app } from '../app.svelte';
   import { NetworkError, type ConflictItem } from '../lib/api';
@@ -68,9 +67,7 @@
   }
 </script>
 
-<TopBar title={unsaved.length > 0 ? 'Not saved or replaced' : 'Replaced edits'} back="#/">
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
+<TopBar title={unsaved.length > 0 ? 'Not saved or replaced' : 'Replaced edits'} back="#/" />
 {#if unsaved.length > 0}
   <h2 class="connect-h">Couldn’t be saved</h2>
   <p class="dim small">These changes of yours were not saved and nobody else has them. Copy anything you want to keep.</p>

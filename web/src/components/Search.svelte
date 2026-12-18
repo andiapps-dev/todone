@@ -1,13 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import SelectBar from './SelectBar.svelte';
-  import Bell from './Bell.svelte';
   import { onViewKey } from '../lib/viewkeys';
   import TaskRow from './TaskRow.svelte';
   import { app, listHash } from '../app.svelte';
   import { DEFAULT_FILTERS, hasActiveFilters, search, type DueFilter, type Filters, type KindFilter, type StatusFilter } from '../lib/search';
   import { describeDay } from '../lib/when';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   let { listId }: { listId?: string } = $props();
@@ -45,9 +43,7 @@
   }
 </script>
 
-<TopBar title={listId ? `Search ${scopeName}` : 'Search'} back={listId ? `#/l/${listId}` : '#/'}>
-  {#snippet actions()}<Bell /><SyncStatus />{/snippet}
-</TopBar>
+<TopBar title={listId ? `Search ${scopeName}` : 'Search'} back={listId ? `#/l/${listId}` : '#/'} />
 
 <div class="search-box">
   <input bind:this={box} type="search" bind:value={f.query} placeholder={listId ? 'Search this list' : 'Search all lists'} aria-label="Search" enterkeyhint="search" autocomplete="off" />
@@ -76,7 +72,7 @@
   <div class="empty-state slim"><p class="empty-title">{listId ? `Search ${scopeName}` : 'Search all your lists'}</p><p class="dim">Type a word, or use Filters to find overdue or dated tasks.</p></div>
 {:else}
 <div class="count-line">
-  <p class="dim small result-count" aria-live="polite">{results.length} {results.length === 1 ? 'task' : 'tasks'} match</p>
+  <p class="dim small result-count" class:sr-only={results.length === 0} aria-live="polite">{results.length} {results.length === 1 ? 'task' : 'tasks'} match</p>
   {#if results.length > 1 && !app.selecting}<button type="button" class="link-btn small pick-several" onclick={() => app.startSelect()}>Select</button>{/if}
 </div>
 

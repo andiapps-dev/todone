@@ -113,7 +113,11 @@
 {#if withSidebar}<Sidebar />{/if}
 <div class="shell" class:with-sidebar={withSidebar} data-route={app.route.name}>
   {#if app.updateReady}
-    <button class="notice update-notice" onclick={() => location.reload()}>A new version of ToDone is ready. <b>Reload</b></button>
+    <div class="notice update-notice" role="status">
+      A new version of ToDone is ready.
+      {app.updateHeld ? 'Reloading as soon as you finish typing.' : 'Reloading now…'}
+      <button class="link-btn" onclick={() => location.reload()}>Reload now</button>
+    </div>
   {/if}
 
   {#if saveFailed}

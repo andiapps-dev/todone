@@ -44,9 +44,9 @@ func (s *Store) SessionUser(ctx context.Context, token string, ttl time.Duration
 	var u User
 	var created, expires, seen time.Time
 	err := s.db.QueryRowContext(ctx, `
-SELECT u.id, u.username, u.display_name, u.is_admin, u.disabled, se.created_at, se.expires_at, se.last_seen
+SELECT u.id, u.username, u.display_name, u.is_admin, u.disabled, COALESCE(EXTRACT(EPOCH FROM u.avatar_at)::bigint, 0), se.created_at, se.expires_at, se.last_seen
 FROM sessions se JOIN users u ON u.id = se.user_id
-WHERE se.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.DisplayName, &u.IsAdmin, &u.Disabled, &created, &expires, &seen)
+WHERE se.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.DisplayName, &u.IsAdmin, &u.Disabled, &u.AvatarV, &created, &expires, &seen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -76,6 +76,7 @@ WHERE se.token_hash = $1`, hashToken(token)).Scan(&u.ID, &u.Username, &u.Display
 	// demoted in LDAP loses it within adminFresh, not when the session expires.
 	if u.IsAdmin && s.adminFresh > 0 && now.Sub(created) > s.adminFresh {
 		u.IsAdmin = false
+		u.AdminLapsed = true
 	}
 	if now.Sub(seen) > slideAfter {
 		_, _ = s.db.ExecContext(ctx, `UPDATE sessions SET last_seen=$2, expires_at=$3 WHERE token_hash=$1`, hashToken(token), now, now.Add(ttl))
@@ -109,3 +110,30 @@ func (s *Store) SetSessionMaxAge(d time.Duration) { s.maxSessionAge = d }
 // admin's (0 = for as long as the session lasts). Signing in again, which asks
 // Authelia for the person's groups afresh, starts the clock over.
 func (s *Store) SetAdminFresh(d time.Duration) { s.adminFresh = d }
+
+// MaxAvatarBytes is the most a stored picture may take; the app sends about 10 KB.
+const MaxAvatarBytes = 200 << 10
+
+// SetAvatar keeps a person's picture (a JPEG), replacing any earlier one.
+// It returns the picture's new version (see User.AvatarV).
+func (s *Store) SetAvatar(ctx context.Context, userID string, jpeg []byte) (int64, error) {
+	at := s.now()
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET avatar=$2, avatar_at=$3 WHERE id=$1`, userID, jpeg, at)
+	return at.Unix(), err
+}
+
+// ClearAvatar removes a person's picture, so their initial shows again.
+func (s *Store) ClearAvatar(ctx context.Context, userID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET avatar=NULL, avatar_at=$2 WHERE id=$1`, userID, s.now())
+	return err
+}
+
+// Avatar is a person's picture, or ErrNotFound when they have none.
+func (s *Store) Avatar(ctx context.Context, userID string) ([]byte, error) {
+	var b []byte
+	err := s.db.QueryRowContext(ctx, `SELECT avatar FROM users WHERE id=$1`, userID).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && b == nil) {
+		return nil, ErrNotFound
+	}
+	return b, err
+}

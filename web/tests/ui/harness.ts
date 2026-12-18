@@ -47,7 +47,8 @@ export async function boot(opts: { user?: { id: string; username: string; displa
     vi.fn(async (url: string, init: RequestInit = {}) => {
       const path = new URL(String(url), 'http://app.test').pathname + new URL(String(url), 'http://app.test').search;
       const method = init.method ?? 'GET';
-      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      // A picture upload is a Blob, not JSON: pass it through as it is.
+      const body = !init.body ? undefined : typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
       server.calls.push({ method, path, body });
       if (opts.online === false) throw new TypeError('offline');
       for (const [p, h] of handlers) {

@@ -104,6 +104,9 @@ describe('sharing a list', () => {
     await ui.settle(8);
     expect(ui.server.calls.find((c) => c.method === 'PUT' && c.path.includes('/members/'))!).toMatchObject({ path: `/api/lists/${id}/members/kim`, body: { role: 'viewer' } });
     vi.stubGlobal('confirm', () => true);
+    const remove = ui.$('button[aria-label="Remove Kim"]')!; // a bin, not the ✕ that closes things
+    expect(remove.querySelector('svg.icon')).not.toBeNull();
+    expect(remove.textContent!.trim()).toBe('');
     await ui.click(ui.$('button[aria-label="Remove Kim"]'));
     await ui.settle(8);
     expect(ui.server.calls.find((c) => c.method === 'DELETE')!.path).toBe(`/api/lists/${id}/members/u-kim`);

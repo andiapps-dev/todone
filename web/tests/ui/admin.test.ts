@@ -74,6 +74,34 @@ describe('ordering and totals', () => {
   });
 });
 
+describe('an admin whose sign-in is too old to be trusted', () => {
+  async function lapsed() {
+    const ui = await boot({ user: { id: 'u-sam', username: 'sam', displayName: 'Sam', isAdmin: false, adminLapsed: true } as never });
+    await ui.click(ui.$('button[aria-label="Account"]'));
+    return ui;
+  }
+  it('still has the menu item, so it does not come and go', async () => {
+    const u = await lapsed();
+    expect([...u.$$('[role="menu"] [role="menuitem"]')].some((b) => b.textContent!.includes('People & use'))).toBe(true);
+    u.close();
+  });
+  it('is asked to sign in again on that page, not told it is not an admin', async () => {
+    const u = await lapsed();
+    await u.go('#/admin');
+    await u.settle();
+    expect(u.$('.empty-state')!.textContent).toContain('Sign in again');
+    expect(u.$('.empty-state')!.textContent).not.toContain('Only for administrators');
+    expect(u.server.calls.some((c) => c.path === '/api/admin/users')).toBe(false);
+    u.close();
+  });
+  it('is not offered to people outside the group', async () => {
+    const u = await boot({ user: { id: 'u-kim', username: 'kim', displayName: 'Kim' } });
+    await u.click(u.$('button[aria-label="Account"]'));
+    expect([...u.$$('[role="menu"] [role="menuitem"]')].some((b) => b.textContent!.includes('People & use'))).toBe(false);
+    u.close();
+  });
+});
+
 describe('the People & use page', () => {
   const sam = { id: 'u-sam', username: 'sam', displayName: 'Sam', isAdmin: true };
   async function page(admin: boolean, list: AdminUser[] | { status: number }) {

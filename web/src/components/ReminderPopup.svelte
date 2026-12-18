@@ -41,7 +41,7 @@
   {#if task}
     <div class="rem-popup">
       <div class="popup-head">
-        {#if view !== 'list' && !edit}<button type="button" class="icon-btn small" aria-label="Back" onclick={() => (view = 'list')}>‹</button>{/if}
+        {#if view !== 'list' && !edit}<button type="button" class="link-btn" aria-label="Back" onclick={() => (view = 'list')}>‹ Back</button>{/if}
         <h2 class="actions-title">{title}</h2>
       </div>
       {#if view === 'list'}

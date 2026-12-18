@@ -65,7 +65,7 @@
       <span class="sw-text"><span>Send me notifications</span><span class="dim small">Reminders still show in the app.</span></span>
     </label>
     {#if s.pushEnabled && deviceOff}
-      <p class="device-off small">This device isn't receiving them. <a href="#/notifications">See This device</a></p>
+      <p class="device-off small">This device isn't receiving them. <a href="#/notifications">See this device</a></p>
     {/if}
 
     <label class="switch-row">

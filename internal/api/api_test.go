@@ -715,4 +715,26 @@ func TestTaskHistoryOverHTTP(t *testing.T) {
 	if r := e.raw("", "GET", "/api/tasks/"+task+"/history", nil); r.code != 401 {
 		t.Errorf("signed out: %d", r.code)
 	}
+
+	// A subtask that left for another list: the names the app reads it by.
+	other := sam.newList("Other")
+	sub, moved := newID(), newID()
+	sam.push(sam.change("task", sub, "list_id", list, "parent_id", task, "title", "Napkins", "position", "V"))
+	sam.push(sam.change("task", moved, "list_id", other, "title", "Napkins", "position", "V", "moved_from", sub))
+	sam.push(sam.change("task", sub, "deleted", true))
+	body := string(sam.do("GET", "/api/tasks/"+task+"/history", nil).body)
+	for _, want := range []string{`"field":"moved_out"`, `"sub":"Napkins"`, `"to":{"list":"` + other + `"}`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s in %s", want, body)
+		}
+	}
+	body = string(sam.do("GET", "/api/tasks/"+moved+"/history", nil).body)
+	for _, want := range []string{`"field":"moved"`, `"from":{"list":"` + list + `","under":"Supper"}`, `"to":{"list":"` + other + `"}`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s in %s", want, body)
+		}
+	}
+	if strings.Contains(body, `"sub"`) {
+		t.Errorf("its own entries have no sub: %s", body)
+	}
 }

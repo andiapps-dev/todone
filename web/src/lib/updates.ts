@@ -26,13 +26,49 @@ export interface UpdateContext {
   typing: boolean;
 }
 
+/** How long the "reloading" notice shows before the page reloads by itself (ms). */
+export const RELOAD_NOTICE_MS = 3000;
+/** While held back for typing, look again this often (ms). */
+const HOLD_RECHECK_MS = 1000;
+
 /**
- * 'reload' now, or 'banner' (say so and let them choose, reloading as soon as they
- * look away). Reloading never loses work (edits are saved on the device first), but
+ * 'reload' now, or 'banner' (say so, then reload by itself a moment later: see
+ * reloadSoon). Reloading never loses work (edits are saved on the device first), but
  * it must not interrupt someone mid-thought or hide what is happening to their edits.
  */
 export function updateAction(c: UpdateContext): 'reload' | 'banner' {
   if (c.hidden) return 'reload';
   if (c.sinceLoadMs <= QUIET_WINDOW_MS && c.pending === 0 && !c.typing) return 'reload';
   return 'banner';
+}
+
+/** Is this a text box with something typed in it? That text is not saved anywhere until it is submitted. */
+export function hasUnsentText(el: Element | null): boolean {
+  return (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value.trim() !== '';
+}
+
+/**
+ * Reload after a short notice instead of waiting to be asked. The one thing that waits is words
+ * typed into a box and not yet sent (a reload would lose them): the reload then holds until the
+ * box is empty, left, or the app goes to the background. `onHold` says whether it is holding, so
+ * the notice can tell the truth. Returns a function that cancels it.
+ */
+export function reloadSoon(
+  reload: () => void,
+  isHeld: () => boolean,
+  onHold: (held: boolean) => void,
+  delayMs = RELOAD_NOTICE_MS,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const attempt = (): void => {
+    if (isHeld()) {
+      onHold(true);
+      timer = setTimeout(attempt, HOLD_RECHECK_MS);
+      return;
+    }
+    onHold(false);
+    reload();
+  };
+  timer = setTimeout(attempt, delayMs);
+  return () => clearTimeout(timer);
 }

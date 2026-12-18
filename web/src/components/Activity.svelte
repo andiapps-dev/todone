@@ -3,7 +3,6 @@
   // device already holds (see lib/activity.ts), so it works offline and shows only the latest change to each part.
   import { app, listHash } from '../app.svelte';
   import { ACTIVITY_FILTERS, ACTIVITY_TIMES, byDay, describeEvent, describeRow, fold, matchesText, timeRange, type ActivityEvent } from '../lib/activity';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   let { listId }: { listId?: string } = $props();
@@ -70,6 +69,8 @@
   /** Choices moved from where they start, so the button can say some are in force while they are folded away. */
   const set = $derived((people.length > 0 && who !== 'others' ? 1 : 0) + (list ? 1 : 0) + (when ? 1 : 0) + (kind ? 1 : 0));
   const days = $derived(byDay(rows, app.nowMs));
+  // Looking at what others did is where the page starts, so finding none is not the person's filter at work.
+  const quiet = $derived(chosen === 'others' && !list && !kind && !when && !typed.trim());
   const narrowed = $derived(chosen !== 'all' || !!list || !!kind || !!when || !!typed.trim());
 
   const listName = (id: string): string => app.engine!.listName(id);
@@ -90,9 +91,7 @@
   }
 </script>
 
-<TopBar {title} back={listId && !missing ? listHash(listId) : '#/'}>
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
+<TopBar {title} back={listId && !missing ? listHash(listId) : '#/'} />
 
 {#if missing}
   <div class="empty-state slim"><p class="empty-title">This list isn't available</p></div>
@@ -132,8 +131,8 @@
 
   {#if rows.length === 0}
     <div class="empty-state slim">
-      <p class="empty-title">{narrowed ? 'Nothing matches' : 'Nothing yet'}</p>
-      {#if narrowed}<button class="link-btn" onclick={showEverything}>Show everything</button>{/if}
+      <p class="empty-title">{quiet ? 'Nothing from anyone else yet' : narrowed ? 'Nothing matches' : 'Nothing yet'}</p>
+      {#if narrowed && !quiet}<button class="link-btn" onclick={showEverything}>Show everything</button>{/if}
     </div>
   {:else}
     {#each days as d (d.label)}

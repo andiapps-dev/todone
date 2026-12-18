@@ -4,7 +4,6 @@
   import { onMount } from 'svelte';
   import { app } from '../app.svelte';
   import { ago, byLastSeen, notificationState, summarise, type AdminUser } from '../lib/admin';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   let users = $state<AdminUser[] | null>(null);
@@ -28,11 +27,15 @@
   const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 </script>
 
-<TopBar title="People & use" back="#/">
-  {#snippet actions()}<SyncStatus />{/snippet}
-</TopBar>
+<TopBar title="People & use" back="#/" />
 
-{#if !app.user?.isAdmin}
+{#if app.user?.adminLapsed && !app.user.isAdmin}
+  <div class="empty-state">
+    <p class="empty-title">Sign in again to use this</p>
+    <p class="dim">You are in the admin group, but it is a while since you signed in. Signing out and back in confirms it.</p>
+    <button class="btn" onclick={() => app.signOut()}>Sign out</button>
+  </div>
+{:else if !app.user?.isAdmin}
   <div class="empty-state">
     <p class="empty-title">Only for administrators</p>
     <p class="dim">This page is for people in the ToDone admin group.</p>

@@ -8,7 +8,7 @@ export async function openRemind(ui: UI): Promise<void> {
   if (!ui.$('.rem-popup')) await ui.click(ui.$('.add-reminder'));
 }
 
-/** One line of the popup's list, e.g. "Tomorrow 9 AM" or "Pick date & time" (null if it is not offered). */
+/** One line of the popup's list, e.g. "Tomorrow morning" or "Pick date & time" (null if it is not offered). */
 export const whenItem = (ui: UI, text: string): HTMLButtonElement | null => ui.find('.rem-popup .when-item', text) as HTMLButtonElement | null;
 
 /** Open the popup and tap one line of it. */

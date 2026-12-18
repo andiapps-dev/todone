@@ -328,10 +328,14 @@ ON CONFLICT (type,id) DO UPDATE SET fields=EXCLUDED.fields, rev=EXCLUDED.rev`,
 				return err
 			}
 			bumped = true
-			if c.Type == merge.TypeTask {
-				if err := s.recordHistory(ctx, tx, userID, listID, existing, &out.Row, tagged); err != nil {
-					return err
-				}
+			switch c.Type {
+			case merge.TypeTask:
+				err = s.recordHistory(ctx, tx, userID, listID, existing, &out.Row, tagged)
+			case merge.TypeReminder:
+				err = s.recordReminder(ctx, tx, userID, listID, existing, &out.Row, tagged)
+			}
+			if err != nil {
+				return err
 			}
 		}
 		for _, cf := range out.Conflicts {

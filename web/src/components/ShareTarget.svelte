@@ -4,7 +4,6 @@
   import type { SharePayload } from '../lib/share';
   import { canonicalLink } from '../lib/share';
   import { loadSharePref, planShare, saveSharePref, type AskReason, type SharePref } from '../lib/sharepref';
-  import SyncStatus from './SyncStatus.svelte';
   import TopBar from './TopBar.svelte';
 
   let { payload }: { payload: SharePayload } = $props();
@@ -204,8 +203,8 @@
     <button class="link-btn small" onclick={() => app.finishShare('#/settings/sharing')}>Change where shared things go</button>
   </section>
 {:else}
-  <TopBar title="Save to a list">
-    {#snippet actions()}<SyncStatus /><button class="btn small" onclick={() => app.finishShare()}>Cancel</button>{/snippet}
+  <TopBar title="Save to a list" plain>
+    {#snippet actions()}<button class="btn small" onclick={() => app.finishShare()}>Cancel</button>{/snippet}
   </TopBar>
 
   <section class="share-card">

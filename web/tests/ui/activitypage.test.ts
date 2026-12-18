@@ -40,7 +40,7 @@ const at = (daysAgo: number, minutes: number) => {
  * Two lists shared with me by Olga. In Chores: Olga added Dishes yesterday, ticked it today, and gave Bins to me
  * today; I added Mop today. In Party: Olga added Cake today.
  */
-async function household() {
+async function household(by = OLGA) {
   n++;
   const tail = String(n).padStart(2, '0');
   ME = `dddddddd-dddd-4ddd-8ddd-ddddddddd0${tail}`;
@@ -64,10 +64,10 @@ async function household() {
       entities: [
         { type: 'list', id: CHORES, listId: CHORES, fields: { name: { value: 'Chores', stamp: format(1, 0, 'x') } }, rev: 1 },
         { type: 'list', id: PARTY, listId: PARTY, fields: { name: { value: 'Party', stamp: format(1, 0, 'x') } }, rev: 1 },
-        task(T[0], CHORES, 'Dishes', at(1, 60), OLGA, { completed: f(true, at(0, 40), OLGA) }),
-        task(T[1], CHORES, 'Bins', at(3, 60), OLGA, { assignee: f(ME, at(0, 30), OLGA) }),
+        task(T[0], CHORES, 'Dishes', at(1, 60), by, { completed: f(true, at(0, 40), by) }),
+        task(T[1], CHORES, 'Bins', at(3, 60), by, { assignee: f(ME, at(0, 30), by) }),
         task(T[2], CHORES, 'Mop', at(0, 20), ME),
-        task(T[3], PARTY, 'Cake', at(0, 10), OLGA),
+        task(T[3], PARTY, 'Cake', at(0, 10), by),
       ],
       removed: [],
     },
@@ -100,6 +100,16 @@ describe('the Activity page', () => {
       'Olga added “Bins” Chores',
     ]);
     expect(ui.text()).not.toContain('Mop'); // mine
+  });
+
+  it('does not blame a filter when nobody else has done anything', async () => {
+    await household(`dddddddd-dddd-4ddd-8ddd-ddddddddd0${String(n + 1).padStart(2, '0')}`); // everything here is mine
+    await ui.go('#/activity');
+    expect(ui.text()).toContain('Nothing from anyone else yet');
+    expect(ui.text()).not.toContain('Nothing matches');
+    expect(ui.find('.link-btn', 'Show everything')).toBeNull();
+    await ui.clickText('.link-btn', 'Include mine');
+    expect(lines().length).toBeGreaterThan(0);
   });
 
   it('can show everyone, only me, or one person', async () => {

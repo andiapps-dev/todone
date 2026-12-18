@@ -40,7 +40,7 @@ they have signed in once.
 | `PUT /api/lists/{id}/members/{username}` | `{"role":"editor"|"helper"|"viewer"}` → 204. A helper can tick, assign, date and annotate existing tasks but not add, delete or rename (see DESIGN.md). Owner only. 404 if that user has never signed in. A person newly added to the list gets a push notification ("Sam shared a list with you", the list name and whether they can edit); a role change to someone already on it is not announced, and nothing is sent if they have notifications off, are in quiet hours, or have no device registered. Sharing never waits on, or fails because of, the push. |
 | *(push, sync)* | A `POST /api/sync/push` that gives a task to someone other than the caller (sets `assignee` to them, or creates the task with them on it) sends that person a push notification, one per person per request ("Kim gave you a task" / "Kim gave you 5 tasks"), under the same rules as the sharing notice. Only a change that wins the merge counts; self-assignment, clearing, and repeating the same person announce nothing. The sync never waits on, or fails because of, the push. |
 | `DELETE /api/lists/{id}/members/{userId}` | 204. Owner removes anyone; a member may remove themselves. |
-| `GET /api/tasks/{id}/history?before=<cursor>` | `{entries:[{id,userId?,name?,field,old?,new?,at}], people:{userId:name}, next?}`: what happened to a task, newest first, 50 at a time; `next` is the cursor for older ones. See *Task history* below. |
+| `GET /api/tasks/{id}/history?before=<cursor>` | `{entries:[{id,userId?,name?,field,old?,new?,sub?,from?,to?,at}], people:{userId:name}, next?}`: what happened to a task and what is under it, newest first, 50 at a time; `next` is the cursor for older ones. See *Task history* below. |
 | `GET /api/conflicts` | `{conflicts:[{id,listId,entityType,entityId,field,yourValue,keptValue,…}]}` |
 | `POST /api/conflicts/{id}/dismiss` | 204 |
 | `GET /api/push/config` | `{enabled, publicKey}`: whether web push is set up, and the key browsers subscribe with |
@@ -262,10 +262,22 @@ should say it needs a connection when there is none.
 
 `field` is a task field (`title`, `description`, `completed`, `due_date`, `assignee`, `category_id`, `important`,
 `on_top`, `url`, `deleted`), `repeat` (the three repeat fields as `{repeat,every,days}` or `null`), or one of
-`created` (`new` is the title), `moved` (`old` is the list it came from, left out if the caller cannot see it) and
-`ticked` (a repeating task completed: `old` and `new` are the due dates). Show an unknown value as "changed it".
+`created` (`new` is the title), `moved`, `moved_out` and `ticked` (a repeating task completed: `old` and `new` are the
+due dates). Show an unknown value as "changed it".
 
-- Nothing is recorded for reordering, reminders, a resend, or an edit that lost to a newer one.
+`moved` carries `from` and `to`, each `{list, under?}` (`under` is the title of the task it sat under), either left out
+if the caller cannot see that list.
+
+**What is under the task**, at any depth, is included when it was created, completed, ticked, deleted, restored or
+moved: those entries have `sub`, its title. `moved` there means it was brought in, and `moved_out` (which also has
+`from` and `to`) that it went elsewhere. Other changes to a subtask, and its reminders, are in its own history only. A
+subtask carried along when its parent moves is not listed as moved, and neither is the unticking of subtasks that a
+repeating task does to be ready for next time.
+
+- Nothing is recorded for reordering, a resend, or an edit that lost to a newer one.
+- `reminder` entries (`old` and `new` are `{at,onDue,repeat,days}` or `null`) are returned only to the person whose
+  reminder it is. What a reminder does by itself is left out: moving on to its next repeat, being re-timed for a time
+  zone, following the due date ("on the due day"), and being carried along when a task is moved.
 - One person's edits to a title or notes within 5 minutes are one entry.
 - Anyone who can see the task's list may read it, including what happened before they joined. Otherwise, and for a
   task that does not exist, `404`.

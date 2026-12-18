@@ -68,6 +68,10 @@ func serverReminders() []map[string]any {
 	return out
 }
 
+// dueWait is how long a check may take to see an already-due reminder as due. "Already due" is the current minute, and
+// the app looks at the clock every 30 seconds, so just after the minute turns it has not caught up yet.
+const dueWait = 35 * time.Second
+
 func reminderScenarios() {
 	sam, closeSam := session(token)
 	defer closeSam()
@@ -84,9 +88,9 @@ func reminderScenarios() {
 
 	check(waitJS(sam, `!!document.querySelector('.bell') && document.querySelector('.bell b') === null`, 3*time.Second), "the bell shows no count when nothing is due")
 	setReminder(sam, 0, -2)
-	check(waitJS(sam, `!!document.querySelectorAll('li.task')[0].querySelector('.chip-s.bad')`, 4*time.Second), "a reminder that is already due is shown as due on the task")
+	check(waitJS(sam, `!!document.querySelectorAll('li.task')[0].querySelector('.chip-s.bad')`, dueWait), "a reminder that is already due is shown as due on the task")
 	check(waitJS(sam, `document.querySelectorAll('li.task')[0].querySelector('.chips').innerText.includes('Today')`, 3*time.Second), "and says when, in words")
-	check(waitJS(sam, `document.querySelector('.bell b')?.textContent === '1'`, 4*time.Second), "the bell counts it")
+	check(waitJS(sam, `document.querySelector('.bell b')?.textContent === '1'`, dueWait), "the bell counts it")
 
 	click(sam, `document.querySelector('a.bell')`)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`li.reminder`, chromedp.ByQuery)), "open Reminders")
@@ -112,7 +116,7 @@ func reminderScenarios() {
 	eval(sam, fmt.Sprintf(`location.hash = %q`, listHash), nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`li.task`, chromedp.ByQuery)), "back to the list")
 	setReminder(sam, 1, -3)
-	check(waitJS(sam, `document.querySelector('.bell b')?.textContent === '1'`, 4*time.Second), "a second due reminder is counted")
+	check(waitJS(sam, `document.querySelector('.bell b')?.textContent === '1'`, dueWait), "a second due reminder is counted")
 	click(sam, `document.querySelector('a.bell')`)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`li.reminder.due`, chromedp.ByQuery)), "open Reminders again")
 	click(sam, `document.querySelector('li.reminder.due input.check')`)
@@ -219,7 +223,7 @@ func reminderScenarios() {
 	setReminderOn(sam, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Offline bill'))`, -1)
 	click(sam, `document.querySelector('a.bell')`)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`li.reminder`, chromedp.ByQuery)), "Reminders offline")
-	check(strings.Contains(pageText(sam), "Offline bill") && waitJS(sam, `!!document.querySelector('li.reminder.due')`, 2*time.Second), "a reminder set with no connection shows as due in the app")
+	check(strings.Contains(pageText(sam), "Offline bill") && waitJS(sam, `!!document.querySelector('li.reminder.due')`, dueWait), "a reminder set with no connection shows as due in the app")
 	check(waitJS(sam, `/Offline/.test(document.querySelector('.pill')?.textContent)`, 8*time.Second), "while the app says it is offline")
 	offline(sam, false)
 	eval(sam, `window.dispatchEvent(new Event('online'))`, nil)

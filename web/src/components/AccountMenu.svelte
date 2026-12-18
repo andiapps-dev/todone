@@ -3,6 +3,7 @@
   import { install } from '../lib/install.svelte';
   import Menu from './Menu.svelte';
   import Icon from './Icon.svelte';
+  import Avatar from './Avatar.svelte';
 
   const appVersion = __APP_VERSION__;
   // Set on the page by the dev instance's server (never on the real one).
@@ -14,7 +15,11 @@
   const initial = $derived((app.user?.displayName || app.user?.username || '?').trim().charAt(0).toUpperCase());
 </script>
 
-<Menu label="Account" icon={initial} triggerClass="avatar">
+{#snippet face()}
+  <Avatar />
+{/snippet}
+
+<Menu label="Account" icon={initial} triggerClass="avatar" trigger={face}>
   {#snippet children(close)}
     <div class="menu-head">
       <b>{app.user?.displayName || app.user?.username}</b>
@@ -31,7 +36,7 @@
     <button role="menuitem" onclick={() => { close(); location.hash = '#/help'; }}><Icon name="info" />Help</button>
     <hr />
     <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}><Icon name="export" />Export my data</a>
-    {#if app.user?.isAdmin}
+    {#if app.user?.isAdmin || app.user?.adminLapsed}
       <div class="menu-label">Administrator</div>
       <button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}><Icon name="people" />People &amp; use</button>
     {/if}
