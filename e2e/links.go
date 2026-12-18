@@ -166,7 +166,7 @@ func linkScenarios() {
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.token-list li`, chromedp.ByQuery)), "connect screen again")
 	check(waitJS(sam, `[...document.querySelectorAll('.event-list li')].some(li => li.textContent.includes('First used') && li.textContent.includes('Browser extension'))`, 4*time.Second), "the key's history says it was first used")
 	check(waitJS(sam, `[...document.querySelectorAll('.event-list li')].some(li => li.textContent.includes('Created'))`, 2*time.Second), "and when it was created")
-	click(sam, `document.querySelector('.token-list li .link-btn')`)
+	click(sam, `document.querySelector('.token-list li .link-btn.danger')`)
 	check(waitJS(sam, `!document.querySelector('.token-list li')`, 4*time.Second), "deleting a code removes it")
 	st, _ = bearer(code, "GET", "/api/capture/targets", nil)
 	check(st == 401, "and it stops working at once (%d)", st)

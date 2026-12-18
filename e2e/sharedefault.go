@@ -21,7 +21,7 @@ func shareDefaultScenarios() {
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 8*time.Second), "the list reached the server")
 
 	// Choose it in the app.
-	eval(sam, `location.hash = '#/settings'`, nil)
+	eval(sam, `location.hash = '#/settings/sharing'`, nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.share-pref`, chromedp.ByQuery)), "the setting is on the Settings page")
 	check(waitJS(sam, `document.querySelector('input[aria-label="Ask me which list each time"]')?.checked === true`, 3*time.Second), "it starts as 'ask me each time'")
 	// Shown as chosen before it has loaded, and disabled until then: a click meanwhile does nothing.
@@ -64,7 +64,7 @@ func shareDefaultScenarios() {
 	check(waitJS(sam, `['Shared straight in', 'Saved by the extension'].every(n => [...document.querySelectorAll('li.task .title')].some(t => t.textContent.trim() === n))`, 6*time.Second), "both are in the list")
 
 	// Asking each time: the picker comes back, with the default marked first.
-	eval(sam, `location.hash = '#/settings'`, nil)
+	eval(sam, `location.hash = '#/settings/sharing'`, nil)
 	must(chromedp.Run(sam, chromedp.WaitVisible(`.share-pref`, chromedp.ByQuery)), "the setting again")
 	check(waitJS(sam, `document.querySelector('input[aria-label="Ask me which list each time"]')?.disabled === false`, 5*time.Second), "the current choice has loaded")
 	click(sam, `document.querySelector('input[aria-label="Ask me which list each time"]')`)

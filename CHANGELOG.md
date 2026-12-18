@@ -5,6 +5,14 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.29.0] — 2026-12-18 — Tidier settings, and what's new
+
+- **Settings are in tabs.** **You**, **This device** and **Apps** replace one long page. **Install ToDone** moved from the
+  account menu to the **Apps** tab.
+- **What's new.** The account menu has a **What's new** page that shows these release notes.
+- **Administrators are confirmed automatically.** If it has been a while since you signed in, opening **People & use**
+  re-checks your admin group through the sign-in service and brings you back, instead of asking you to sign out and in.
+
 ## [1.28.0] — 2026-12-18 — The API, in full
 
 - **API keys can be limited to chosen lists.** When you make a key, choose "Only the lists I choose": it cannot see or

@@ -85,11 +85,15 @@ describe('an admin whose sign-in is too old to be trusted', () => {
     expect([...u.$$('[role="menu"] [role="menuitem"]')].some((b) => b.textContent!.includes('People & use'))).toBe(true);
     u.close();
   });
-  it('is asked to sign in again on that page, not told it is not an admin', async () => {
+  it('is sent through the sign-in service by itself on that page, not told it is not an admin or asked to sign out', async () => {
+    sessionStorage.removeItem('todone.adminConfirm');
     const u = await lapsed();
     await u.go('#/admin');
     await u.settle();
-    expect(u.$('.empty-state')!.textContent).toContain('Sign in again');
+    expect(u.$('.empty-state')!.textContent).toContain('Confirming you are an administrator');
+    expect(u.$('.empty-state a.btn')!.getAttribute('href')).toBe('/auth/login?return=%2F%23%2Fadmin');
+    expect(u.$('.empty-state')!.textContent).not.toContain('Sign out');
+    expect(sessionStorage.getItem('todone.adminConfirm')).not.toBeNull(); // it tried, and will not again for a minute
     expect(u.$('.empty-state')!.textContent).not.toContain('Only for administrators');
     expect(u.server.calls.some((c) => c.path === '/api/admin/users')).toBe(false);
     u.close();

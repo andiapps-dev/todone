@@ -129,6 +129,7 @@ The older `/api/capture*` and `/api/tokens` paths still work, with the same rule
 | | |
 |---|---|
 | `GET /api/me` | `{id, username, displayName}` |
+| `GET /api/changelog` | `{markdown}`: the release notes (`CHANGELOG.md`, built into the program), for the app's "What's new" page. Signed in only. |
 | `GET /api/version` | `{version}`: the server's release number (shown in the web app's account menu). |
 | `POST /api/sync/push` | `{changes:[Change]}` → `{results:[{type,id,ok,error?,conflicts?}]}` (same order) |
 | `POST /api/sync/pull` | `{cursors:{listId:version}}` → `{lists, entities, removed}` |

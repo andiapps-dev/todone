@@ -230,7 +230,7 @@ func reminderScenarios() {
 	check(waitJS(sam, `!!document.querySelector('.sync-dot[data-pending="0"]')`, 15*time.Second), "it syncs when the connection returns")
 
 	// Notification permission page.
-	eval(sam, `location.hash = '#/settings'`, nil)
+	eval(sam, `location.hash = '#/notifications'`, nil)
 	check(waitJS(sam, `document.body.innerText.includes('Get reminders as notifications') || document.body.innerText.includes('Not set up yet')`, 8*time.Second), "Settings explains the state of this device")
 
 	// The service worker: deliver a real push message and inspect the notification it shows.

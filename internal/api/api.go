@@ -45,13 +45,14 @@ type Server struct {
 	// reminders is the scheduler's record, when reminders are sent by this server.
 	reminders *reminders.Health
 
-	auth   *auth.Auth
-	hub    *Hub
-	origin string // scheme://host of the public URL, for the CSRF check
-	ping   time.Duration
-	pages  fs.FS // optional embedded pages (the sign-in check)
-	app    fs.FS // optional built PWA, served at /
-	pcfg   *pushState
+	auth      *auth.Auth
+	hub       *Hub
+	origin    string // scheme://host of the public URL, for the CSRF check
+	ping      time.Duration
+	pages     fs.FS // optional embedded pages (the sign-in check)
+	changelog string
+	app       fs.FS // optional built PWA, served at /
+	pcfg      *pushState
 	// httpsSite: the public URL is https, so browsers are told never to use http.
 	httpsSite bool
 	// dev: this is the dev instance, so the app is served with its own name and red icons (see devskin).
@@ -123,6 +124,9 @@ func (s *Server) hasApp() bool {
 // SetPages supplies embedded HTML pages; signin.html is served at /signin.
 func (s *Server) SetPages(fsys fs.FS) { s.pages = fsys }
 
+// SetChangelog supplies the release notes the app's "What's new" page shows (CHANGELOG.md, embedded in the program).
+func (s *Server) SetChangelog(md string) { s.changelog = md }
+
 // SetPingInterval shortens the SSE keepalive (tests).
 func (s *Server) SetPingInterval(d time.Duration) { s.ping = d }
 
@@ -159,6 +163,9 @@ func (s *Server) Handler() http.Handler {
 	api("DELETE /api/me/avatar", s.avatarDelete)
 	api("GET /api/version", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
+	})
+	api("GET /api/changelog", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"markdown": s.changelog})
 	})
 	api("POST /api/sync/push", s.push)
 	api("POST /api/sync/pull", s.pull)

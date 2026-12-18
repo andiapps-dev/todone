@@ -264,6 +264,10 @@ export class Api {
   async serverVersion(): Promise<string> {
     return (await this.call<{ version: string }>('GET', '/api/version')).version;
   }
+  /** The release notes (CHANGELOG.md) as the server has them. */
+  async changelog(): Promise<string> {
+    return (await this.call<{ markdown: string }>('GET', '/api/changelog')).markdown;
+  }
   async members(listId: string): Promise<Member[]> {
     return (await this.call<{ members: Member[] }>('GET', `/api/lists/${listId}/members`)).members;
   }
