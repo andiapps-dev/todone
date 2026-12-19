@@ -40,6 +40,16 @@ describe('a finished list at the left', () => {
     expect(done()).toEqual([]);
   });
 
+  it('shows its count only while folded, like the other groups', async () => {
+    const t = await lists();
+    await finish(t);
+    expect(head()!.querySelector('.side-count')).not.toBeNull();
+    await ui.click(head());
+    expect(head()!.querySelector('.side-count')).toBeNull();
+    await ui.click(head());
+    expect(head()!.querySelector('.side-count')!.textContent).toBe('1');
+  });
+
   it('is shown by opening the group', async () => {
     const t = await lists();
     await finish(t);

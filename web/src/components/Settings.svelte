@@ -46,6 +46,18 @@
   </div>
 
   <div role="tabpanel" aria-label="This device" hidden={tab !== 'device'}>
+    <section class="card stack-left" aria-label="Install ToDone">
+      <h2>Install ToDone</h2>
+      {#if install.isInstalled}
+        <p class="dim">ToDone is installed on this device.</p>
+      {:else if install.canOfferInstall}
+        <p class="dim">Put ToDone on your Home Screen or desktop. It opens like an app, and on an iPhone reminders need it.</p>
+        <button class="btn primary" onclick={() => void install.start()}>{install.canPrompt ? 'Install' : 'Show me how'}</button>
+      {:else}
+        <p class="dim">This browser has no way to install ToDone.</p>
+      {/if}
+    </section>
+
     <DeviceSettings onstate={(on) => (deviceOff = !on)} />
 
     <section class="card stack-left" aria-label="Appearance">
@@ -59,18 +71,6 @@
         {/each}
       </div>
       <p class="dim small">Automatic follows this device.</p>
-    </section>
-
-    <section class="card stack-left" aria-label="Install ToDone">
-      <h2>Install ToDone</h2>
-      {#if install.isInstalled}
-        <p class="dim">ToDone is installed on this device.</p>
-      {:else if install.canOfferInstall}
-        <p class="dim">Put ToDone on your Home Screen or desktop. It opens like an app, and on an iPhone reminders need it.</p>
-        <button class="btn primary" onclick={() => void install.start()}>{install.canPrompt ? 'Install' : 'Show me how'}</button>
-      {:else}
-        <p class="dim">This browser has no way to install ToDone.</p>
-      {/if}
     </section>
   </div>
 

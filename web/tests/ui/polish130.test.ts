@@ -63,6 +63,12 @@ describe('the “press and hold” hint', () => {
   });
 });
 
+describe('the hint’s button', () => {
+  it('is a full-size touch target', () => {
+    expect(css()).toMatch(/\.hold-tip \.link-btn \{[^}]*min-height: 44px/);
+  });
+});
+
 describe('date shortcuts', () => {
   it('highlight one chip only, even when two presets name the same day', () => {
     const src = readFileSync('src/components/DateChips.svelte', 'utf8');
@@ -72,14 +78,13 @@ describe('date shortcuts', () => {
 });
 
 describe('navigation icons', () => {
-  it('the home cards and the sidebar draw line icons, not emoji', async () => {
+  it('the home cards and the sidebar keep their emoji', async () => {
     ui = await boot();
     ui.app.engine!.createList('Chores');
     await ui.go('#/');
-    for (const c of ui.$$('.view-card')) expect(c.querySelector('.view-icon svg'), c.textContent ?? '').not.toBeNull();
-    for (const s of ['src/components/Sidebar.svelte', 'src/components/Lists.svelte']) {
-      expect(readFileSync(s, 'utf8')).not.toMatch(/[☀📅⭐🔍🔔⚙❔]/u);
-    }
+    const icons = ui.$$('.view-card .view-icon').map((e) => e.textContent);
+    expect(icons.slice(0, 3)).toEqual(['☀️', '📅', '⭐']);
+    expect(readFileSync('src/components/Sidebar.svelte', 'utf8')).toMatch(/☀️[\s\S]*📅[\s\S]*⭐/u);
   });
   it('What’s new has its own icon, not the Important star', () => {
     expect(readFileSync('src/components/AccountMenu.svelte', 'utf8')).toMatch(/sparkle/);

@@ -31,6 +31,8 @@ func TestEveryStoreMethodReportsADeadDatabase(t *testing.T) {
 		"ListMembers":        func() error { _, e := dead.ListMembers(ctx, u, list); return e },
 		"UpsertUser":         func() error { _, e := dead.UpsertUser(ctx, "s", "n", "N"); return e },
 		"UpsertUserAccess":   func() error { _, e := dead.UpsertUserAccess(ctx, "s", "n", "N", []string{"g"}, true); return e },
+		"EnsureInboxes":      func() error { _, e := dead.EnsureInboxes(ctx); return e },
+		"EnsureInbox":        func() error { return dead.EnsureInbox(ctx, u) },
 		"DenyAccess":         func() error { return dead.DenyAccess(ctx, "s") },
 		"UserByUsername":     func() error { _, e := dead.UserByUsername(ctx, "n"); return e },
 		"SetMember":          func() error { return dead.SetMember(ctx, u, list, uuid.NewString(), "editor") },

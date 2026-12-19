@@ -305,3 +305,111 @@ func TestFoldReportsAPersonItCannotFinishAndTriesAgain(t *testing.T) {
 		t.Errorf("it must not be recorded as done (%v, %v)", done, err)
 	}
 }
+
+// 1.30.1: everyone has an Inbox, made once for the people who had none and when a new account signs in for real.
+
+func TestEnsureInboxMakesOneWithItsCategoriesOnce(t *testing.T) {
+	s := requireDB(t)
+	u := mkUser(t, s, "ines")
+	if has, err := s.hasInbox(ctx, u.ID); err != nil || has {
+		t.Fatalf("a new person starts with no Inbox: %v %v", has, err)
+	}
+	for i := 0; i < 2; i++ { // the second call changes nothing
+		if err := s.EnsureInbox(ctx, u.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var inboxes, cats int
+	for _, e := range pull(t, s, u, nil).Entities {
+		if e.Type == merge.TypeList && str(e, "name") == "Inbox" {
+			inboxes++
+		}
+		if e.Type == merge.TypeCategory {
+			cats++
+		}
+	}
+	if inboxes != 1 || cats != len(foldCategories) {
+		t.Fatalf("%d Inboxes and %d categories", inboxes, cats)
+	}
+}
+
+func TestEnsureInboxLeavesAPersonWhoAlreadyHasOne(t *testing.T) {
+	s := requireDB(t)
+	u := mkUser(t, s, "ivo")
+	d := newDev(t, "ivo1")
+	id := newID()
+	push(t, s, u, d.list(id, "inbox"))
+	if err := s.EnsureInbox(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range pull(t, s, u, nil).Entities {
+		if e.Type == merge.TypeList {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("they have %d lists, want just their own", n)
+	}
+}
+
+func TestTheOneOffInboxStepIsRecordedAndOnlyRunsOnce(t *testing.T) {
+	s := requireDB(t)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE name=$1`, InboxMarker); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE name=$1`, InboxMarker) })
+	u := mkUser(t, s, "ida")
+	if n, err := s.ensureInboxesFor(ctx, []string{u.ID}); err != nil || n != 1 {
+		t.Fatalf("first run made %d: %v", n, err)
+	}
+	if has, _ := s.hasInbox(ctx, u.ID); !has {
+		t.Fatal("no Inbox afterwards")
+	}
+	// a person who then deletes their Inbox is not given it back: the step is recorded
+	if n, err := s.EnsureInboxes(ctx); err != nil || n != 0 {
+		t.Fatalf("second run made %d: %v", n, err)
+	}
+}
+
+func TestEnsureInboxesDoesNotRecordItselfWhenSomeoneFails(t *testing.T) {
+	s := requireDB(t)
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE name=$1`, InboxMarker); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE name=$1`, InboxMarker) })
+	if _, err := s.ensureInboxesFor(ctx, []string{"not-a-uuid"}); err == nil {
+		t.Fatal("a bad person should be reported")
+	}
+	var done bool
+	_ = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name=$1)`, InboxMarker).Scan(&done)
+	if done {
+		t.Fatal("recorded as done although someone failed")
+	}
+}
+
+func TestANewSignInGetsAnInboxAndALaterOneDoesNot(t *testing.T) {
+	s := requireDB(t)
+	sub := "sub-new-" + newID()
+	u, err := s.UpsertUserAccess(ctx, sub, "nia"+newID()[:6], "Nia", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := s.hasInbox(ctx, u.ID); !has {
+		t.Fatal("a new person has no Inbox")
+	}
+	// they delete it: signing in again must not bring it back
+	for _, e := range pull(t, s, u, nil).Entities {
+		if e.Type == merge.TypeList {
+			if _, err := s.db.ExecContext(ctx, `UPDATE entities SET fields = jsonb_set(fields, '{deleted}', '{"value":true,"stamp":"zzzzzzzzzzzzzzzz-0000-srv"}') WHERE type='list' AND id=$1`, e.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := s.UpsertUserAccess(ctx, sub, u.Username, "Nia", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := s.hasInbox(ctx, u.ID); has {
+		t.Fatal("their deleted Inbox came back")
+	}
+}
