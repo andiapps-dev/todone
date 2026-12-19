@@ -8,6 +8,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -215,7 +216,8 @@ type User struct {
 	Disabled bool `json:"-"`
 }
 
-// UpsertUser creates or refreshes the local user for an OIDC login.
+// UpsertUser creates or refreshes a local user without the sign-in extras (tests and tools use it). A real sign-in
+// goes through UpsertUserAccess, which also gives a new person their Inbox.
 func (s *Store) UpsertUser(ctx context.Context, sub, username, displayName string) (User, error) {
 	if sub == "" || username == "" {
 		return User{}, errors.New("sub and username are required")
@@ -228,6 +230,17 @@ RETURNING id, username, display_name`, uuid.NewString(), sub, strings.ToLower(us
 	return u, err
 }
 
+// welcome gives a person who has just been created their Inbox. A failure is logged and never stops the sign-in: the
+// Inbox is made the first time something is captured anyway.
+func (s *Store) welcome(ctx context.Context, userID string, created bool, err error) {
+	if err != nil || !created {
+		return
+	}
+	if e := s.EnsureInbox(ctx, userID); e != nil {
+		slog.Warn("could not make the new person's Inbox", "user", userID, "err", e)
+	}
+}
+
 // UpsertUserAccess is UpsertUser for a real sign-in: it also records the
 // person's LDAP groups and admin status as Authelia just reported them.
 func (s *Store) UpsertUserAccess(ctx context.Context, sub, username, displayName string, groups []string, isAdmin bool) (User, error) {
@@ -238,13 +251,15 @@ func (s *Store) UpsertUserAccess(ctx context.Context, sub, username, displayName
 		groups = []string{}
 	}
 	var u User
+	var created bool
 	err := s.db.QueryRowContext(ctx, `
 INSERT INTO users(id, sub, username, display_name, groups, is_admin, last_login_at) VALUES($1,$2,$3,$4,$5,$6,now())
 ON CONFLICT (sub) DO UPDATE SET username=EXCLUDED.username, display_name=EXCLUDED.display_name,
   groups=EXCLUDED.groups, is_admin=EXCLUDED.is_admin, last_login_at=now()
-RETURNING id, username, display_name, is_admin, disabled`,
+RETURNING id, username, display_name, is_admin, disabled, (xmax = 0)`,
 		uuid.NewString(), sub, strings.ToLower(username), displayName, pq.Array(groups), isAdmin).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &u.IsAdmin, &u.Disabled)
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.IsAdmin, &u.Disabled, &created)
+	s.welcome(ctx, u.ID, created, err)
 	return u, err
 }
 

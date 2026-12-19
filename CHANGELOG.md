@@ -5,9 +5,17 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
 versions below group the history (`git log`) into releases after the fact.
 
+## [1.30.1] — 2026-12-19 — The old icons are back, and an Inbox for everyone
+
+- **Today, Upcoming, Important and Inbox look as they did before 1.30.** The emoji icons are back on the home tiles and in the desktop sidebar (with Search, Reminders, Settings and Help), and the tile layout is unchanged. The line icons from 1.30.0 are gone; **What's new** keeps its own sparkle icon.
+- **Everyone has an Inbox.** It used to appear only after the first thing was saved to it. New accounts get one when they first sign in, and people who had none were given one once, at this update. If you delete your Inbox it stays deleted.
+- **Install ToDone is the first thing on This device** in Settings.
+- **The sidebar's Completed group** shows its count only while it is folded, like Shortcuts and the other groups.
+
 ## [1.30.0] — 2026-12-18 — Interface polish, and 10 access keys
 
 - **Up to 10 access keys** (it was 5).
+- **Install ToDone** moved to the **This device** tab, with the other things about this phone or computer.
 - **Line icons instead of emoji** in the sidebar and on the home cards (Today, Upcoming, Important, Search, Reminders, Settings, Help), in colour. **What's new** has its own sparkle icon instead of the Important star.
 - **"Press and hold…" hint is calmer.** It sits on one line with **Got it**, shows at most three times, and is not repeated inside a task.
 - **Inside a task**, the list's name is a single quiet line and a very long task name is set smaller, so the page is not mostly header.
@@ -22,7 +30,7 @@ versions below group the history (`git log`) into releases after the fact.
 ## [1.29.0] — 2026-12-18 — Tidier settings, and what's new
 
 - **Settings are in tabs.** **You**, **This device** and **Apps** replace one long page. **Install ToDone** moved from the
-  account menu to the **This device** tab.
+  account menu into Settings (the **Apps** tab).
 - **What's new.** The account menu has a **What's new** page that shows these release notes.
 - **Administrators are confirmed automatically.** If it has been a while since you signed in, opening **People & use**
   re-checks your admin group through the sign-in service and brings you back, instead of asking you to sign out and in.

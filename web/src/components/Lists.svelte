@@ -5,7 +5,6 @@
   import Bell from './Bell.svelte';
   import Composer from './Composer.svelte';
   import { isTextEntry } from '../lib/rowkeys';
-  import Icon from './Icon.svelte';
   import InstallBanner from './InstallBanner.svelte';
   import SearchButton from './SearchButton.svelte';
   import SyncStatus from './SyncStatus.svelte';
@@ -166,9 +165,9 @@
     </a>
   {/if}
   <div class="views" class:four={inbox !== null}>
-    <a class="card view-card" href="#/today"><span class="view-icon ico-sun" aria-hidden="true"><Icon name="sun" size={30} /></span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0} class:bad={counts.overdue > 0}>{counts.today}</span></a>
-    <a class="card view-card" href="#/upcoming"><span class="view-icon ico-cal" aria-hidden="true"><Icon name="calendar" size={30} /></span><span class="view-name">Upcoming</span><span class="view-count" class:zero={counts.upcoming === 0}>{counts.upcoming}</span></a>
-    <a class="card view-card" href="#/important"><span class="view-icon ico-star" aria-hidden="true"><Icon name="star" size={30} /></span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>
+    <a class="card view-card" href="#/today"><span class="view-icon" aria-hidden="true">☀️</span><span class="view-name">Today</span><span class="view-count" class:zero={counts.today === 0} class:bad={counts.overdue > 0}>{counts.today}</span></a>
+    <a class="card view-card" href="#/upcoming"><span class="view-icon" aria-hidden="true">📅</span><span class="view-name">Upcoming</span><span class="view-count" class:zero={counts.upcoming === 0}>{counts.upcoming}</span></a>
+    <a class="card view-card" href="#/important"><span class="view-icon" aria-hidden="true">⭐</span><span class="view-name">Important</span><span class="view-count" class:zero={counts.important === 0}>{counts.important}</span></a>
     {#if inbox}
       <a class="card view-card" href={`#/l/${inbox.id}`}><span class="view-icon" aria-hidden="true">📥</span><span class="view-name">Inbox</span><span class="view-count" class:zero={inbox.stats.tasksLeft === 0} class:bad={inbox.stats.overdue > 0}>{inbox.stats.tasksLeft}</span></a>
     {/if}

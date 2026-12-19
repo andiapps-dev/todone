@@ -94,6 +94,14 @@ func main() {
 		slog.Info("fold into inbox", "people", r.People, "tasks", r.Tasks, "lists", r.Lists)
 	}
 
+	// 1.30.1: everyone gets an Inbox (it used to appear only after the first capture). Once, for the people who have
+	// none; new accounts get theirs when they are created.
+	if n, err := st.EnsureInboxes(context.Background()); err != nil {
+		slog.Error("ensure inboxes", "err", err, "made", n)
+	} else if n > 0 {
+		slog.Info("ensure inboxes", "made", n)
+	}
+
 	// A read-only look at how everyone's tasks nest, so a change to the nesting rules shows up in the log on the
 	// first start after it (and anything odd in real data is noticed rather than assumed away).
 	if a, err := st.AuditStructure(context.Background()); err != nil {

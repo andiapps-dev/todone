@@ -79,6 +79,75 @@ func (s *Store) FoldIntoInbox(ctx context.Context) (FoldReport, error) {
 	return rep, nil
 }
 
+// InboxMarker is the name the one-off "everyone has an Inbox" step is recorded under once it has finished.
+const InboxMarker = "data-inbox-for-everyone-1.30.1"
+
+// hasInbox is true when the person owns a list called Inbox that is not in the Trash.
+func (s *Store) hasInbox(ctx context.Context, userID string) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, `
+SELECT EXISTS(SELECT 1 FROM lists l JOIN entities e ON e.type='list' AND e.id=l.id
+WHERE l.owner_id=$1 AND lower(btrim(e.fields->'name'->>'value')) = 'inbox'
+  AND COALESCE((e.fields->'deleted'->>'value')::boolean, false) = false)`, userID).Scan(&has)
+	return has, err
+}
+
+// EnsureInbox gives one person an Inbox, with its two default categories, unless they already have one. It writes
+// through Push as the person, like their own edits, so every device pulls it as an ordinary change. Calling it twice
+// does nothing the second time. It is for new accounts and for the one-off below: it must not run on every start, or a
+// person who deleted their Inbox on purpose would get it back.
+func (s *Store) EnsureInbox(ctx context.Context, userID string) error {
+	if has, err := s.hasInbox(ctx, userID); err != nil || has {
+		return err
+	}
+	inbox := foldID("inbox", userID)
+	if err := s.foldPush(ctx, userID, s.foldCreate(merge.TypeList, inbox, map[string]any{"name": "Inbox"})); err != nil {
+		return err
+	}
+	_, err := s.foldCategoriesIn(ctx, userID, inbox)
+	return err
+}
+
+// EnsureInboxes is the one-off that gives everyone who has no Inbox one (1.30.1: it used to appear only once something
+// was captured). It is recorded once every person was finished, and retried at the next start if one failed.
+func (s *Store) EnsureInboxes(ctx context.Context) (made int, err error) {
+	var done bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name=$1)`, InboxMarker).Scan(&done); err != nil || done {
+		return 0, err
+	}
+	ids, err := queryStrings(ctx, s.db, `SELECT id::text FROM users ORDER BY created_at, id`)
+	if err != nil {
+		return 0, err
+	}
+	return s.ensureInboxesFor(ctx, ids)
+}
+
+// ensureInboxesFor gives each of these people an Inbox if they have none, and records the step as done when all of
+// them were finished.
+func (s *Store) ensureInboxesFor(ctx context.Context, ids []string) (made int, err error) {
+	var firstErr error
+	for _, id := range ids {
+		had, err := s.hasInbox(ctx, id)
+		if err == nil && !had {
+			err = s.EnsureInbox(ctx, id)
+			if err == nil {
+				made++
+			}
+		}
+		if err != nil {
+			slog.Error("ensure inbox failed", "user", id, "err", err)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("user %s: %w", id, err)
+			}
+		}
+	}
+	if firstErr != nil {
+		return made, firstErr
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO schema_migrations(name) VALUES($1) ON CONFLICT DO NOTHING`, InboxMarker)
+	return made, err
+}
+
 type foldList struct {
 	id       string
 	category string // for a list being folded: the category its tasks get
