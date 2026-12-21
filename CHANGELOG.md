@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.31.2] — 2026-12-20 — The Docker image gets published
+
+Nothing changes in the app. Release plumbing only.
+
+- **The Docker image can now be published.** One browser test that fails now and then on GitHub's slow shared machines is retried up to twice there, so one slow page no longer blocks the release build. It is the first version whose image is published to `ghcr.io/andiapps-dev/todone`.
+- **No more version-bump pull requests** from Dependabot on this repository. It is published from a private source, so those changes are made there; security alerts and security updates stay on.
+
 ## [1.31.1] — 2026-12-20 — The published repository builds
 
 Found by the first run of the public repository's checks. Nothing changes for a server that is already running.

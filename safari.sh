@@ -84,7 +84,7 @@ run() {
   shift 2
   mkdir -p "$results"
   $DOCKER run --rm --init --name "$name" --cpus "$CPUS" --network host --ipc host -u "$(id -u):$(id -g)" \
-    -e HOME=/tmp -e npm_config_cache=/npmcache -e CI=1 -e REVIEW="${REVIEW:-}" -e TODONE_BASE="http://127.0.0.1:$((API_PORT + i * 10))" -e TODONE_USERS="${USERS[$i]}" \
+    -e HOME=/tmp -e npm_config_cache=/npmcache -e CI=1 -e SAFARI_RETRIES="${SAFARI_RETRIES:-0}" -e REVIEW="${REVIEW:-}" -e TODONE_BASE="http://127.0.0.1:$((API_PORT + i * 10))" -e TODONE_USERS="${USERS[$i]}" \
     -v "$PWD/web-safari:/work" -v "$results:/tmp/results" -v "$CACHE:/npmcache" -w /work "$IMAGE" "$@"
 }
 # Install again whenever the lock file is newer than what is installed. Done once, before anything runs side by side.

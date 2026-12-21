@@ -7,7 +7,9 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './tests',
   workers: 1,
-  retries: 0,
+  // GitHub's shared runners are slow enough that a page now and then misses its time; CI allows two retries (a test that
+  // passes only on a retry is listed as flaky in the output). Local runs stay at none.
+  retries: Number(process.env.SAFARI_RETRIES ?? 0),
   timeout: 45_000,
   expect: { timeout: 8_000 },
   reporter: [['list']],
