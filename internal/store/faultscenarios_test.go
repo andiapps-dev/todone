@@ -95,7 +95,7 @@ func TestFaultsInSharingAndAdmin(t *testing.T) {
 			if _, err := s.ListMembers(ctx, w.owner.ID, w.list); err != nil {
 				return err
 			}
-			if _, err := s.SearchPeople(ctx, w.owner.ID, "ex"); err != nil {
+			if _, err := s.SearchPeople(ctx, w.owner.ID, "ex", false); err != nil {
 				return err
 			}
 			if _, err := s.Conflicts(ctx, w.owner.ID); err != nil {

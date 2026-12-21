@@ -29,7 +29,10 @@ func likeEscape(s string) string {
 // owner, member or co-member), so the usual choices are one tap away. With
 // text it matches the start of a username or any part of a display name,
 // username matches first.
-func (s *Store) SearchPeople(ctx context.Context, userID, q string) ([]Person, error) {
+//
+// exact is for a server that lets strangers register: anyone could then browse the whole directory, so text finds only
+// the person whose username is exactly what was typed (the empty search, people already shared with, is unchanged).
+func (s *Store) SearchPeople(ctx context.Context, userID, q string, exact bool) ([]Person, error) {
 	q = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(q), "@"))
 	var query string
 	args := []any{userID}
@@ -42,6 +45,11 @@ WHERE u.id <> $1 AND NOT u.disabled AND u.id IN (
   UNION SELECT m2.user_id FROM list_members m1 JOIN list_members m2 ON m2.list_id = m1.list_id WHERE m1.user_id = $1
 )
 ORDER BY u.username LIMIT 10`
+	} else if exact {
+		args = append(args, strings.ToLower(q))
+		query = `
+SELECT u.id, u.username, u.display_name FROM users u
+WHERE u.id <> $1 AND NOT u.disabled AND lower(u.username) = $2 LIMIT 1`
 	} else {
 		esc := likeEscape(strings.ToLower(q))
 		args = append(args, esc+"%", "%"+esc+"%")

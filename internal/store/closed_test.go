@@ -84,7 +84,7 @@ func TestEveryStoreMethodReportsADeadDatabase(t *testing.T) {
 		"SaveSettings":       func() error { return dead.SaveSettings(ctx, u, DefaultSettings) },
 		"ShareSettings":      func() error { _, e := dead.ShareSettings(ctx, u); return e },
 		"SaveShareSettings":  func() error { return dead.SaveShareSettings(ctx, u, ShareSettings{}) },
-		"SearchPeople":       func() error { _, e := dead.SearchPeople(ctx, u, "ki"); return e },
+		"SearchPeople":       func() error { _, e := dead.SearchPeople(ctx, u, "ki", false); return e },
 		"Pull":               func() error { _, e := dead.Pull(ctx, u, map[string]int64{}); return e },
 		"SaveSubscription":   func() error { return dead.SaveSubscription(ctx, u, "https://e/1", "p", "a", "l", "ua") },
 		"DeleteSubscription": func() error { return dead.DeleteSubscription(ctx, u, "https://e/1") },

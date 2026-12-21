@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"todone-web-api/internal/store"
@@ -42,10 +43,45 @@ type LocalUsers interface {
 
 type local struct {
 	users    LocalUsers
-	byName   *throttle // failed sign-ins per username
-	byAddr   *throttle // failed sign-ins per address
+	byName   *throttle // tries per username, from anywhere: the ceiling on guessing one account from many addresses
+	byPair   *throttle // tries per username from one address: the tight limit, which one address cannot spend for others
+	byAddr   *throttle // tries per address
 	signups  *throttle // sign-ups per address
 	trustFwd bool
+	warnFwd  sync.Once
+
+	// known are username-and-address pairs that signed in properly lately. Such a person is not stopped by the
+	// ceiling on a username, so strangers guessing at an account cannot lock its owner out from their usual place.
+	knownMu sync.Mutex
+	known   map[string]time.Time
+}
+
+const (
+	knownFor = 30 * 24 * time.Hour
+	knownMax = 10000
+)
+
+func (l *local) isKnown(pair string) bool {
+	l.knownMu.Lock()
+	defer l.knownMu.Unlock()
+	until, ok := l.known[pair]
+	if ok && time.Now().After(until) {
+		delete(l.known, pair)
+		return false
+	}
+	return ok
+}
+
+func (l *local) remember(pair string) {
+	l.knownMu.Lock()
+	defer l.knownMu.Unlock()
+	if _, ok := l.known[pair]; !ok && len(l.known) >= knownMax {
+		for k := range l.known { // full: any one makes way
+			delete(l.known, k)
+			break
+		}
+	}
+	l.known[pair] = time.Now().Add(knownFor)
 }
 
 func newLocal(cfg Config, users Users) (*local, error) {
@@ -54,13 +90,19 @@ func newLocal(cfg Config, users Users) (*local, error) {
 		return nil, errors.New("local sign-in needs a store with local accounts")
 	}
 	return &local{users: lu, trustFwd: cfg.TrustProxy,
-		byName: newThrottle(8, 15*time.Minute), byAddr: newThrottle(60, 15*time.Minute), signups: newThrottle(10, time.Hour)}, nil
+		byName: newThrottle(40, 15*time.Minute), byPair: newThrottle(8, 15*time.Minute), byAddr: newThrottle(60, 15*time.Minute),
+		signups: newThrottle(10, time.Hour), known: map[string]time.Time{}}, nil
 }
 
 // clientAddr is who is asking, for throttling only. Behind a proxy that sets X-Forwarded-For (TRUST_PROXY) it is the
 // last address in that header, which is the one the proxy itself saw; otherwise it is the connection's own address,
 // because a client can write anything it likes in that header.
 func (l *local) clientAddr(r *http.Request) string {
+	if !l.trustFwd && r.Header.Get("X-Forwarded-For") != "" {
+		l.warnFwd.Do(func() {
+			slog.Warn("sign-in limits: requests carry X-Forwarded-For but TRUST_PROXY is off, so everyone behind your reverse proxy counts as one address; set TRUST_PROXY=true if a proxy you control sets that header")
+		})
+	}
 	if l.trustFwd {
 		if f := r.Header.Get("X-Forwarded-For"); f != "" {
 			parts := strings.Split(f, ",")
@@ -192,15 +234,36 @@ func (a *Auth) LoginPost(w http.ResponseWriter, r *http.Request) {
 	name := strings.ToLower(strings.TrimSpace(r.PostFormValue("username")))
 	ret := safeReturn(r.PostFormValue("return"))
 	addr := l.clientAddr(r)
-	for _, t := range []struct {
+	pair := name + "|" + addr
+	// Each try is counted before the password is checked and handed back if it was good, so requests sent together
+	// cannot all slip under the limit. The ceiling on a username does not apply to an address that signed in lately.
+	taken := []struct {
 		th  *throttle
 		key string
-	}{{l.byName, "u:" + name}, {l.byAddr, "a:" + addr}} {
-		if blocked, wait := t.th.blocked(t.key); blocked {
+	}{}
+	giveBack := func() {
+		for _, t := range taken {
+			t.th.give(t.key)
+		}
+	}
+	checks := []struct {
+		th  *throttle
+		key string
+	}{{l.byPair, "p:" + pair}, {l.byAddr, "a:" + addr}}
+	if !l.isKnown(pair) {
+		checks = append(checks, struct {
+			th  *throttle
+			key string
+		}{l.byName, "u:" + name})
+	}
+	for _, t := range checks {
+		if blocked, wait := t.th.take(t.key); blocked {
+			giveBack()
 			w.Header().Set("Retry-After", fmt.Sprint(int(wait.Seconds())+1))
 			a.loginPage(w, r, http.StatusTooManyRequests, name, fmt.Sprintf("Too many tries. Wait %d minutes and try again.", int(wait.Minutes())+1), ret)
 			return
 		}
+		taken = append(taken, t)
 	}
 	password := r.PostFormValue("password")
 	u, err := l.users.LocalUserByName(r.Context(), name)
@@ -210,25 +273,28 @@ func (a *Auth) LoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	good := len(password) <= MaxPassword && VerifyPassword(password, hash) && err == nil && u.PasswordHash != ""
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		giveBack()
 		slog.Error("local sign-in lookup", "err", err)
 		a.loginPage(w, r, http.StatusInternalServerError, name, "Something went wrong. Try again.", ret)
 		return
 	}
 	if !good {
-		l.byName.fail("u:" + name)
-		l.byAddr.fail("a:" + addr)
 		slog.Info("local sign-in refused", "user", name)
 		a.loginPage(w, r, http.StatusUnauthorized, name, wrongLogin, ret)
 		return
 	}
 	if u.Disabled {
+		giveBack()
 		a.loginPage(w, r, http.StatusForbidden, name, "An admin has turned off your access to ToDone.", ret)
 		return
 	}
 	if !a.startSession(w, r, u.ID) {
 		return
 	}
+	l.byAddr.give("a:" + addr)
+	l.byPair.clear("p:" + pair)
 	l.byName.clear("u:" + name)
+	l.remember(pair)
 	http.Redirect(w, r, ret, http.StatusSeeOther)
 }
 
@@ -371,7 +437,10 @@ func (a *Auth) SignupPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not save the password.", http.StatusInternalServerError)
 		return
 	}
-	a.local.signups.fail(key)
+	if blocked, _ := a.local.signups.take(key); blocked {
+		a.signupForm(w, r, http.StatusTooManyRequests, "", "Too many accounts made from here. Try again later.")
+		return
+	}
 	u, err := a.local.users.CreateLocalUser(r.Context(), name, name, false)
 	if errors.Is(err, store.ErrUsernameTaken) {
 		a.signupForm(w, r, http.StatusConflict, name, "That username is taken.")
@@ -416,13 +485,19 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusNotFound, "this account signs in another way")
 		return
 	}
-	key := "u:" + u.Username
-	if blocked, _ := a.local.byName.blocked(key); blocked {
+	// A signed-in person guessing their own current password is held to the tight limit for one name from one place,
+	// and to the ceiling for the name from anywhere.
+	pairKey, nameKey := "p:"+u.Username+"|"+a.local.clientAddr(r), "u:"+u.Username
+	if blocked, _ := a.local.byPair.take(pairKey); blocked {
+		reply(http.StatusTooManyRequests, "too many tries, wait a few minutes")
+		return
+	}
+	if blocked, _ := a.local.byName.take(nameKey); blocked {
+		a.local.byPair.give(pairKey)
 		reply(http.StatusTooManyRequests, "too many tries, wait a few minutes")
 		return
 	}
 	if len(in.Current) > MaxPassword || !VerifyPassword(in.Current, u.PasswordHash) {
-		a.local.byName.fail(key)
 		reply(http.StatusForbidden, "the current password is not right")
 		return
 	}
@@ -439,7 +514,8 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusInternalServerError, "could not change the password")
 		return
 	}
-	a.local.byName.clear(key)
+	a.local.byPair.clear(pairKey)
+	a.local.byName.clear(nameKey)
 	if !a.startSession(w, r, u.ID) {
 		return
 	}
@@ -505,3 +581,6 @@ func (a *Auth) LinkURL(secret string) string {
 
 // IsLocal is whether this server signs people in itself rather than through an identity provider.
 func (a *Auth) IsLocal() bool { return a.local != nil }
+
+// OpenSignup is whether strangers may register themselves, so what one person can see of the others is limited.
+func (a *Auth) OpenSignup() bool { return a.local != nil && a.cfg.AllowSignup }

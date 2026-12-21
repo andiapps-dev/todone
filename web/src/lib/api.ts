@@ -114,7 +114,7 @@ export interface ApiToken {
 /** One thing that happened to one of the person's keys. */
 export interface KeyEvent {
   id: number;
-  event: 'created' | 'first_used' | 'renamed' | 'rotated' | 'deleted' | 'revoked_by_admin';
+  event: 'created' | 'first_used' | 'renamed' | 'rotated' | 'deleted' | 'revoked_by_admin' | 'password_changed';
   keyId: number;
   keyLabel: string;
   keyPrefix: string;

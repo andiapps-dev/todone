@@ -5,6 +5,21 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.31.4] — 2026-12-20 — New screenshots
+
+Nothing changes in the app. Documentation only.
+
+- **The README screenshots show made-up data.** There are new light, dark, category, shared-list, reminder and desktop views, and `./docshots.sh <dir>` makes them again. Example names in the tests and tools are neutral.
+
+## [1.31.3] — 2026-12-20 — Sturdier sign-in for servers with their own accounts
+
+For servers using `AUTH_MODE=local`. Nothing changes for servers that sign in through an identity provider, except where noted.
+
+- **Guessing passwords is harder, and locking someone out is too.** Sign-in tries are now counted before the password is checked, so a burst sent all at once can no longer slip past the limit, and only a few passwords are checked at a time so a flood cannot use up the server's memory. The limit is 8 tries for one name from one place, with a ceiling of 40 for the name from anywhere. A person who signed in properly from a place in the last 30 days is not held by the ceiling, so strangers guessing at an account cannot lock its owner out from home. The server warns in its log if it sees `X-Forwarded-For` while `TRUST_PROXY` is off.
+- **A new password ends everything the old one made.** Changing or resetting a password now also ends the person's access keys and connection codes (the key history says why), not just their sessions. You will need to reconnect the Android app and the browser extension afterwards.
+- **Open signup does not publish the list of accounts.** With `ALLOW_SIGNUP=true`, sharing a list finds a person only when you type their whole username.
+- **Password fields in Settings** are big enough to tap on a phone.
+
 ## [1.31.2] — 2026-12-20 — The Docker image gets published
 
 Nothing changes in the app. Release plumbing only.

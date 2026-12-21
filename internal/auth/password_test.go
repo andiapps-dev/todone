@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -142,3 +144,132 @@ func TestLocalNeedsAStoreWithAccounts(t *testing.T) {
 		t.Fatal("local sign-in accepted a store with no local accounts")
 	}
 }
+
+func TestThrottleTakeCountsAtOnceAndGiveReturnsATry(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	th := newThrottle(3, time.Minute)
+	th.now = func() time.Time { return now }
+	for i := 0; i < 3; i++ {
+		if b, _ := th.take("k"); b {
+			t.Fatalf("refused try %d", i+1)
+		}
+	}
+	b, wait := th.take("k")
+	if !b || wait <= 0 || wait > time.Minute {
+		t.Fatalf("the 4th try was not refused: %v %v", b, wait)
+	}
+	if len(th.fails["k"]) != 3 {
+		t.Fatalf("a refused try was counted: %d", len(th.fails["k"]))
+	}
+	th.give("k") // one of them was a good sign-in
+	if b, _ := th.take("k"); b {
+		t.Fatal("a try that was handed back is still counted")
+	}
+	th.give("nobody") // nothing to give back is fine
+	th.clear("k")
+	th.take("k")
+	th.give("k")
+	if len(th.fails) != 0 {
+		t.Fatal("giving back the only try left the key behind")
+	}
+}
+
+func TestThrottleTakeIsAtomicUnderParallelTries(t *testing.T) {
+	th := newThrottle(8, time.Minute)
+	var mu sync.Mutex
+	allowed := 0
+	var wg sync.WaitGroup
+	for i := 0; i < 200; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if b, _ := th.take("admin"); !b {
+				mu.Lock()
+				allowed++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if allowed != 8 {
+		t.Fatalf("%d of 200 simultaneous tries were allowed; the limit is 8", allowed)
+	}
+}
+
+func TestAFloodOfNewNamesDoesNotPushOutANameUnderAttack(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	th := newThrottle(8, time.Minute)
+	th.max = 5
+	th.now = func() time.Time { return now }
+	for i := 0; i < 5; i++ {
+		th.fail("admin")
+		now = now.Add(time.Second)
+	}
+	for i := 0; i < 50; i++ { // the attacker makes up names, one try each
+		th.fail("made-up-" + string(rune('a'+i%26)) + string(rune('a'+i/26)))
+		now = now.Add(time.Second)
+	}
+	if got := len(th.fails["admin"]); got != 5 {
+		t.Fatalf("the name under attack kept %d of its 5 failures", got)
+	}
+	if len(th.fails) > 5 {
+		t.Fatalf("the table grew past its bound: %d", len(th.fails))
+	}
+}
+
+func TestOnlyAFewPasswordsAreHashedAtOnce(t *testing.T) {
+	hash, err := HashPassword("a password to check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []func()
+	for i := 0; i < cap(hashSlots); i++ {
+		held = append(held, hashSlot())
+	}
+	done := make(chan bool)
+	go func() { done <- VerifyPassword("a password to check", hash) }()
+	select {
+	case <-done:
+		t.Fatal("a password was hashed while every slot was taken")
+	case <-time.After(200 * time.Millisecond):
+	}
+	held[0]() // a slot frees up: the waiting check goes ahead and gets the right answer
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("the waiting check answered wrongly")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the waiting check never ran")
+	}
+	for _, r := range held[1:] {
+		r()
+	}
+}
+
+func TestKnownAddressesExpireAndAreBounded(t *testing.T) {
+	l := &local{known: map[string]time.Time{}}
+	if l.isKnown("ada|1.1.1.1") {
+		t.Fatal("an address nobody signed in from is known")
+	}
+	l.remember("ada|1.1.1.1")
+	if !l.isKnown("ada|1.1.1.1") {
+		t.Fatal("a place that just signed in is not remembered")
+	}
+	l.known["ada|1.1.1.1"] = time.Now().Add(-time.Minute) // 30 days have passed
+	if l.isKnown("ada|1.1.1.1") {
+		t.Fatal("a remembered place never expires")
+	}
+	if len(l.known) != 0 {
+		t.Fatal("an expired place was left in the table")
+	}
+	for i := 0; i < knownMax; i++ {
+		l.known["p"+strconvItoa(i)] = time.Now().Add(time.Hour)
+	}
+	l.remember("new|2.2.2.2")
+	if len(l.known) > knownMax || !l.isKnown("new|2.2.2.2") {
+		t.Fatalf("the table is not bounded or lost the newest place: %d", len(l.known))
+	}
+}
+
+func strconvItoa(i int) string { return fmt.Sprint(i) }

@@ -4,17 +4,32 @@ A to-do app for a household, that you run yourself. Shared lists, subtasks as de
 your phone, and everything keeps working with no signal. One `docker compose up` and you own it.
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="19%" alt="Home: Today, Upcoming and Important, then your lists with progress">
-  <img src="docs/screenshots/today.png" width="19%" alt="Today: what is due, with who it is assigned to">
-  <img src="docs/screenshots/task.png" width="19%" alt="A task: due date chips, repeat, reminders, notes">
-  <img src="docs/screenshots/reminders.png" width="19%" alt="Reminders with Got it, 10 min, 1 hour and Tomorrow buttons">
-  <img src="docs/screenshots/api.png" width="19%" alt="API access keys with read-only or read-write permission">
+  <img src="docs/screenshots/light-home.png" width="16%" alt="Home: Today, Upcoming and Important, then your lists with colours, icons and progress">
+  <img src="docs/screenshots/light-categories.png" width="16%" alt="A list split into colour-coded categories: Produce, Dairy, Bakery, Pantry">
+  <img src="docs/screenshots/light-today.png" width="16%" alt="Today: what is due, which list and category it is in, and who it is assigned to">
+  <img src="docs/screenshots/light-shared.png" width="16%" alt="A list shared with another person, with jobs assigned and a repeating task">
+  <img src="docs/screenshots/light-task.png" width="16%" alt="A task: category, assignee, due date chips, repeat, reminders and notes">
+  <img src="docs/screenshots/light-reminders.png" width="16%" alt="Reminders with Got it, 10 min, 1 hour and Tomorrow buttons">
 </p>
 
-<p align="center"><img src="docs/screenshots/desktop.png" width="85%" alt="On a wide screen the lists sit in a sidebar beside the open list"></p>
+Dark mode follows your phone's setting:
 
-It is a web app you install on your phone's Home Screen (iPhone and Android) or computer. On a wide screen your lists
-stay in a sidebar. The screenshots are of the real app with made-up data.
+<p align="center">
+  <img src="docs/screenshots/dark-home.png" width="22%" alt="Home in dark mode">
+  <img src="docs/screenshots/dark-categories.png" width="22%" alt="A list with categories in dark mode">
+  <img src="docs/screenshots/dark-today.png" width="22%" alt="Today in dark mode">
+  <img src="docs/screenshots/dark-nested.png" width="22%" alt="Subtasks, a level down, in dark mode">
+</p>
+
+On a wide screen the lists sit in a sidebar beside the open one:
+
+<p align="center">
+  <img src="docs/screenshots/desktop-light.png" width="48%" alt="Desktop, light: sidebar of lists beside a list split into categories">
+  <img src="docs/screenshots/desktop-dark.png" width="48%" alt="Desktop, dark: a shared list with assigned jobs">
+</p>
+
+It is a web app you install on your phone's Home Screen (iPhone and Android) or computer. The screenshots are of the real app with made-up data
+(`./docshots.sh <dir>` makes them again).
 
 ## What you get
 

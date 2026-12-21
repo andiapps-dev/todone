@@ -15,7 +15,7 @@ Open the link, choose the admin password, and you are in. It works at <http://lo
 `ADMIN_PASSWORD` in `.env` before the first start to skip the link.
 
 Add people on **People & use** (account menu): each gets a one-time link to choose a password. The same button resets
-a forgotten password. `ALLOW_SIGNUP=true` lets anyone who can reach the page make an account instead.
+a forgotten password. `ALLOW_SIGNUP=true` lets anyone who can reach the page make an account instead; people can then only find each other to share a list by typing a whole username.
 
 ## HTTPS and a reverse proxy
 

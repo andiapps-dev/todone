@@ -2287,7 +2287,8 @@
               "renamed",
               "rotated",
               "deleted",
-              "revoked_by_admin"
+              "revoked_by_admin",
+              "password_changed"
             ]
           },
           "keyId": {

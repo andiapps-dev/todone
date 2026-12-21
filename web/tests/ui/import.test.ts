@@ -64,7 +64,7 @@ describe('importing a checklist into a list', () => {
     expect(ui.$('.import-summary')!.textContent).toMatch(/2 tasks, 8 subtasks, 2 already done/);
     expect(preview().slice(0, 5)).toEqual([
       ['☐ Decisions', '1'],
-      ['☐ David\'s clothes', '2'],
+      ['☐ Alex\'s clothes', '2'],
       ['☑ Shirt', '3'],
       ['☐ Shoes', '3'],
       ['☑ Music', '2'],

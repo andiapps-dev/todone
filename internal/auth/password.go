@@ -27,6 +27,15 @@ const (
 	MaxPassword = 200
 )
 
+// hashSlots bounds how many passwords are being hashed at once. Each takes 19 MiB, and sign-in needs no session, so
+// without a bound a burst of requests could use all of the server's memory. Others wait their turn.
+var hashSlots = make(chan struct{}, 4)
+
+func hashSlot() func() {
+	hashSlots <- struct{}{}
+	return func() { <-hashSlots }
+}
+
 // ErrPassword is a password ToDone will not accept; its text is for the person who typed it.
 type ErrPassword string
 
@@ -51,7 +60,9 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
+	release := hashSlot()
 	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	release()
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
@@ -85,7 +96,9 @@ func VerifyPassword(password, encoded string) bool {
 	if err != nil || len(want) == 0 {
 		return false
 	}
+	release := hashSlot()
 	got := argon2.IDKey([]byte(password), salt, t, m, p, uint32(len(want)))
+	release()
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 

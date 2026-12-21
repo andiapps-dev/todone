@@ -50,24 +50,58 @@ func (t *throttle) blocked(key string) (bool, time.Duration) {
 	return true, list[len(list)-t.limit].Add(t.window).Sub(t.now())
 }
 
+// take reserves one try for key. It refuses, and says for how long, when the key has used its tries; otherwise it counts
+// this try at once, before the slow password check, so many requests sent together cannot each find the count short.
+// A try that turns out to be good is handed back with give.
+func (t *throttle) take(key string) (bool, time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	list := t.recent(key)
+	if len(list) >= t.limit {
+		return true, list[len(list)-t.limit].Add(t.window).Sub(t.now())
+	}
+	t.add(key)
+	return false, 0
+}
+
+// give returns the most recent try of a key: the one taken for a sign-in that was not a failure after all.
+func (t *throttle) give(key string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if list := t.recent(key); len(list) > 0 {
+		t.fails[key] = list[:len(list)-1]
+		if len(t.fails[key]) == 0 {
+			delete(t.fails, key)
+		}
+	}
+}
+
 // fail records a failed try.
 func (t *throttle) fail(key string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.add(key)
+}
+
+// add records a try. Call with the lock held.
+func (t *throttle) add(key string) {
 	if _, ok := t.fails[key]; !ok && len(t.fails) >= t.max {
-		// Full: forget everything that has aged out, and if that frees nothing, the oldest key makes way.
-		var oldest string
-		var oldestAt time.Time
+		// Full: forget everything that has aged out. If that frees nothing, the key with the fewest recent failures
+		// makes way (the oldest of those), so a flood of one-off names cannot push out a name that is being attacked.
+		var victim string
+		var victimN int
+		var victimAt time.Time
 		for k := range t.fails {
-			if len(t.recent(k)) == 0 {
+			n := len(t.recent(k))
+			if n == 0 {
 				continue
 			}
-			if last := t.fails[k][len(t.fails[k])-1]; oldest == "" || last.Before(oldestAt) {
-				oldest, oldestAt = k, last
+			if last := t.fails[k][n-1]; victim == "" || n < victimN || (n == victimN && last.Before(victimAt)) {
+				victim, victimN, victimAt = k, n, last
 			}
 		}
-		if len(t.fails) >= t.max && oldest != "" {
-			delete(t.fails, oldest)
+		if len(t.fails) >= t.max && victim != "" {
+			delete(t.fails, victim)
 		}
 	}
 	t.fails[key] = append(t.recent(key), t.now())

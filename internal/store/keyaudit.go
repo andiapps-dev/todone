@@ -48,7 +48,7 @@ const KeyEventsKept = 200
 // KeyEvent is one thing that happened to one of a person's keys.
 type KeyEvent struct {
 	ID        int64     `json:"id"`
-	Event     string    `json:"event"` // created, first_used, renamed, rotated, deleted, revoked_by_admin
+	Event     string    `json:"event"` // created, first_used, renamed, rotated, deleted, revoked_by_admin, password_changed
 	KeyID     int64     `json:"keyId"`
 	KeyLabel  string    `json:"keyLabel"`
 	KeyPrefix string    `json:"keyPrefix"`

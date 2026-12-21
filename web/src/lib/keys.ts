@@ -34,6 +34,8 @@ export function eventText(e: { event: string; keyLabel: string; scopes: KeyScope
       return `Revoked ${who}`;
     case 'revoked_by_admin':
       return `Ended by an administrator: ${who}`;
+    case 'password_changed':
+      return `Ended when the password was changed: ${who}`;
     default:
       return `${e.event} ${who}`;
   }

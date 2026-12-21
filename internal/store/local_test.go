@@ -208,3 +208,82 @@ func TestFaultsInServerSecret(t *testing.T) {
 		}
 	}, true)
 }
+
+func TestAPasswordChangeEndsKeysAndConnectionCodesAndSaysSo(t *testing.T) {
+	s := requireDB(t)
+	for _, via := range []string{"SetPassword", "UseLink"} {
+		u, err := s.CreateLocalUser(ctx, "end-"+strings.ToLower(via), "x", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := s.CreateLocalUser(ctx, "keep-"+strings.ToLower(via), "x", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mine, _, err := s.CreateToken(ctx, u.ID, "one", []string{"read"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		theirs, _, err := s.CreateToken(ctx, other.ID, "theirs", []string{"read"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch via {
+		case "SetPassword":
+			err = s.SetPassword(ctx, u.ID, "hash")
+		default:
+			var secret string
+			if secret, err = s.CreateLink(ctx, u.ID, LinkReset, "", time.Hour); err == nil {
+				_, err = s.UseLink(ctx, secret, "hash")
+			}
+		}
+		if err != nil {
+			t.Fatal(via, err)
+		}
+		if _, _, err := s.KeyUser(ctx, mine); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: the key still works after the password changed: %v", via, err)
+		}
+		if _, _, err := s.KeyUser(ctx, theirs); err != nil {
+			t.Fatalf("%s: someone else's key was ended: %v", via, err)
+		}
+		evs, err := s.KeyEvents(ctx, u.ID, 10)
+		if err != nil || len(evs) == 0 || evs[0].Event != "password_changed" || evs[0].KeyLabel != "one" {
+			t.Fatalf("%s: key history %+v %v", via, evs, err)
+		}
+	}
+}
+
+func TestSearchPeopleExactOnlyFindsTheNamedPerson(t *testing.T) {
+	s := requireDB(t)
+	me, _ := s.CreateLocalUser(ctx, "finder", "Finder", false)
+	for _, n := range []string{"ann", "annabel"} {
+		if _, err := s.CreateLocalUser(ctx, n, "Display "+n, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(q string, exact bool) string {
+		ps, err := s.SearchPeople(ctx, me.ID, q, exact)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range ps {
+			out = append(out, p.Username)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names("an", false); got != "ann,annabel" {
+		t.Fatalf("normal search: %q", got)
+	}
+	for _, q := range []string{"an", "nabel", "display", "%"} {
+		if got := names(q, true); got != "" {
+			t.Fatalf("exact search %q found %q", q, got)
+		}
+	}
+	if got := names("ANN", true); got != "ann" {
+		t.Fatalf("exact search by username: %q", got)
+	}
+	if got := names("finder", true); got != "" {
+		t.Fatalf("found the caller: %q", got)
+	}
+}

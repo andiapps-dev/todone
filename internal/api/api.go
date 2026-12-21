@@ -497,7 +497,7 @@ func (s *Server) people(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "search text is too long")
 		return
 	}
-	ps, err := s.store.SearchPeople(r.Context(), auth.User(r.Context()).ID, q)
+	ps, err := s.store.SearchPeople(r.Context(), auth.User(r.Context()).ID, q, s.auth != nil && s.auth.OpenSignup())
 	if err != nil {
 		storeErr(w, err)
 		return

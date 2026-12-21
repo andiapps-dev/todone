@@ -36,7 +36,7 @@ form, `/auth/callback` does not exist, and these are added:
 
 | | |
 |---|---|
-| `POST /auth/login` | The form post: `username`, `password`, `csrf` (and `return`). 303 to `return` on success; 401 with the same message for a wrong password, an unknown name and an account with no password yet; 429 with `Retry-After` after 8 failures for that name in 15 minutes (or 60 from one address). |
+| `POST /auth/login` | The form post: `username`, `password`, `csrf` (and `return`). 303 to `return` on success; 401 with the same message for a wrong password, an unknown name and an account with no password yet; 429 with `Retry-After` after 8 tries for that name from one address in 15 minutes (or 60 from one address, or 40 for the name from anywhere, unless the address signed in lately). |
 | `GET /auth/link/{token}`, `POST /auth/link` | Where a person opens the one-time link an admin gave them to choose a password (new account or reset). 410 once used or expired. |
 | `GET /auth/signup`, `POST /auth/signup` | Only when `ALLOW_SIGNUP=true`: a stranger makes an ordinary (never admin) account. |
 | `POST /api/me/password` | `{"current","new"}`: change your own password. Every other session of yours ends; this one is replaced. 403 for a wrong current password. |

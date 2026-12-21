@@ -41,7 +41,7 @@
     <input class="pref-input" id="pw-new" type="password" autocomplete="new-password" bind:value={next} minlength="10" required />
     <label class="notes-label" for="pw-again">New password again</label>
     <input class="pref-input" id="pw-again" type="password" autocomplete="new-password" bind:value={again} minlength="10" required />
-    <p class="dim small">At least 10 characters. Your other devices are signed out when you change it.</p>
+    <p class="dim small">At least 10 characters. Your other devices are signed out, and your access keys and connection codes stop working, when you change it.</p>
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
     {#if done}<p role="status">Password changed.</p>{/if}
     <button class="btn primary" type="submit" disabled={busy}>Change password</button>

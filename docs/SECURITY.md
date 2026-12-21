@@ -45,16 +45,25 @@ itself. What protects them, each with a test that fails if it is removed:
 - **Passwords** are stored as argon2id (19 MiB, 2 passes, per-hash random salt, parameters kept in the hash so the
   cost can rise later). 10 to 200 bytes, not the username; no composition rules. A stored hash with absurd
   parameters is refused rather than run.
-- **Guessing** is throttled per username (8 failures in 15 minutes) and per address (60). A throttled name is refused
-  even with the right password, so a guess cannot succeed late. The address is the connection's own unless
-  `TRUST_PROXY=true`, which believes the last `X-Forwarded-For` entry: set it only behind a proxy that writes that header.
-  The table is in memory and bounded.
+- **Guessing** is throttled in three ways, each over 15 minutes: 8 tries for one username from one address, 60 tries from
+  one address, and 40 tries for one username from anywhere. A try is counted before the password is checked (a burst
+  sent together cannot all slip under the limit) and handed back if it was right, and at most 4 passwords are hashed
+  at once, so a flood cannot use up memory. A throttled name is refused even with the right password, so a guess cannot
+  succeed late; but strangers guessing at an account cannot lock its owner out from where they usually sign in (an
+  address that signed in properly in the last 30 days is not held by the 40-try ceiling). A name guessed at by many
+  addresses at once can still be closed to *new* addresses for up to 15 minutes. The address is the connection's own
+  unless `TRUST_PROXY=true`, which believes the last `X-Forwarded-For` entry: set it only behind a proxy that writes
+  that header. The server logs a warning when the header arrives with it off, because everyone behind the proxy then
+  counts as one address. The tables are in memory and bounded; a full table drops the names with the fewest failures first.
 - **No account enumeration**: a wrong password, an unknown name and an account with no password give the same message,
   and an unknown name still pays for a hash check.
 - **Sign-in form**: a double-submit CSRF token (cookie plus hidden field, constant-time compared), an `Origin` check,
   `frame-ancestors 'none'`, `no-store`, and `return` limited to local paths. The page loads nothing from anywhere.
 - **Sessions** are always new at sign-in (a cookie planted beforehand is worthless). Changing or resetting a password
-  ends every session of that person and cancels their open links.
+  ends every session of that person, cancels their open links, and ends their API keys and connection codes (each is
+  written into their key history as "password_changed"). A key made with a stolen password does not outlive the fix.
+- **Who is listed.** The share picker normally offers everyone who has signed in. With `ALLOW_SIGNUP=true` a stranger
+  could browse that list, so the search then finds only a person whose whole username is typed.
 - **Links** (invitations, resets, the first-run setup link) are 256-bit random, stored only as a hash, work once, last 7
   days, and a newer link cancels an older one. They are shown once, to the admin, and logged only for first-run setup.
 - **First run** with no admin makes one named `ADMIN_USER` (default `admin`): with `ADMIN_PASSWORD` if given, otherwise

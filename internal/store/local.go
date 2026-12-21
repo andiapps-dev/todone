@@ -79,7 +79,7 @@ func (s *Store) HasLocalAdmin(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 
-// SetPassword stores a password hash for a local account and ends every session the person has, so a password that
+// SetPassword stores a password hash for a local account and ends every session, API key and connection code the person has, so a password that
 // was guessed, or lost along with a phone, stops mattering the moment it is changed. Their open links die with them.
 func (s *Store) SetPassword(ctx context.Context, userID, hash string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -100,7 +100,23 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash string) error {
 	if _, err = tx.ExecContext(ctx, `UPDATE account_links SET used_at=now() WHERE user_id=$1 AND used_at IS NULL`, userID); err != nil {
 		return err
 	}
+	if err = s.endTokens(ctx, tx, userID); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// endTokens ends every API key and connection code a person has, writing each one's end into their key history first.
+// A new password has to stop everything the old one made possible, and a key made while signed in is one of those.
+func (s *Store) endTokens(ctx context.Context, tx *sql.Tx, userID string) error {
+	src := sourceOf(ctx)
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO api_key_events(user_id, key_id, key_label, key_prefix, scopes, event, from_addr, agent, at)
+SELECT user_id, id, label, prefix, scopes, 'password_changed', $2, $3, $4 FROM api_tokens WHERE user_id=$1`, userID, src.From, src.Agent, s.now()); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID)
+	return err
 }
 
 // MarkSignedIn records a successful sign-in.
@@ -190,6 +206,9 @@ RETURNING u.id, u.username, u.display_name, u.is_admin`, hashToken(secret), s.no
 		return User{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, u.ID); err != nil {
+		return User{}, err
+	}
+	if err = s.endTokens(ctx, tx, u.ID); err != nil {
 		return User{}, err
 	}
 	return u, tx.Commit()
