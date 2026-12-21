@@ -260,8 +260,10 @@ describe('sharing a list', () => {
   const person = (userId: string, username: string, displayName: string, role = 'editor') => ({ userId, username, displayName, role });
 
   /** The server says there is a shared list. `role` is mine; `owner` is whoever owns it. */
-  async function sharedList(role: 'owner' | 'editor' | 'viewer', members: ReturnType<typeof person>[]) {
+  async function sharedList(role: 'owner' | 'editor' | 'viewer', membersOrFn: ReturnType<typeof person>[] | (() => ReturnType<typeof person>[])) {
     ui = await boot();
+    // Given as a function when the members include me, who is only known once the app is running.
+    const members = typeof membersOrFn === 'function' ? membersOrFn() : membersOrFn;
     const id = '11111111-1111-4111-8111-111111111111';
     const owner = role === 'owner' ? person(me().id, me().username, me().displayName, 'owner') : person('u-owner', 'olga', 'Olga', 'owner');
     ui.server.on('/api/sync/pull', () => ({
@@ -353,7 +355,7 @@ describe('sharing a list', () => {
   });
 
   it('a member sees who is on the list but cannot change it, and can leave', async () => {
-    const id = await sharedList('editor', [person(me().id, me().username, me().displayName, 'editor')]);
+    const id = await sharedList('editor', () => [person(me().id, me().username, me().displayName, 'editor')]);
     expect(ui.$('select[aria-label^="Access for"]')).toBeNull();
     expect(ui.$('input[aria-label="Username to share with"]')).toBeNull();
     expect(ui.$('.people .badge')).not.toBeNull();
@@ -370,7 +372,7 @@ describe('sharing a list', () => {
   });
 
   it('a viewer sees the list read-only', async () => {
-    await sharedList('viewer', [person(me().id, me().username, me().displayName, 'viewer')]);
+    await sharedList('viewer', () => [person(me().id, me().username, me().displayName, 'viewer')]);
     await ui.key(document.body, 'Escape');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await ui.settle();

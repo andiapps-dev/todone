@@ -25,6 +25,8 @@ STRIP=0; [ -z "$PREFIX" ] || STRIP="$(tr -cd / <<<"$PREFIX" | wc -c)"
 git -C "$REPO" archive "$TAG" "${PREFIX}web" | tar -x -C "$OLD" --strip-components="$STRIP"
 USERS="$(git -C "$REPO" show "$TAG:${PREFIX}test-web.sh" | grep -o -- '-users [^ ]*' | head -1 | cut -d' ' -f2 | tr -d '"')"
 USERS="${USERS%% *}"
+# Newer releases write the list as ${TEST_USERS:-sam,kim,...}: the list is the default after ":-".
+case "$USERS" in *':-'*) USERS="${USERS#*:-}"; USERS="${USERS%%\}*}" ;; esac
 FILES=()
 while IFS= read -r f; do FILES+=("tests/${f#"$OLD/web/tests/"}"); done < <(grep -rl TODONE_TEST_BASE "$OLD/web/tests" | sort)
 [ ${#FILES[@]} -gt 0 ] || { echo "no server-backed tests found in $TAG" >&2; exit 1; }

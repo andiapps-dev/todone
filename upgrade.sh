@@ -40,6 +40,8 @@ mkdir "$TMP/old"
 git -C "$REPO" archive "$TAG" ${PREFIX:+"$PREFIX"} | tar -x -C "$TMP/old" --strip-components="$STRIP"
 USERS="$(git -C "$REPO" show "$TAG:${PREFIX}test-web.sh" | grep -o -- '-users [^ ]*' | head -1 | cut -d' ' -f2 | tr -d '"')"
 USERS="${USERS%% *}"
+# Newer releases write the list as ${TEST_USERS:-sam,kim,...}: the list is the default after ":-".
+case "$USERS" in *':-'*) USERS="${USERS#*:-}"; USERS="${USERS%%\}*}" ;; esac
 (cd "$TMP/old" && go build -o "$TMP/old-testserver" ./cmd/testserver)
 go build -o "$TMP/new-testserver" ./cmd/testserver
 

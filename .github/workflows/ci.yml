@@ -89,7 +89,7 @@ jobs:
           check-latest: true
       - name: Run the previous release's client tests
         run: |
-          prev="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | head -1)"
+          prev="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | grep -vxF -f <(git tag --points-at HEAD) | head -1 || true)"
           if [ -z "$prev" ]; then echo "no earlier release to compare with"; exit 0; fi
           echo "previous release: $prev"
           ./skew.sh "$prev" .
@@ -111,7 +111,7 @@ jobs:
       - name: Upgrade from the previous release and from one ten releases back
         run: |
           for n in 1 10; do
-            tag="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | sed -n "${n}p")"
+            tag="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | grep -vxF -f <(git tag --points-at HEAD) | sed -n "${n}p" || true)"
             [ -n "$tag" ] || continue
             echo "::group::from $tag"
             ./upgrade.sh "$tag" .
