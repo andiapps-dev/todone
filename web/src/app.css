@@ -778,9 +778,14 @@ a.list-card:focus-visible, a.view-card:focus-visible { outline-offset: 2px; }
 
 
 /* People & use (components/Admin.svelte) */
-.admin-people { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.admin-people { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: stretch; }
+.admin-person { display: flex; flex-direction: column; margin: 0; }
 .admin-person.blocked { opacity: 0.7; }
 .admin-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.admin-rename { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.admin-rename input { flex: 1 1 140px; min-width: 0; }
+.admin-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: auto; padding-top: 16px; }
+.admin-actions .btn { width: 100%; justify-content: center; text-align: center; }
 .admin-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0 0; }
 .admin-facts dt { color: var(--dim); font-size: 0.85rem; }
 .admin-facts dd { margin: 0; overflow-wrap: anywhere; }

@@ -72,6 +72,12 @@ describe('changing my own password (a server that keeps passwords itself)', () =
   });
 });
 
+// A button on kim's card (the cards are in the order of who was last here, so a position would not do).
+const kimsButton = (label: string): HTMLButtonElement => {
+  const card = ui.$$('li.admin-person').find((li) => li.textContent!.includes('kim'))!;
+  return [...card.querySelectorAll('button')].find((b) => b.textContent === label)!;
+};
+
 describe('adding people on a server that keeps passwords', () => {
   const issued = { id: 'u-new', username: 'kim', link: 'https://todone.example/auth/link/abc', expiresInDays: 7 };
   async function page(local: boolean, users: AdminUser[], extra?: (s: typeof ui.server) => void) {
@@ -183,6 +189,72 @@ describe('adding people on a server that keeps passwords', () => {
     expect(ui.server.calls.find((c) => c.path === '/api/admin/users/u-kim/role')!.body).toEqual({ isAdmin: true });
     await ui.settle();
     expect(ui.find('button', 'Remove admin')).not.toBeNull();
+  });
+
+  it('changes the name shown for someone, and can cancel', async () => {
+    let shown = '';
+    await page(
+      true,
+      [user({ id: 'u-sam', username: 'sam', isAdmin: true, local: true, hasPassword: true }), user({ id: 'u-kim', username: 'kim', displayName: 'Kim', local: true, hasPassword: true })],
+      (s) => {
+        s.on('/api/admin/users/u-kim/name', (b) => {
+          shown = (b as { displayName: string }).displayName;
+          return { json: { displayName: shown } };
+        });
+        s.on('/api/admin/users', () => ({
+          json: { users: [user({ id: 'u-sam', username: 'sam', isAdmin: true, local: true, hasPassword: true }), user({ id: 'u-kim', username: 'kim', displayName: shown || 'Kim', local: true, hasPassword: true })] },
+        }));
+      },
+    );
+    const open = async () => ui.click(kimsButton('Change name'));
+    await open();
+    expect(ui.$<HTMLInputElement>('input[aria-label="Name for kim"]')!.value).toBe('Kim');
+    await ui.click(ui.find('button', 'Cancel'));
+    expect(ui.$('input[aria-label="Name for kim"]')).toBeNull();
+    expect(ui.server.calls.some((c) => c.path === '/api/admin/users/u-kim/name')).toBe(false);
+    await open();
+    const box = ui.$<HTMLInputElement>('input[aria-label="Name for kim"]')!;
+    await ui.type(box, '');
+    box.value = 'Kim Park';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    ui.$('form.admin-rename')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await ui.settle();
+    expect(ui.server.calls.find((c) => c.path === '/api/admin/users/u-kim/name')!.body).toEqual({ displayName: 'Kim Park' });
+    expect(ui.text()).toContain('Kim Park');
+    expect(ui.$('form.admin-rename')).toBeNull();
+  });
+
+  it('blocks and unblocks someone, never offering it for yourself', async () => {
+    let blocked = false;
+    const people = () => [user({ id: 'u-sam', username: 'sam', isAdmin: true, local: true, hasPassword: true }), user({ id: 'u-kim', username: 'kim', disabled: blocked, local: true, hasPassword: true })];
+    await page(true, people(), (s) => {
+      s.on('/api/admin/users/u-kim/revoke', () => ((blocked = true), { status: 204 }));
+      s.on('/api/admin/users/u-kim/restore', () => ((blocked = false), { status: 204 }));
+      s.on('/api/admin/users', () => ({ json: { users: people() } }));
+    });
+    expect(ui.$$('button').filter((b) => /^(Block|Unblock)$/.test(b.textContent!))).toHaveLength(1);
+    await ui.click(ui.find('button', 'Block'));
+    await ui.settle();
+    expect(ui.server.calls.some((c) => c.path === '/api/admin/users/u-kim/revoke')).toBe(true);
+    expect(ui.text()).toContain('blocked');
+    await ui.click(ui.find('button', 'Unblock'));
+    await ui.settle();
+    expect(ui.server.calls.some((c) => c.path === '/api/admin/users/u-kim/restore')).toBe(true);
+    expect(ui.find('button', 'Unblock')).toBeNull();
+  });
+
+  it('shows why a name or a block could not be saved', async () => {
+    await page(true, [user({ id: 'u-sam', username: 'sam', isAdmin: true, local: true }), user({ id: 'u-kim', username: 'kim', local: true })], (s) => {
+      s.on('/api/admin/users/u-kim/name', () => ({ status: 400, json: { error: 'that name is too long' } }));
+      s.on('/api/admin/users/u-kim/revoke', () => ({ status: 409, json: { error: 'database is down' } }));
+    });
+    await ui.click(kimsButton('Change name'));
+    ui.$('form.admin-rename')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await ui.settle();
+    expect(ui.$('[role="alert"]')!.textContent).toContain('too long');
+    await ui.click(ui.find('button', 'Cancel'));
+    await ui.click(ui.find('button', 'Block'));
+    expect(ui.$('[role="alert"]')!.textContent).toContain('database is down');
   });
 
   it('shows why a role could not be changed', async () => {

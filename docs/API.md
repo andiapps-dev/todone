@@ -43,6 +43,7 @@ form, `/auth/callback` does not exist, and these are added:
 | `POST /api/admin/people` | Admin: `{"username","displayName","isAdmin"}`. Makes an account with no password and returns `{"link","expiresInDays"}`. 409 if the name is taken. |
 | `POST /api/admin/users/{id}/link` | Admin: a fresh one-time link for a person (a reset if they have a password, an invitation if not). Cancels their older link. |
 | `PUT /api/admin/users/{id}/role` | Admin: `{"isAdmin"}`. The last admin cannot be demoted (409). |
+| `PUT /api/admin/users/{id}/name` | Admin: `{"displayName"}` (up to 60 characters; empty goes back to the username). Local accounts only. Returns `{"displayName"}`. |
 
 The admin routes answer 404 when an identity provider is in use. API keys work
 the same in both modes.

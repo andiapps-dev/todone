@@ -5,17 +5,26 @@ ToDone runs as two containers, the app and Postgres, started with one command.
 ## Quick start
 
 ```sh
-git clone https://github.com/andiapps-dev/todone && cd todone
-./setup.sh                 # writes .env with a random database password
+mkdir todone && cd todone
+base=https://raw.githubusercontent.com/andiapps-dev/todone/main
+curl -fsSLO $base/docker-compose.yml -O $base/.env.example -O $base/setup.sh
+chmod +x setup.sh
+./setup.sh                 # writes .env with random passwords and prints the admin sign-in
 docker compose up -d
-docker compose logs app    # prints a one-time SETUP link
 ```
 
-Open the link, choose the admin password, and you are in. It works at <http://localhost:8110> straight away. Set
-`ADMIN_PASSWORD` in `.env` before the first start to skip the link.
+Those three files are all you need; the app itself is the published image. To pin a release, use its tag in place of
+`main` in the address (for example `v1.31.5`) and set `TODONE_VERSION` in `.env` to match. To build from source instead,
+`git clone https://github.com/andiapps-dev/todone`, run the same two commands inside it, and add `--build`.
+
+Open <http://localhost:8110> and sign in as `admin` with the password `setup.sh` printed. It is also in `.env` as
+`ADMIN_PASSWORD`, and is only used the first time the server starts; change it under Settings. Without `setup.sh`
+(copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`), leave `ADMIN_PASSWORD` empty and the server prints a
+one-time link in `docker compose logs app` to choose the admin password.
 
 Add people on **People & use** (account menu): each gets a one-time link to choose a password. The same button resets
-a forgotten password. `ALLOW_SIGNUP=true` lets anyone who can reach the page make an account instead; people can then only find each other to share a list by typing a whole username.
+a forgotten password. There you can also change the name shown for someone, make them an admin, or block them (they are
+signed out everywhere and cannot sign in until unblocked; their lists stay). `ALLOW_SIGNUP=true` lets anyone who can reach the page make an account instead; people can then only find each other to share a list by typing a whole username.
 
 ## HTTPS and a reverse proxy
 

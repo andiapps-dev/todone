@@ -57,14 +57,17 @@ The complete list is in [docs/FEATURES.md](docs/FEATURES.md).
 You need Docker with Compose.
 
 ```sh
-git clone https://github.com/andiapps-dev/todone && cd todone
-./setup.sh                 # writes .env with a random database password
+mkdir todone && cd todone
+base=https://raw.githubusercontent.com/andiapps-dev/todone/main
+curl -fsSLO $base/docker-compose.yml -O $base/.env.example -O $base/setup.sh
+chmod +x setup.sh
+./setup.sh                 # writes .env with random passwords and prints the admin sign-in
 docker compose up -d
-docker compose logs app    # prints a one-time SETUP link for the admin password
 ```
 
-Open the link, choose a password, and you are in at <http://localhost:8110>. Add the rest of the family on
-**People & use** in the account menu: each gets a one-time link to choose their own password.
+Open <http://localhost:8110> and sign in as `admin` with the password `setup.sh` printed (it is also in `.env`).
+Add the rest of the family on **People & use** in the account menu: each gets a one-time link to choose their own
+password. You do not need to clone the repository to run ToDone; clone it to build from source or to contribute.
 
 Phones can only install the app and receive reminders over HTTPS, so for real use put a reverse proxy (Caddy, nginx,
 Traefik) in front of port 8110. [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) has the configs, settings, backup and upgrades.

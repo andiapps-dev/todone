@@ -72,7 +72,14 @@ jobs:
           TODONE_VERSION=ci docker compose build
           docker compose up -d --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:8110/readyz
-          docker compose logs app | grep -q "SETUP: open this link"
+          # setup.sh made an admin password: it must sign in (the form needs the cookie and the same value in the form)
+          pw=$(sed -n 's/^ADMIN_PASSWORD=//p' .env)
+          curl -fsS -c jar http://127.0.0.1:8110/auth/login >/dev/null
+          csrf=$(awk '$6=="todone_csrf"{print $7}' jar)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b jar --data-urlencode username=admin --data-urlencode "password=$pw" --data-urlencode "csrf=$csrf" http://127.0.0.1:8110/auth/login)
+          echo "sign-in answered $code"
+          test "$code" = 303 -o "$code" = 302
+          if curl -s -o /dev/null -w '%{http_code}' -b jar --data-urlencode username=admin --data-urlencode password=wrong-password-1 --data-urlencode "csrf=$csrf" http://127.0.0.1:8110/auth/login | grep -qE '^30'; then echo "a wrong password signed in"; exit 1; fi
           docker compose down -v
 
   # Real browser engines (WebKit as Safari, Chromium as Chrome and Android). Slow, so not on every pull request.

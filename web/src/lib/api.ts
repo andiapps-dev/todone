@@ -274,6 +274,11 @@ export class Api {
   adminLink = (id: string) => this.call<AccountLink>('POST', `/api/admin/users/${id}/link`);
   /** Local sign-in, administrators only: make someone an admin, or not. */
   adminSetRole = (id: string, isAdmin: boolean) => this.call<void>('PUT', `/api/admin/users/${id}/role`, { isAdmin });
+  /** Local sign-in, administrators only: change the name shown for someone (empty goes back to their username). */
+  /** Administrators only: sign someone out everywhere and stop them signing in, or let them back. Their data stays. */
+  adminRevoke = (id: string) => this.call<void>('POST', `/api/admin/users/${id}/revoke`);
+  adminRestore = (id: string) => this.call<void>('POST', `/api/admin/users/${id}/restore`);
+  adminSetName = (id: string, displayName: string) => this.call<{ displayName: string }>('PUT', `/api/admin/users/${id}/name`, { displayName });
   async push(changes: Change[]): Promise<ChangeResult[]> {
     return (await this.call<{ results: ChangeResult[] }>('POST', '/api/sync/push', { changes })).results;
   }

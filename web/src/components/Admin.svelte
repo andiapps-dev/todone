@@ -77,6 +77,33 @@
       formError = (e as Error).message;
     }
   }
+  async function setBlocked(u: AdminUser, block: boolean): Promise<void> {
+    formError = '';
+    try {
+      await (block ? app.api!.adminRevoke(u.id) : app.api!.adminRestore(u.id));
+      await load();
+    } catch (e) {
+      formError = (e as Error).message;
+    }
+  }
+  // Changing the name shown for someone: the box replaces their name until it is saved or cancelled.
+  let renaming = $state<string | null>(null);
+  let nameDraft = $state('');
+  function startRename(u: AdminUser): void {
+    renaming = u.id;
+    nameDraft = u.displayName || u.username;
+  }
+  async function saveName(ev: SubmitEvent, u: AdminUser): Promise<void> {
+    ev.preventDefault();
+    formError = '';
+    try {
+      await app.api!.adminSetName(u.id, nameDraft);
+      renaming = null;
+      await load();
+    } catch (e) {
+      formError = (e as Error).message;
+    }
+  }
   async function copyLink(): Promise<void> {
     try {
       await navigator.clipboard.writeText(issued!.link);
@@ -149,12 +176,20 @@
     {#each sorted as u (u.id)}
       {@const n = notificationState(u)}
       <li class="card admin-person" class:blocked={u.disabled}>
-        <div class="admin-head">
-          <b>{u.displayName || u.username}</b>
-          <span class="dim small">{u.username}</span>
-          {#if u.isAdmin}<span class="badge">admin</span>{/if}
-          {#if u.disabled}<span class="badge bad">blocked</span>{/if}
-        </div>
+        {#if renaming === u.id}
+          <form class="admin-rename" onsubmit={(ev) => saveName(ev, u)}>
+            <input aria-label="Name for {u.username}" bind:value={nameDraft} maxlength="60" autocomplete="off" />
+            <button class="btn primary" type="submit">Save</button>
+            <button class="btn" type="button" onclick={() => (renaming = null)}>Cancel</button>
+          </form>
+        {:else}
+          <div class="admin-head">
+            <b>{u.displayName || u.username}</b>
+            <span class="dim small">{u.username}</span>
+            {#if u.isAdmin}<span class="badge">admin</span>{/if}
+            {#if u.disabled}<span class="badge bad">blocked</span>{/if}
+          </div>
+        {/if}
         <dl class="admin-facts">
           <dt>Last used</dt><dd>{ago(u.lastSeenAt, app.nowMs)}</dd>
           <dt>Notifications</dt><dd class:bad={!n.ok}>{n.text}</dd>
@@ -162,14 +197,18 @@
           <dt>Lists</dt><dd>{plural(u.lists, 'list')} owned{u.tokens > 0 ? `, ${plural(u.tokens, 'connected app')}` : ''}</dd>
           <dt>Joined</dt><dd>{joined(u.createdAt)}</dd>
         </dl>
-        {#if u.local}
-          <div class="row-actions">
+        <div class="admin-actions">
+          {#if u.local}
+            <button class="btn" type="button" onclick={() => startRename(u)}>Change name</button>
             <button class="btn" type="button" onclick={() => newLink(u)}>{u.hasPassword ? 'Reset password' : 'New sign-in link'}</button>
             {#if u.id !== app.user?.id}
               <button class="btn" type="button" onclick={() => setRole(u, !u.isAdmin)}>{u.isAdmin ? 'Remove admin' : 'Make admin'}</button>
             {/if}
-          </div>
-        {/if}
+          {/if}
+          {#if u.id !== app.user?.id}
+            <button class="btn" class:danger={!u.disabled} type="button" onclick={() => setBlocked(u, !u.disabled)}>{u.disabled ? 'Unblock' : 'Block'}</button>
+          {/if}
+        </div>
       </li>
     {/each}
   </ul>

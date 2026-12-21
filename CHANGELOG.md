@@ -5,6 +5,15 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.32.0] — 2026-12-20 — A simpler first start, and a tidier People page
+
+The first two are for servers using `AUTH_MODE=local`; blocking works everywhere.
+
+- **Sign in the first time without digging in the logs.** `./setup.sh` now makes a password for the first administrator and prints it, along with the username (`admin`). It is also in `.env`, and only used the first time the server starts.
+- **Run it without cloning.** The README and self-hosting guide now fetch the three files you need (the compose file, `.env.example` and `setup.sh`), since the app itself is the published image.
+- **People & use: change a person's name, and block or unblock them.** An admin can change the name shown for anyone with a local account (up to 60 characters; empty goes back to the username). Block signs someone out everywhere and stops them signing in, and keeps their lists; Unblock lets them back. You cannot block yourself.
+- **People & use is tidier.** Each person's buttons now sit along the bottom of their card, in matching columns.
+
 ## [1.31.5] — 2026-12-20 — The first version with the new screenshots
 
 Nothing changes in the app. Release plumbing only.

@@ -1,5 +1,5 @@
 # ToDone with its own Postgres. First time:   ./setup.sh && docker compose up -d
-# Then open the address setup.sh printed and follow the link in `docker compose logs app` to choose the admin password.
+# Then open the address setup.sh printed and sign in with the admin password it printed (also ADMIN_PASSWORD in .env).
 # Every setting is in .env (see .env.example); nothing else needs editing.
 # For HTTPS, put a reverse proxy in front of port 8110 (docs/SELF-HOSTING.md).
 

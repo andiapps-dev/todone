@@ -395,7 +395,7 @@ func TestLocalAdminRoutes(t *testing.T) {
 	admin := e.adminPerson("boss")
 	member := e.signIn("mia")
 
-	for _, c := range [][2]string{{"POST", "/api/admin/people"}, {"POST", "/api/admin/users/" + member.user.ID + "/link"}, {"PUT", "/api/admin/users/" + member.user.ID + "/role"}} {
+	for _, c := range [][2]string{{"POST", "/api/admin/people"}, {"POST", "/api/admin/users/" + member.user.ID + "/link"}, {"PUT", "/api/admin/users/" + member.user.ID + "/role"}, {"PUT", "/api/admin/users/" + member.user.ID + "/name"}} {
 		if r := member.do(c[0], c[1], map[string]any{}); r.code != 403 {
 			t.Fatalf("%s %s as a member: %d", c[0], c[1], r.code)
 		}
@@ -473,13 +473,64 @@ func TestLocalAdminRoleKeepsOneAdmin(t *testing.T) {
 	}
 }
 
+func TestLocalAdminRenamesAPerson(t *testing.T) {
+	e := localEnv(t)
+	admin := e.adminPerson("boss")
+	member := e.signIn("mia") // signs in elsewhere: its name is not ours to change
+	lee := addLocal(t, "lee", goodPass, false)
+
+	name := func(id string, body any) resp { return admin.do("PUT", "/api/admin/users/"+id+"/name", body) }
+	shown := func() string {
+		var list struct {
+			Users []struct{ ID, DisplayName string }
+		}
+		admin.do("GET", "/api/admin/users", nil).json(t, &list)
+		for _, u := range list.Users {
+			if u.ID == lee.ID {
+				return u.DisplayName
+			}
+		}
+		return "?"
+	}
+	if r := (&person{e: e, user: lee}).do("PUT", "/api/admin/users/"+lee.ID+"/name", map[string]any{"displayName": "x"}); r.code != 401 && r.code != 403 {
+		t.Fatalf("a person without a session renamed someone: %d", r.code)
+	}
+	if r := member.do("PUT", "/api/admin/users/"+lee.ID+"/name", map[string]any{"displayName": "Mine"}); r.code != 403 {
+		t.Fatalf("a member renamed someone: %d", r.code)
+	}
+	if r := name(lee.ID, map[string]any{"displayName": "  Lee Park "}); r.code != 200 || shown() != "Lee Park" {
+		t.Fatalf("rename: %d %s, shown %q", r.code, r.body, shown())
+	}
+	if r := name(lee.ID, map[string]any{"displayName": ""}); r.code != 200 || shown() != "lee" {
+		t.Fatalf("an empty name goes back to the username: %d, shown %q", r.code, shown())
+	}
+	if r := name(lee.ID, map[string]any{"displayName": strings.Repeat("n", 61)}); r.code != 400 {
+		t.Fatalf("long name: %d", r.code)
+	}
+	if r := name(lee.ID, map[string]any{"displayName": "x", "surprise": 1}); r.code != 400 {
+		t.Fatalf("unknown field: %d", r.code)
+	}
+	if r := name("not-an-id", map[string]any{"displayName": "x"}); r.code != 400 {
+		t.Fatalf("bad id: %d", r.code)
+	}
+	if r := name(newTestID(), map[string]any{"displayName": "x"}); r.code != 404 {
+		t.Fatalf("unknown id: %d", r.code)
+	}
+	if r := name(member.user.ID, map[string]any{"displayName": "x"}); r.code != 404 {
+		t.Fatalf("someone who signs in elsewhere: %d", r.code)
+	}
+	if shown() != "lee" {
+		t.Fatalf("failed renames changed the name to %q", shown())
+	}
+}
+
 func TestLocalAdminRoutesAreOffWithAnIdentityProvider(t *testing.T) {
 	e := newEnv(t)
 	admin := e.signIn("boss")
 	if _, err := rawDB.Exec(`UPDATE users SET is_admin=true WHERE id=$1`, admin.user.ID); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range [][2]string{{"POST", "/api/admin/people"}, {"POST", "/api/admin/users/" + admin.user.ID + "/link"}, {"PUT", "/api/admin/users/" + admin.user.ID + "/role"}} {
+	for _, c := range [][2]string{{"POST", "/api/admin/people"}, {"POST", "/api/admin/users/" + admin.user.ID + "/link"}, {"PUT", "/api/admin/users/" + admin.user.ID + "/role"}, {"PUT", "/api/admin/users/" + admin.user.ID + "/name"}} {
 		if r := admin.do(c[0], c[1], map[string]any{}); r.code != 404 {
 			t.Fatalf("%s %s: %d", c[0], c[1], r.code)
 		}

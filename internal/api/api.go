@@ -214,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 	admin("POST /api/admin/people", s.localOnly(s.adminAddPerson))
 	admin("POST /api/admin/users/{id}/link", s.localOnly(s.adminResetLink))
 	admin("PUT /api/admin/users/{id}/role", s.localOnly(s.adminSetRole))
+	admin("PUT /api/admin/users/{id}/name", s.localOnly(s.adminSetName))
 	api("POST /api/me/password", s.auth.ChangePassword)
 	api("GET /api/tasks/{id}/history", s.taskHistory)
 	api("GET /api/conflicts", s.conflicts)

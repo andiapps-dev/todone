@@ -112,3 +112,36 @@ func (s *Server) adminSetRole(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
+
+// adminSetName changes the name shown for a local person. An empty name goes back to the username.
+func (s *Server) adminSetName(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !merge.ValidID(id) {
+		writeErr(w, http.StatusBadRequest, "bad user id")
+		return
+	}
+	var in struct {
+		DisplayName string `json:"displayName"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	lu, err := s.store.LocalUserByID(r.Context(), id)
+	if err != nil {
+		storeErr(w, err)
+		return
+	}
+	name := strings.TrimSpace(in.DisplayName)
+	if name == "" {
+		name = lu.Username
+	}
+	if len([]rune(name)) > 60 {
+		writeErr(w, http.StatusBadRequest, "that name is too long")
+		return
+	}
+	if err := s.store.SetLocalDisplayName(r.Context(), id, name); err != nil {
+		storeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"displayName": name})
+}

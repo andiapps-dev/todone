@@ -250,3 +250,15 @@ func (s *Store) SetLocalAdmin(ctx context.Context, userID string, admin bool) er
 	}
 	return tx.Commit()
 }
+
+// SetLocalDisplayName changes the name shown for a local account (the username does not change).
+func (s *Store) SetLocalDisplayName(ctx context.Context, userID, name string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET display_name=$2 WHERE id=$1 AND local`, userID, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
