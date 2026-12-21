@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.32.3] — 2026-12-21 — Proof of where the image and apps came from
+
+Nothing changes in the server or the web app.
+
+- **Each release's image and APKs come with a signed build record.** The Docker image carries its build provenance and a list of what is inside it (an SBOM), and GitHub holds a signed attestation for the image and for each APK: `gh attestation verify oci://ghcr.io/andiapps-dev/todone:<version> --repo andiapps-dev/todone`.
+- **A steadier test suite.** Tests that run against a real server no longer share test users, which made a few of them fail now and then.
+
 ## [1.32.2] — 2026-12-20 — Android and Wear OS apps on each release
 
 Nothing changes in the server or the web app.

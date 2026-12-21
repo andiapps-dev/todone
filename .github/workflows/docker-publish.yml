@@ -38,6 +38,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # to sign the build's provenance
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -54,13 +56,25 @@ jobs:
             type=raw,value=latest
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+      # provenance and sbom make the build record and the list of what is inside the image, stored next to it in the
+      # registry (docker buildx imagetools inspect --format '{{json .Provenance}}' / '{{json .SBOM}}').
       - uses: docker/build-push-action@v7
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          provenance: mode=max
+          sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      # A signed statement, from GitHub, that this digest was built by this workflow from this commit. Check it with
+      # gh attestation verify oci://ghcr.io/<owner>/todone:<version> --repo <owner>/todone
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
   # The phone and watch apps, built the same way ./android/build.sh builds them. Both must be signed with the same key
   # (they share a certificate), and Android only installs an update signed by the key of the app it replaces, so the key
@@ -70,6 +84,10 @@ jobs:
   android:
     needs: ci
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - name: Restore the signing key
@@ -101,6 +119,11 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "apks/todone-$version.apk"
           cp android/wear/build/outputs/apk/release/wear-release.apk "apks/todone-wear-$version.apk"
           ( cd apks && sha256sum *.apk > SHA256SUMS )
+      # Same kind of statement for the APKs: gh attestation verify todone-<version>.apk --repo <owner>/todone
+      - uses: actions/attest-build-provenance@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          subject-path: apks/*.apk
       - uses: actions/upload-artifact@v7
         if: steps.key.outputs.present == 'true'
         with:

@@ -86,11 +86,11 @@ live_('changes that cannot be saved', () => {
 
   /** Sam's list, shared with Kim, who has it and is now offline. */
   async function shared(role = 'editor') {
-    const sam = await open('sam');
-    const kim = await open('kim');
+    const sam = await open('sol');
+    const kim = await open('sky');
     const list = sam.e.createList('Shared');
     await sam.e.sync();
-    await sam.api.share(list, 'kim', role as 'editor');
+    await sam.api.share(list, 'sky', role as 'editor');
     await kim.e.sync();
     kim.net.offline = true;
     return { sam, kim, list };
@@ -100,7 +100,7 @@ live_('changes that cannot be saved', () => {
     const { sam, kim, list } = await shared();
     const task = kim.e.addTask(list, 'written on the train')!;
     kim.e.setDescription(task, 'with a long note');
-    await sam.api.unshare(list, USERS.kim.id);
+    await sam.api.unshare(list, USERS.sky.id);
     kim.net.offline = false;
     await kim.e.sync();
     expect(kim.e.status.pending).toBe(0);
@@ -112,7 +112,7 @@ live_('changes that cannot be saved', () => {
   it('keeps it when the person can now only view', async () => {
     const { sam, kim, list } = await shared();
     kim.e.addTask(list, 'too late');
-    await sam.api.share(list, 'kim', 'viewer');
+    await sam.api.share(list, 'sky', 'viewer');
     kim.net.offline = false;
     await kim.e.sync();
     expect(kim.e.unsaved()).toEqual([expect.objectContaining({ what: 'New task “too late”', why: expect.stringContaining('not allowed') })]);
@@ -121,25 +121,25 @@ live_('changes that cannot be saved', () => {
   it('still has it after the app is closed, until dismissed', async () => {
     const { sam, kim, list } = await shared();
     kim.e.addTask(list, 'remember me');
-    await sam.api.unshare(list, USERS.kim.id);
+    await sam.api.unshare(list, USERS.sky.id);
     kim.net.offline = false;
     await kim.e.sync();
     for (const e of live.splice(0)) e.close();
-    const again = await open('kim', kim.db);
+    const again = await open('sky', kim.db);
     expect(again.e.unsaved().map((u) => u.text)).toEqual([['remember me']]);
     again.e.dismissUnsaved(again.e.unsaved().map((u) => u.id));
     expect(again.e.unsaved()).toEqual([]);
     await again.e.flush();
     again.e.close();
     live.pop();
-    expect((await open('kim', kim.db)).e.unsaved()).toEqual([]);
+    expect((await open('sky', kim.db)).e.unsaved()).toEqual([]);
   });
 
   it('shows in another window of the app too', async () => {
     const { sam, kim, list } = await shared();
-    const other = await open('kim', kim.db);
+    const other = await open('sky', kim.db);
     kim.e.addTask(list, 'seen in both');
-    await sam.api.unshare(list, USERS.kim.id);
+    await sam.api.unshare(list, USERS.sky.id);
     kim.net.offline = false;
     await kim.e.sync();
     await vi.waitFor(() => expect(other.e.unsaved().map((u) => u.text)).toEqual([['seen in both']]));
@@ -151,7 +151,7 @@ live_('changes that cannot be saved', () => {
     kim.api.pull = async (cursors) => {
       kim.api.pull = real;
       kim.e.addTask(list, 'typed while syncing');
-      await sam.api.unshare(list, USERS.kim.id);
+      await sam.api.unshare(list, USERS.sky.id);
       return real(cursors);
     };
     kim.net.offline = false;
@@ -170,7 +170,7 @@ live_('changes that cannot be saved', () => {
   it(`keeps no more than ${UNSAVED_MAX}, the latest`, async () => {
     const { sam, kim, list } = await shared();
     for (let i = 0; i < UNSAVED_MAX + 5; i++) kim.e.addTask(list, `task ${i}`, { index: -1 });
-    await sam.api.unshare(list, USERS.kim.id);
+    await sam.api.unshare(list, USERS.sky.id);
     kim.net.offline = false;
     await kim.e.sync();
     await kim.e.flush();
@@ -183,15 +183,15 @@ live_('changes that cannot be saved', () => {
 live_('when the sign-in has run out', () => {
   it('keeps the unsent changes and sends them after signing in again', async () => {
     const db = `expired-${process.pid}-${Date.now()}`;
-    const session = { token: USERS.sam.token };
+    const session = { token: USERS.sol.token };
     const api = new Api({ base: BASE, fetch: (url, init) => fetch(url, { ...init, headers: { ...(init?.headers as Record<string, string>), Cookie: `todone_session=${session.token}` } }) });
-    const e = await Engine.open({ api, dbName: db, userId: USERS.sam.id });
+    const e = await Engine.open({ api, dbName: db, userId: USERS.sol.id });
     live.push(e);
     session.token = 'expired';
     const list = e.createList('Typed while signed out');
     await e.sync();
     expect([e.status.state, e.status.pending > 0, e.unsaved()]).toEqual(['signedOut', true, []]);
-    session.token = USERS.sam.token;
+    session.token = USERS.sol.token;
     await e.sync();
     expect([e.status.state, e.status.pending]).toEqual(['idle', 0]);
     expect(e.listIds()).toContain(list);

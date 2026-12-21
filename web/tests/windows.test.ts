@@ -23,7 +23,7 @@ async function open(db = dbName()): Promise<Win> {
   const net = { offline: false, pushing: 0, most: 0 };
   const api = new Api({
     base: BASE,
-    headers: { Cookie: `todone_session=${USERS.sam.token}` },
+    headers: { Cookie: `todone_session=${USERS.wes.token}` },
     fetch: async (url, init) => {
       if (net.offline) throw new TypeError('offline');
       const push = String(url).endsWith('/api/sync/push');
@@ -35,7 +35,7 @@ async function open(db = dbName()): Promise<Win> {
       }
     },
   });
-  const e = await Engine.open({ api, dbName: db, userId: USERS.sam.id });
+  const e = await Engine.open({ api, dbName: db, userId: USERS.wes.id });
   live.push(e);
   return { e, net, db };
 }

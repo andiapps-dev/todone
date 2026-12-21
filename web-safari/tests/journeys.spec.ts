@@ -50,6 +50,8 @@ test('keeps what was typed offline and sends it on reconnect', async ({ page, co
 test('opens with no network after one visit, with what was added', async ({ page, context }) => {
   const kept = unique('kept');
   await newList(page, [kept]);
+  // Sent to the server means it was written on this device first, so the reload below cannot race the save to disk.
+  await expect.poll(() => serverTitles(page), { timeout: 20_000 }).toContain(kept);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await page.reload(); // now under the service worker
   await expect(row(page, kept)).toBeVisible();
