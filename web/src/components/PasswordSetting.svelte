@@ -36,11 +36,11 @@
   <form class="stack-left" onsubmit={save}>
     <input type="text" autocomplete="username" value={app.user?.username ?? ''} hidden readonly />
     <label class="notes-label" for="pw-current">Current password</label>
-    <input id="pw-current" type="password" autocomplete="current-password" bind:value={current} required />
+    <input class="pref-input" id="pw-current" type="password" autocomplete="current-password" bind:value={current} required />
     <label class="notes-label" for="pw-new">New password</label>
-    <input id="pw-new" type="password" autocomplete="new-password" bind:value={next} minlength="10" required />
+    <input class="pref-input" id="pw-new" type="password" autocomplete="new-password" bind:value={next} minlength="10" required />
     <label class="notes-label" for="pw-again">New password again</label>
-    <input id="pw-again" type="password" autocomplete="new-password" bind:value={again} minlength="10" required />
+    <input class="pref-input" id="pw-again" type="password" autocomplete="new-password" bind:value={again} minlength="10" required />
     <p class="dim small">At least 10 characters. Your other devices are signed out when you change it.</p>
     {#if error}<p class="bad" role="alert">{error}</p>{/if}
     {#if done}<p role="status">Password changed.</p>{/if}

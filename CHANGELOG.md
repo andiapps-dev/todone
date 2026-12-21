@@ -5,6 +5,14 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.31.1] — 2026-12-20 — The published repository builds
+
+Found by the first run of the public repository's checks. Nothing changes for a server that is already running.
+
+- **The Docker image can be built from the public repository.** The `Dockerfile` was left out of the published files, so `docker compose up` from a clone failed at the build step. It is there now.
+- **Security fixes in a library the OpenID Connect sign-in uses** (go-jose, 3 reported denial-of-service problems in parsing sign-in tokens), updated to a fixed version. Servers using `AUTH_MODE=local` never ran that code.
+- **Password fields in Settings are big enough to tap** on a phone (they were 28 pixels tall; the rest of the app uses 44).
+
 ## [1.31.0] — 2026-12-20 — Run your own ToDone: local accounts and one-command self-hosting
 
 The first release published as open source (MIT). Nothing changes for an existing server: `AUTH_MODE` defaults to `oidc`, as before.
