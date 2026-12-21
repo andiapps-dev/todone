@@ -5,6 +5,12 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.32.2] — 2026-12-20 — Android and Wear OS apps on each release
+
+Nothing changes in the server or the web app.
+
+- **The phone and watch apps are built and attached to every release.** Each release page has `todone-<version>.apk` and `todone-wear-<version>.apk` with a `SHA256SUMS` file, built from the tagged source with their unit tests run first. They are signed with the project's key, so one release installs over the one before; an APK you build yourself has its own key and cannot update them.
+
 ## [1.32.1] — 2026-12-20 — Security fixes, and a page called Users
 
 - **The page is now called Users** (it was People & use), so it is not confused with the People sheet that shows who a list is shared with.

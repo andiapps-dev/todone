@@ -9,7 +9,7 @@ add voice, the Android share sheet ("Share → ToDone") and a watch tile.
 
 ## Building
 
-There is no store listing or published APK yet. Build from source; the only requirement is Docker.
+Each [GitHub release](https://github.com/andiapps-dev/todone/releases) has the phone and watch APKs (`todone-<version>.apk`, `todone-wear-<version>.apk`, with a `SHA256SUMS` file). They are signed with the project's key, so a later release installs over an earlier one. There is no store listing. To build your own, the only requirement is Docker.
 
 ```
 ./build.sh            # release build: the phone APK and the watch APK
@@ -17,7 +17,7 @@ There is no store listing or published APK yet. Build from source; the only requ
 ```
 
 The APKs are under `app/build/outputs/apk/<variant>/` and `wear/build/outputs/apk/<variant>/`. Both variants are signed with
-a debug key that Gradle creates in `android/.android/`, so an APK you build is for your own devices. Keep that folder if you
+a debug key that Gradle creates in `android/.android/`, so an APK you build is for your own devices and cannot update the one from a release (or the other way round): pick one source for a device. Keep that folder if you
 want later builds to install over earlier ones. Android refuses an update signed by a different key.
 
 ## Installing

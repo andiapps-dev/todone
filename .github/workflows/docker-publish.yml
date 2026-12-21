@@ -62,13 +62,64 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
+  # The phone and watch apps, built the same way ./android/build.sh builds them. Both must be signed with the same key
+  # (they share a certificate), and Android only installs an update signed by the key of the app it replaces, so the key
+  # is the one the apps on our devices already have, kept as the repository secret ANDROID_DEBUG_KEYSTORE_B64
+  # (base64 of android/.android/debug.keystore). Without it nothing is built here: a throwaway key would make APKs that
+  # cannot update the installed ones.
+  android:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore the signing key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 is not set, so the Android apps were not built for this release."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p android/.android
+          printf '%s' "$KEYSTORE" | base64 -d > android/.android/debug.keystore
+          echo "present=true" >> "$GITHUB_OUTPUT"
+      - name: Build both apps and run their unit tests
+        if: steps.key.outputs.present == 'true'
+        working-directory: android
+        run: |
+          docker build -t todone-android-build .
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/workspace -w /workspace \
+            -e HOME=/workspace -e GRADLE_USER_HOME=/workspace/.gradle-home \
+            todone-android-build ./gradlew --no-daemon assembleRelease testDebugUnitTest
+      - name: Name the APKs
+        if: steps.key.outputs.present == 'true'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir apks
+          cp android/app/build/outputs/apk/release/app-release.apk "apks/todone-$version.apk"
+          cp android/wear/build/outputs/apk/release/wear-release.apk "apks/todone-wear-$version.apk"
+          ( cd apks && sha256sum *.apk > SHA256SUMS )
+      - uses: actions/upload-artifact@v7
+        if: steps.key.outputs.present == 'true'
+        with:
+          name: android-apks
+          path: apks/*
+          if-no-files-found: error
+
   release:
-    needs: build-and-push
+    needs: [build-and-push, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        continue-on-error: true # none when the signing key is not set
+        with:
+          name: android-apks
+          path: apks
       - name: Extract this version's CHANGELOG section
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -88,3 +139,5 @@ jobs:
         with:
           body_path: release-notes.md
           generate_release_notes: true
+          files: apks/*
+          fail_on_unmatched_files: false

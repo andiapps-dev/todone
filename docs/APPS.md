@@ -29,7 +29,7 @@ When a newer version is available the extension says so. Download it again, repl
 
 ## Android voice app and watch
 
-Built from source for now, see [android/README.md](../android/README.md). On Android the app also adds ToDone to the share
+Download the APKs from the latest [release](https://github.com/andiapps-dev/todone/releases), or build them from source; see [android/README.md](../android/README.md). On Android the app also adds ToDone to the share
 sheet, so "Share → ToDone" from any app saves a link as a task.
 
 ## Command line and scripts
