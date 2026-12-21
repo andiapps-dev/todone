@@ -168,10 +168,15 @@ no longer called by a workflow, or if a new script is called by nothing.
 | Sign-in mutation testing | weekly (Sunday), and by hand |
 | Release rehearsal (Android build, notes) | monthly, and by hand before a release |
 
-Gaps to know about: CI cannot stop a push to `main` that fails (there is no branch ruleset requiring the checks; a red
+`./check.sh --ci-like` also runs what only CI used to: the last release's web app against this server, an upgrade from
+it, and one random-order run (`TAGS_REPO` names a repository that has the release tags). `./audit.sh` (in `check.sh`) runs the
+same vulnerability checks as the Security workflow, because those depend on today's advisory list: the same commit can
+pass one day and fail the next.
+
+Gaps to know about: CI cannot stop a push to `main` that fails (the rulesets forbid force-pushes and deleting `main` and moving release tags, but do not require the checks, so a red
 run is only visible, though it does stop the release); a scheduled workflow stops if the repository is inactive for 60 days
-and its failure is only an email to the maintainer; and the version-skew and upgrade checks need release tags, so they
-run only in CI, not in the local `check.sh`.
+and its failure is only an email to the maintainer; and the version-skew and upgrade checks need release tags, so plain `check.sh` leaves
+them to CI (`--ci-like` runs them).
 
 **Retries are reported.** The browser suite retries a failing test twice on GitHub's slow runners. `flaky-report.sh`
 lists any test that failed and then passed (a warning annotation, a job summary, and a list at the end of `safari.sh`'s

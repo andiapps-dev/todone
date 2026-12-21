@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.32.6] — 2026-12-21 — Checks that catch more before a release
+
+Nothing changes in the server or the web app.
+
+- **The test tools were updated for a security advisory.** A newly published weakness in a library used only to run the web tests (`jsdom`, through `parse5`) made the security check fail. It is not part of ToDone itself, and the shipped server and app were never affected; the library is now on a fixed version.
+- **More of the release checks run before anything is pushed.** The vulnerability checks, the previous release's web app against the new server, an upgrade from the previous release's data, and a run with the tests in random order can now all be run locally (`./check.sh --ci-like`), so problems show up before a release is tagged rather than after. See docs/TESTING.md.
+
 ## [1.32.5] — 2026-12-21 — A repeat can no longer run off the end of the calendar
 
 - **A repeat can no longer run off the end of the calendar.** A task due 9999-12-31 that repeated daily was given the next due date "10000-01-01", which nothing could read. The repeat now simply ends. Found by the new fuzz tests, which feed the date, repeat and voice parsers arbitrary text.

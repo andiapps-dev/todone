@@ -3,7 +3,10 @@
 # browser suite, shellcheck/actionlint and a short fuzz. The rest of what CI runs (previous-release client, upgrade, random
 # order) needs release tags or a long time, and runs there. It takes about as long as the slowest of the three.
 #
-#   ./check.sh
+#   ./check.sh             what a release needs, in about five minutes
+#   ./check.sh --ci-like   also what only CI ran before: the last release's web app against this server (skew.sh), an upgrade
+#                          from it (upgrade.sh) and one random-order run (shuffle.sh). They need release tags: TAGS_REPO is a
+#                          repository that has them (default: this one); the newest tag there is the 'last release'.
 #
 # Each step's output is in coverage/check-<step>.log. Exits 1 if any step fails.
 # Needs what the steps need: sudo docker (override with DOCKER=docker), Go and /usr/bin/google-chrome.
@@ -49,17 +52,18 @@ step() {
 }
 
 began=$SECONDS
-echo "running coverage, the type check, the browser suite, lint and a short fuzz ..."
+echo "running coverage, the type check, the browser suite, lint, a short fuzz and the vulnerability audit ..."
 step format sh -c 'test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }'
 step coverage ./coverage.sh
 step types ./web.sh npm run check
 step browser env E2E_SKIP_BUILD=1 ./e2e.sh
 step lint ./lint.sh
 step fuzz ./fuzz.sh 5
+step audit ./audit.sh
 wait
 
 failed=0
-for name in format coverage types browser lint fuzz; do
+for name in format coverage types browser lint fuzz audit; do
   rc=1 took="?"
   [ -f "coverage/check-$name.rc" ] && read -r rc took <"coverage/check-$name.rc"
   if [ "$rc" = 0 ]; then
@@ -72,6 +76,24 @@ for name in format coverage types browser lint fuzz; do
 done
 grep -E "total:|Total:" coverage/check-coverage.log
 echo "took $((SECONDS - began))s"
+if [ "${1:-}" = "--ci-like" ]; then
+  # After the parallel steps: these start servers on the same ports as the web tests.
+  repo="${TAGS_REPO:-.}"
+  last="$(git -C "$repo" tag --list 'v*' --sort=-v:refname | head -1)"
+  if [ -z "$last" ]; then
+    echo "  SKIPPED skew, upgrade: no release tag in $repo"
+  else
+    for check in "skew.sh $last $repo" "upgrade.sh $last $repo" "shuffle.sh"; do
+      if ./${check} >"coverage/check-${check%% *}.log" 2>&1; then
+        echo "  ok      ${check%% *} (against $last)"
+      else
+        failed=1
+        echo "  FAILED  ${check%% *}, last lines of coverage/check-${check%% *}.log:"
+        tail -n 25 "coverage/check-${check%% *}.log" | sed 's/^/          /'
+      fi
+    done
+  fi
+fi
 # Last, so it is what is read: the verdict on all three (each suite's log has a RESULT line of its own).
 if [ "$failed" = 0 ]; then echo "RESULT: all checks passed"; else echo "RESULT: CHECKS FAILED (see FAILED above)"; fi
 exit $failed

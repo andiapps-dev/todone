@@ -109,6 +109,8 @@ describe('resizing the lists panel', () => {
   it('follows the pointer while dragging', async () => {
     await twoLists();
     const h = handle();
+    // jsdom 31 refuses to capture a pointer that is not active, as a browser would; these events are not a real pointer.
+    h.setPointerCapture = () => {};
     h.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
     h.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 350 }));
     await ui.settle();
