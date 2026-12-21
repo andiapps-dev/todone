@@ -83,6 +83,27 @@ func (s *Store) RevokeUser(ctx context.Context, userID string) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Two admins blocking each other at once must not leave a local server with nobody to administer it: lock the
+	// local admins, and refuse if blocking this one would leave none who are not blocked.
+	var isLocalAdmin bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND local AND is_admin AND NOT disabled)`, userID).Scan(&isLocalAdmin); err != nil {
+		return err
+	}
+	if isLocalAdmin {
+		ids, err := queryStrings(ctx, tx, `SELECT id::text FROM users WHERE local AND is_admin AND NOT disabled FOR UPDATE`)
+		if err != nil {
+			return err
+		}
+		others := 0
+		for _, id := range ids {
+			if id != userID {
+				others++
+			}
+		}
+		if others == 0 {
+			return ErrLastAdmin
+		}
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE users SET disabled=true WHERE id=$1`, userID)
 	if err != nil {
 		return err

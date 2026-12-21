@@ -82,7 +82,7 @@ describe('an admin whose sign-in is too old to be trusted', () => {
   }
   it('still has the menu item, so it does not come and go', async () => {
     const u = await lapsed();
-    expect([...u.$$('[role="menu"] [role="menuitem"]')].some((b) => b.textContent!.includes('People & use'))).toBe(true);
+    expect([...u.$$('[role="menu"] [role="menuitem"]')].some((b) => b.textContent!.includes('Users'))).toBe(true);
     u.close();
   });
   it('is sent through the sign-in service by itself on that page, not told it is not an admin or asked to sign out', async () => {
@@ -101,12 +101,12 @@ describe('an admin whose sign-in is too old to be trusted', () => {
   it('is not offered to people outside the group', async () => {
     const u = await boot({ user: { id: 'u-kim', username: 'kim', displayName: 'Kim' } });
     await u.click(u.$('button[aria-label="Account"]'));
-    expect([...u.$$('[role="menu"] [role="menuitem"]')].some((b) => b.textContent!.includes('People & use'))).toBe(false);
+    expect([...u.$$('[role="menu"] [role="menuitem"]')].some((b) => b.textContent!.includes('Users'))).toBe(false);
     u.close();
   });
 });
 
-describe('the People & use page', () => {
+describe('the Users page', () => {
   const sam = { id: 'u-sam', username: 'sam', displayName: 'Sam', isAdmin: true };
   async function page(admin: boolean, list: AdminUser[] | { status: number }) {
     ui = await boot({
@@ -147,12 +147,12 @@ describe('the People & use page', () => {
     await page(true, []);
     await ui.go('#/');
     await ui.click(ui.$('button[aria-label="Account"]'));
-    expect(ui.find('[role="menuitem"]', 'People & use')).not.toBeNull();
+    expect(ui.find('[role="menuitem"]', 'Users')).not.toBeNull();
     ui.close();
     await page(false, { status: 403 });
     await ui.go('#/');
     await ui.click(ui.$('button[aria-label="Account"]'));
-    expect(ui.find('[role="menuitem"]', 'People & use')).toBeNull();
+    expect(ui.find('[role="menuitem"]', 'Users')).toBeNull();
   });
 
   it('tells anyone else that it is for administrators, and does not ask the server', async () => {

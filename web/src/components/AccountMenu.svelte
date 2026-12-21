@@ -35,7 +35,7 @@
     <a role="menuitem" class="menu-link" href="/api/export" download="todone-export.json" onclick={close}><Icon name="export" />Export my data</a>
     {#if app.user?.isAdmin || app.user?.adminLapsed}
       <div class="menu-label">Administrator</div>
-      <button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}><Icon name="people" />People &amp; use</button>
+      <button role="menuitem" onclick={() => { close(); location.hash = '#/admin'; }}><Icon name="people" />Users</button>
     {/if}
     <hr />
     <button role="menuitem" class="danger" onclick={() => { close(); void app.signOut(); }}><Icon name="signout" />Sign out</button>

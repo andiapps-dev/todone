@@ -66,7 +66,7 @@ docker compose up -d
 ```
 
 Open <http://localhost:8110> and sign in as `admin` with the password `setup.sh` printed (it is also in `.env`).
-Add the rest of the family on **People & use** in the account menu: each gets a one-time link to choose their own
+Add the rest of the family on **Users** in the account menu: each gets a one-time link to choose their own
 password. You do not need to clone the repository to run ToDone; clone it to build from source or to contribute.
 
 Phones can only install the app and receive reminders over HTTPS, so for real use put a reverse proxy (Caddy, nginx,

@@ -22,7 +22,7 @@ Open <http://localhost:8110> and sign in as `admin` with the password `setup.sh`
 (copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`), leave `ADMIN_PASSWORD` empty and the server prints a
 one-time link in `docker compose logs app` to choose the admin password.
 
-Add people on **People & use** (account menu): each gets a one-time link to choose a password. The same button resets
+Add people on **Users** (account menu): each gets a one-time link to choose a password. The same button resets
 a forgotten password. There you can also change the name shown for someone, make them an admin, or block them (they are
 signed out everywhere and cannot sign in until unblocked; their lists stay). `ALLOW_SIGNUP=true` lets anyone who can reach the page make an account instead; people can then only find each other to share a list by typing a whole username.
 
@@ -63,6 +63,22 @@ If the proxy is on another machine, set `BIND=0.0.0.0` so the port is reachable 
 All are in `.env` (see `.env.example`): `POSTGRES_PASSWORD`, `BASE_URL`, `ADMIN_USER`, `ADMIN_PASSWORD`, `ALLOW_SIGNUP`,
 `BIND`, `PORT`, `TZ`, `TRUST_PROXY`, `TODONE_VERSION`. Push reminders need no setup: the server makes its own keys
 on first start and keeps them in the database (never change them: every phone's subscription is tied to them).
+
+## Signing in through an identity provider instead
+
+The compose file runs `AUTH_MODE=local`. To let an OIDC provider (Authelia, Keycloak, Authentik and so on) decide who
+signs in, set `AUTH_MODE=oidc` on the `app` service with:
+
+| Setting | Meaning |
+|---|---|
+| `OIDC_ISSUER` | the provider's address (it must serve `/.well-known/openid-configuration`) |
+| `OIDC_CLIENT_ID` | the client's id (default `todone`) |
+| `OIDC_CLIENT_SECRET` | the client's secret |
+| `ACCESS_GROUP` | people in this group may sign in (default `todone`) |
+| `ADMIN_GROUP` | people in this group are administrators, and may also sign in (default `todone-admin`) |
+
+Register `<BASE_URL>/auth/callback` as the redirect address, and make the provider send a `groups` claim; with no
+groups claim nobody gets in. Group names are the provider's own, so any names work as long as these two match them.
 
 ## Backup and restore
 

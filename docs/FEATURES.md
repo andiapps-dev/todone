@@ -42,5 +42,5 @@ The long version of the feature list in the [README](../README.md). Each item is
   task with its link. Connection codes are made in the web app's account menu.
 
 **Administration and safety**
-- Sign-in with accounts ToDone keeps itself (`AUTH_MODE=local`), or through an OIDC provider such as Authelia (limited to the `App-ToDone` and `App-ToDone-Admin` LDAP groups); admins can see
+- Sign-in with accounts ToDone keeps itself (`AUTH_MODE=local`), or through an OIDC provider such as Authelia (limited to the groups named by `ACCESS_GROUP` and `ADMIN_GROUP`); admins can see
   people and revoke sessions. See [docs/SECURITY.md](SECURITY.md).

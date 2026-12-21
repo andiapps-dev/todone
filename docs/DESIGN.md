@@ -641,7 +641,7 @@ each device (`Engine.emptyExpiredTrash`, at open and after every pull). `SCHEMA_
 Screen: `Trash.svelte` at `#/trash`; tests `tests/trash.test.ts`, `tests/ui/trash.test.ts`,
 `internal/store/trash_test.go`, e2e `trashScenarios`.
 
-## People & use
+## Users
 
 `#/admin` (`Admin.svelte`, `lib/admin.ts`) calls `GET /api/admin/users` and shows one card per person, most recently
 seen first. Offered in the account menu only when `/api/me` says `isAdmin`; the server enforces it anyway.

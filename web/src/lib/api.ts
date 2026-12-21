@@ -146,7 +146,7 @@ export interface Me {
   id: string;
   username: string;
   displayName: string;
-  /** In the admin group: the People & use page is offered. */
+  /** In the admin group: the Users page is offered. */
   isAdmin?: boolean;
   /** In the admin group, but signed in too long ago to be trusted with it: the page asks for a new sign-in. */
   adminLapsed?: boolean;

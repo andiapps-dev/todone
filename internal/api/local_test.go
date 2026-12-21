@@ -473,6 +473,32 @@ func TestLocalAdminRoleKeepsOneAdmin(t *testing.T) {
 	}
 }
 
+func TestBlockingTheLastLocalAdminIsRefused(t *testing.T) {
+	e := localEnv(t)
+	only := e.adminPerson("boss")
+	other := addLocal(t, "sec", goodPass, true)
+	// An administrator of some other kind (not a local account) cannot stand in for the one who is left.
+	outsider := e.signIn("out")
+	if _, err := rawDB.Exec(`UPDATE users SET is_admin=true WHERE id=$1`, outsider.user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := outsider.do("POST", "/api/admin/users/"+other.ID+"/revoke", nil); r.code != 204 {
+		t.Fatalf("blocking one of two local admins: %d %s", r.code, r.body)
+	}
+	if r := outsider.do("POST", "/api/admin/users/"+only.user.ID+"/revoke", nil); r.code != 409 {
+		t.Fatalf("blocking the last local admin: %d %s", r.code, r.body)
+	}
+	if r := only.do("GET", "/api/admin/users", nil); r.code != 200 {
+		t.Fatalf("the last admin was blocked anyway: %d", r.code)
+	}
+	if r := outsider.do("POST", "/api/admin/users/"+other.ID+"/restore", nil); r.code != 204 {
+		t.Fatalf("restore: %d", r.code)
+	}
+	if r := outsider.do("POST", "/api/admin/users/"+only.user.ID+"/revoke", nil); r.code != 204 {
+		t.Fatalf("blocking one of two local admins again: %d", r.code)
+	}
+}
+
 func TestLocalAdminRenamesAPerson(t *testing.T) {
 	e := localEnv(t)
 	admin := e.adminPerson("boss")

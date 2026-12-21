@@ -11,7 +11,7 @@ server.
 | Boundary | Control |
 |---|---|
 | Internet → app | Everything under `/api` needs a session cookie; unauthenticated calls get 401. Only `/healthz`, `/readyz` (says no more than which part is down), `/auth/*`, `/signin` and the static app are open. |
-| Who may sign in | With `AUTH_MODE=oidc`: Authelia or another provider (OIDC code flow + PKCE, `state` bound to the browser, one-time pending login, nonce, ID-token signature/audience checked) **and** membership of the `App-ToDone` / `App-ToDone-Admin` LDAP groups. No groups claim means nobody gets in. With `AUTH_MODE=local`: a username and password ToDone checks itself, or a one-time link from an admin (see below). |
+| Who may sign in | With `AUTH_MODE=oidc`: Authelia or another provider (OIDC code flow + PKCE, `state` bound to the browser, one-time pending login, nonce, ID-token signature/audience checked) **and** membership of the group named by `ACCESS_GROUP` (or `ADMIN_GROUP` for admins; defaults `todone` and `todone-admin`). No groups claim means nobody gets in. With `AUTH_MODE=local`: a username and password ToDone checks itself, or a one-time link from an admin (see below). |
 | Session | 256-bit random token, only its hash is stored. `HttpOnly`, `Secure`, `SameSite=Lax`. Revocable server-side. |
 | Browser attacks | CSRF Origin + Fetch-Metadata check on every unsafe request; strict CSP (`script-src 'self'`, no framing, `base-uri 'none'`); no `innerHTML`/`{@html}` anywhere in the client. |
 | Person → other people's data | Every sync write is authorized per list under a row lock; personal entities (reminders, list settings) are owner-checked; cross-list writes by claiming a different `list_id` are refused (tested). |
@@ -22,7 +22,7 @@ server.
 
 | # | Severity | Finding | Fix |
 |---|---|---|---|
-| 1 | Medium | **Stale admin power.** Groups are read at sign-in only and sessions last a year, so an admin demoted in LDAP stayed admin for up to a year. | Admin power is believed only for `ADMIN_FRESH_HOURS` (24) after the sign-in that checked the group; after that `/api/me` says non-admin and admin routes return 403 until they sign in again. Ordinary use is unaffected. Opening the admin page while lapsed sends the person through the sign-in service by itself (at most once a minute); with their single sign-on session open that needs no password and brings them back, and it is also what re-checks the group. |
+| 1 | Medium | **Stale admin power.** Groups are read at sign-in only and sessions last a year, so an admin demoted at the identity provider stayed admin for up to a year. | Admin power is believed only for `ADMIN_FRESH_HOURS` (24) after the sign-in that checked the group; after that `/api/me` says non-admin and admin routes return 403 until they sign in again. Ordinary use is unaffected. Opening the admin page while lapsed sends the person through the sign-in service by itself (at most once a minute); with their single sign-on session open that needs no password and brings them back, and it is also what re-checks the group. |
 | 2 | Medium | **Unauthenticated memory/CPU exhaustion.** `/auth/login` needs no session and stored every start in an unbounded in-memory map, sweeping the whole map on every request. | Capped (`MaxPendingLogins`, 5000); a full table answers 429 and only then sweeps. |
 | 3 | Low–medium | **Push allow-list too wide.** `*.googleapis.com` included `storage.googleapis.com`, where anyone can host an endpoint and receive the VAPID-signed, encrypted payload. | Google is matched exactly (`fcm.googleapis.com`). |
 | 4 | Low | **Reminder-id squatting.** Reminder ids are derived from (person, task), so an editor could compute another member's id and create it first, blocking that person's reminder on the task. | Creating a reminder under another list member's derived id is refused. |
@@ -110,7 +110,7 @@ Added later (see API.md). A connection code lets the browser extension add tasks
   shared things to go), add a task. It cannot change that choice. It cannot read tasks, manage codes, or reach anything else, and is never
   an admin. Codes are made, listed and deleted from the signed-in app only.
 - **Storage.** 256 random bits, shown once; only a SHA-256 is kept (like sessions).
-  At most 10 per person. Deleting one, blocking the person, or losing the LDAP group
+  At most 10 per person. Deleting one, blocking the person, or losing the access group
   at sign-in ends them at once; one unused for 90 days ends by itself.
 - **CSRF.** A bearer request on a capture route skips the same-origin check (the
   extension's origin is `chrome-extension://…`). That is safe because a web page cannot
@@ -140,19 +140,19 @@ Added later (see API.md). A connection code lets the browser extension add tasks
 
 ## Residual risks and decisions for the owner
 
-1. **Removed from the LDAP group ≠ signed out.** Group membership is checked only
+1. **Removed from the access group ≠ signed out.** Group membership is checked only
    at sign-in, so a removed member who keeps using the app keeps ordinary access
    for as long as they keep using it (the deployments set no hard limit,
    `SESSION_MAX_DAYS=0`, by choice: nobody who uses the app has to sign in again), and
    keeps their connection codes, unless an admin presses **Revoke**: removing someone is both steps. Sessions
    unused for 60 days and codes unused for 90 end by themselves. Closing it properly
-   means re-checking groups in the background (an Authelia refresh token); not built. API keys follow the same rule when
+   means re-checking groups in the background (a refresh token from the identity provider); not built. API keys follow the same rule when
    `SESSION_MAX_DAYS` is above 0: a key stops working (401 `owner_signin_required`) once its owner has not signed in for that long,
    so a removed member's keys end with their sessions. With 0, as deployed, only **Revoke** ends them. A key can also be limited to
    chosen lists, which bounds what a leaked one can reach.
-2. **Single-factor.** The Authelia policy is `one_factor`. A stolen family password
-   is enough to reach lists from the internet. `two_factor` for the client is a
-   one-line change in `configuration.yml` once everyone has enrolled TOTP.
+2. **Single-factor.** Sign-in is only as strong as the identity provider's policy; with a single factor (`one_factor` in Authelia), a stolen password
+   is enough to reach lists from the internet. Require a second factor at the provider for this client once everyone
+   has enrolled one. With `AUTH_MODE=local` there is no second factor.
 3. **Rate limits are per person only.** Each signed-in person (their connection codes with them) may make 300
    writing requests at once and then 5 a second; past that the answer is 429, which the apps treat as "later". A
    flood of unfinished sign-ins drops the oldest instead of blocking new ones. There is no limit by address (behind

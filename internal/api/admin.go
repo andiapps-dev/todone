@@ -1,14 +1,15 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/merge"
+	"todone-web-api/internal/store"
 )
 
-// adminOnly lets a request through only for members of the App-ToDone-Admin
-// group. Run it after auth.Require, which supplies the user.
+// adminOnly lets a request through only for administrators. Run it after auth.Require, which supplies the user.
 func (s *Server) adminOnly(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !auth.User(r.Context()).IsAdmin {
@@ -39,6 +40,10 @@ func (s *Server) adminRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.RevokeUser(r.Context(), id); err != nil {
+		if errors.Is(err, store.ErrLastAdmin) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
 		storeErr(w, err)
 		return
 	}

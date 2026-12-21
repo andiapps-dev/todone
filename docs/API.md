@@ -405,7 +405,7 @@ repeating task does to be ready for next time.
 
 ## `GET /api/admin/users`
 
-Administrators only (the `App-ToDone-Admin` group). Each person: `id, username, displayName, isAdmin, disabled,
+Administrators only (the `ADMIN_GROUP` group with an identity provider; the admin flag with local accounts). Each person: `id, username, displayName, isAdmin, disabled,
 groups, lastLoginAt, sessions, devices` (devices with notifications set up), `lists` (owned), and since 1.5.0
 `createdAt`, `lastSeenAt` (latest session activity to within an hour; null if never), `notificationsOn` (their own
 switch), `platforms` (for example `"Android · Chrome"`, one per kind of current session) and `tokens` (connected apps).

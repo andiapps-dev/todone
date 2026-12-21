@@ -75,6 +75,13 @@ func need(key string) string {
 	return v
 }
 
+// The groups, in the identity provider, whose members may sign in and may administer, unless ACCESS_GROUP and ADMIN_GROUP
+// say otherwise. Only used with AUTH_MODE=oidc.
+const (
+	defaultAccessGroup = "todone"
+	defaultAdminGroup  = "todone-admin"
+)
+
 func env(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -114,8 +121,8 @@ func main() {
 		Database:    need("PGDATABASE"),
 		BaseURL:     need("BASE_URL"),
 		ClientID:    env("OIDC_CLIENT_ID", "todone"),
-		AccessGroup: env("ACCESS_GROUP", "App-ToDone"),
-		AdminGroup:  env("ADMIN_GROUP", "App-ToDone-Admin"),
+		AccessGroup: env("ACCESS_GROUP", defaultAccessGroup),
+		AdminGroup:  env("ADMIN_GROUP", defaultAdminGroup),
 		Other: envguard.Other{
 			BaseURL:     os.Getenv("ENVGUARD_" + otherEnv + "_BASE_URL"),
 			ClientID:    os.Getenv("ENVGUARD_" + otherEnv + "_CLIENT_ID"),
@@ -175,12 +182,12 @@ func main() {
 	tokenDays, _ := strconv.Atoi(env("TOKEN_IDLE_DAYS", "0"))
 	st.SetTokenIdle(time.Duration(tokenDays) * 24 * time.Hour)
 	// A sign-in lasts at most this long however active the person is; then they
-	// pass through Authelia again (and their group is re-checked). 0 = no limit,
+	// pass through the identity provider again (and their group is re-checked). 0 = no limit,
 	// which is what the deployments set: removing someone then takes Revoke.
 	maxDays, _ := strconv.Atoi(env("SESSION_MAX_DAYS", "365"))
 	st.SetSessionMaxAge(time.Duration(maxDays) * 24 * time.Hour)
 	// A long-lived session must not keep admin power as long: it is believed
-	// only for this many hours after the sign-in that checked the LDAP group.
+	// only for this many hours after the sign-in that checked the group.
 	adminHours, _ := strconv.Atoi(env("ADMIN_FRESH_HOURS", "24"))
 	st.SetAdminFresh(time.Duration(adminHours) * time.Hour)
 	baseURL := need("BASE_URL")
@@ -197,9 +204,9 @@ func main() {
 		cfg.Issuer = need("OIDC_ISSUER")
 		cfg.ClientID = env("OIDC_CLIENT_ID", "todone")
 		cfg.ClientSecret = need("OIDC_CLIENT_SECRET")
-		// Only members of these LDAP groups (through Authelia) may sign in.
-		cfg.UserGroup = env("ACCESS_GROUP", "App-ToDone")
-		cfg.AdminGroup = env("ADMIN_GROUP", "App-ToDone-Admin")
+		// Only members of these groups, as the identity provider reports them, may sign in.
+		cfg.UserGroup = env("ACCESS_GROUP", defaultAccessGroup)
+		cfg.AdminGroup = env("ADMIN_GROUP", defaultAdminGroup)
 	default:
 		slog.Error("AUTH_MODE must be local or oidc", "got", mode)
 		os.Exit(1)

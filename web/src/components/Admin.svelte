@@ -119,7 +119,7 @@
   const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 </script>
 
-<TopBar title="People & use" back="#/" />
+<TopBar title="Users" back="#/" />
 
 {#if app.user?.adminLapsed && !app.user.isAdmin}
   <div class="empty-state">

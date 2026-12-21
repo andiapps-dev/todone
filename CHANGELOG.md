@@ -5,14 +5,23 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.32.1] — 2026-12-20 — Security fixes, and a page called Users
+
+- **The page is now called Users** (it was People & use), so it is not confused with the People sheet that shows who a list is shared with.
+- **The sign-in groups are settings.** With `AUTH_MODE=oidc`, `ACCESS_GROUP` and `ADMIN_GROUP` name the groups whose members may sign in and administer. The defaults are now `todone` and `todone-admin` (they were our own `App-ToDone` names, which our deployment now sets explicitly). The self-hosting guide describes signing in through an OIDC provider, and the docs no longer name a particular directory.
+- **Blocking cannot leave a server without an admin.** With local accounts, blocking the last administrator who is not blocked is refused, even when two admins block each other at the same moment.
+- **Built with Go 1.27.5.** Six security fixes in Go's own web server and JSON code (`net/http`, `mime/multipart`, `encoding/json`) reach ToDone; the minimum Go version is now 1.27.5, so a build can no longer pick up the old one.
+- **The "not allowed" sign-in message** no longer names a particular identity provider.
+- **Dependency update.** `golang.org/x/crypto` is now 0.62.0. The 13 security notices GitHub raised against it are all in its SSH code, which ToDone does not use (it only uses the password-hashing part), but the notices are cleared.
+
 ## [1.32.0] — 2026-12-20 — A simpler first start, and a tidier People page
 
 The first two are for servers using `AUTH_MODE=local`; blocking works everywhere.
 
 - **Sign in the first time without digging in the logs.** `./setup.sh` now makes a password for the first administrator and prints it, along with the username (`admin`). It is also in `.env`, and only used the first time the server starts.
 - **Run it without cloning.** The README and self-hosting guide now fetch the three files you need (the compose file, `.env.example` and `setup.sh`), since the app itself is the published image.
-- **People & use: change a person's name, and block or unblock them.** An admin can change the name shown for anyone with a local account (up to 60 characters; empty goes back to the username). Block signs someone out everywhere and stops them signing in, and keeps their lists; Unblock lets them back. You cannot block yourself.
-- **People & use is tidier.** Each person's buttons now sit along the bottom of their card, in matching columns.
+- **Users: change a person's name, and block or unblock them.** An admin can change the name shown for anyone with a local account (up to 60 characters; empty goes back to the username). Block signs someone out everywhere and stops them signing in, and keeps their lists; Unblock lets them back. You cannot block yourself.
+- **Users is tidier.** Each person's buttons now sit along the bottom of their card, in matching columns.
 
 ## [1.31.5] — 2026-12-20 — The first version with the new screenshots
 

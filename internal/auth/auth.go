@@ -371,7 +371,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		if !isAdmin && !inGroup(groups, a.cfg.UserGroup) {
 			// They may hold sessions from when they were still in the group.
 			_ = a.users.DenyAccess(r.Context(), idt.Subject)
-			fail(w, http.StatusForbidden, fmt.Sprintf("You're signed in to Authelia, but your account isn't allowed to use ToDone. Ask an admin to add you to the %s group.", a.cfg.UserGroup))
+			fail(w, http.StatusForbidden, fmt.Sprintf("You're signed in, but your account isn't allowed to use ToDone. Ask an admin to add you to the %s group.", a.cfg.UserGroup))
 			return
 		}
 	}
