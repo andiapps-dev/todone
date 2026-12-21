@@ -114,7 +114,7 @@ nothing, because the Undo closure read a prop that no longer named the list).
 ```
 
 While working, run the file you are changing (`./test-web.sh tests/ui/voice.test.ts`) or one browser scenario
-(`E2E_ONLY=voice ./e2e.sh`). For a release see [RELEASING.md](RELEASING.md): `coverage.sh` already runs every server
+(`E2E_ONLY=voice ./e2e.sh`). Before a release run `./check.sh`: `coverage.sh` already runs every server
 and web test, and `e2e.sh` every scenario, so nothing needs running twice. Keep it so: a new browser scenario goes in
 the full run (a Go test checks), and large data files are read by tests, not imported (so does a web test).
 

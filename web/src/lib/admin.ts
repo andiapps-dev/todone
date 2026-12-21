@@ -16,6 +16,10 @@ export interface AdminUser {
   notificationsOn: boolean;
   platforms: string[];
   tokens: number;
+  /** An account this server keeps itself (not one from an identity provider). */
+  local?: boolean;
+  /** A local account that has chosen a password; false until the first link is used. */
+  hasPassword?: boolean;
 }
 
 const MIN = 60_000;

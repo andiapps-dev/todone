@@ -55,6 +55,12 @@ type Config struct {
 	// (0 = 5000). /auth/login needs no session, so without a bound anyone on the
 	// internet could grow this table until the pod runs out of memory.
 	MaxPendingLogins int
+
+	// Local turns on sign-in with a username and password that ToDone keeps itself (AUTH_MODE=local), in place of
+	// the identity provider above; Issuer, ClientID, ClientSecret and the groups are then unused. AllowSignup lets
+	// a stranger make an account; with it off (the default) people are added by an admin. TrustProxy believes the
+	// X-Forwarded-For header the proxy in front sets, for telling people apart when throttling guesses.
+	Local, AllowSignup, TrustProxy bool
 }
 
 // Users is the slice of the store that auth needs.
@@ -78,6 +84,8 @@ type Auth struct {
 	users  Users
 	secure bool
 
+	local *local // nil unless Config.Local
+
 	mu       sync.Mutex
 	provider *oidc.Provider
 	pending  map[string]pending
@@ -94,7 +102,13 @@ func New(cfg Config, users Users) (*Auth, error) {
 	if cfg.SessionTTL <= 0 {
 		cfg.SessionTTL = DefaultSessionTTL
 	}
-	return &Auth{cfg: cfg, users: users, secure: u.Scheme == "https", pending: map[string]pending{}}, nil
+	a := &Auth{cfg: cfg, users: users, secure: u.Scheme == "https", pending: map[string]pending{}}
+	if cfg.Local {
+		if a.local, err = newLocal(cfg, users); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
 }
 
 func (a *Auth) ttl() time.Duration { return a.cfg.SessionTTL }
@@ -213,6 +227,10 @@ func (a *Auth) takePending(state string) (pending, bool) {
 
 // Login starts the flow: GET /auth/login[?return=/path]
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
+	if a.local != nil {
+		a.localLogin(w, r)
+		return
+	}
 	oc, _, err := a.oauth(a.ctx(r))
 	if err != nil {
 		slog.Error("oidc discovery", "err", err)
@@ -235,6 +253,10 @@ func fail(w http.ResponseWriter, code int, msg string) { http.Error(w, msg, code
 
 // Callback completes the flow: GET /auth/callback?code=...&state=...
 func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
+	if a.local != nil {
+		http.NotFound(w, r)
+		return
+	}
 	q := r.URL.Query()
 	if e := q.Get("error"); e != "" {
 		// The text comes from the URL, so anyone can put words in our mouth by

@@ -1,7 +1,7 @@
 # ToDone — Security review
 
 Reviewed 2026-11-20 from an attacker's point of view. The app is reachable from
-the internet (Pangolin), holds a family's private lists and tasks, and sends
+the internet, holds a family's private lists and tasks, and sends
 push notifications, so the questions were: who can get in, what can a signed-in
 person do beyond their own data, and what can an anonymous caller do to the
 server.
@@ -11,12 +11,12 @@ server.
 | Boundary | Control |
 |---|---|
 | Internet → app | Everything under `/api` needs a session cookie; unauthenticated calls get 401. Only `/healthz`, `/readyz` (says no more than which part is down), `/auth/*`, `/signin` and the static app are open. |
-| Who may sign in | Authelia (OIDC code flow + PKCE, `state` bound to the browser, one-time pending login, nonce, ID-token signature/audience checked) **and** membership of the `App-ToDone` / `App-ToDone-Admin` LDAP groups. No groups claim means nobody gets in. |
+| Who may sign in | With `AUTH_MODE=oidc`: Authelia or another provider (OIDC code flow + PKCE, `state` bound to the browser, one-time pending login, nonce, ID-token signature/audience checked) **and** membership of the `App-ToDone` / `App-ToDone-Admin` LDAP groups. No groups claim means nobody gets in. With `AUTH_MODE=local`: a username and password ToDone checks itself, or a one-time link from an admin (see below). |
 | Session | 256-bit random token, only its hash is stored. `HttpOnly`, `Secure`, `SameSite=Lax`. Revocable server-side. |
 | Browser attacks | CSRF Origin + Fetch-Metadata check on every unsafe request; strict CSP (`script-src 'self'`, no framing, `base-uri 'none'`); no `innerHTML`/`{@html}` anywhere in the client. |
 | Person → other people's data | Every sync write is authorized per list under a row lock; personal entities (reminders, list settings) are owner-checked; cross-list writes by claiming a different `list_id` are refused (tested). |
 | Server → outside | The only outbound calls are to Authelia and to push services. Registered push endpoints are allow-listed (HTTPS, exact hosts, no redirects), so a user cannot make the server call internal addresses. |
-| Pod | Non-root, no capabilities, seccomp RuntimeDefault, read-only root filesystem, scratch image. |
+| Container | Non-root, no capabilities, read-only root filesystem, scratch image (the compose file sets these). |
 
 ## Findings fixed in this review
 
@@ -30,12 +30,41 @@ server.
 | 6 | Low | **NUL byte in text** made Postgres reject the row with a server error instead of a clean rejection. | Refused by validation in Go and TypeScript (shared test vectors regenerated). |
 | 7 | Low | **Live streams outlived the session.** An open event stream kept running after sign-out, an admin revoke or expiry. | Each keepalive re-checks the session and ends the stream. |
 | 8 | Low | **Reflected text.** `/auth/callback?error=…` repeated attacker-chosen text on a trusted page. | Only real OAuth error codes are shown. |
-| 9 | Low | **No HSTS / extra headers.** | `Strict-Transport-Security` (no `includeSubDomains`: other `*.example.org` hosts are plain http on the LAN), `Cross-Origin-Opener-Policy`, `Permissions-Policy` (camera, location, payment and USB off; the microphone allowed for the app's own origin only, for add-by-voice: `microphone=()` would block it even when the person allows it in the browser). |
+| 9 | Low | **No HSTS / extra headers.** | `Strict-Transport-Security` (no `includeSubDomains`: other hosts on the same domain may be plain http), `Cross-Origin-Opener-Policy`, `Permissions-Policy` (camera, location, payment and USB off; the microphone allowed for the app's own origin only, for add-by-voice: `microphone=()` would block it even when the person allows it in the browser). |
 | 10 | Low | Root filesystem writable; two indirect dependencies behind advisories (`x/crypto`, `golang-jwt`). Neither vulnerable code path is used. | `readOnlyRootFilesystem: true`; both dependencies updated. |
 
 Each fix has a test that fails without it (the cap, the freshness window, the
 stream check, the error text and the HSTS header were each broken on purpose
 to confirm).
+
+## Local accounts (`AUTH_MODE=local`)
+
+For a server with no identity provider, ToDone keeps usernames and passwords
+itself. What protects them, each with a test that fails if it is removed:
+
+- **Passwords** are stored as argon2id (19 MiB, 2 passes, per-hash random salt, parameters kept in the hash so the
+  cost can rise later). 10 to 200 bytes, not the username; no composition rules. A stored hash with absurd
+  parameters is refused rather than run.
+- **Guessing** is throttled per username (8 failures in 15 minutes) and per address (60). A throttled name is refused
+  even with the right password, so a guess cannot succeed late. The address is the connection's own unless
+  `TRUST_PROXY=true`, which believes the last `X-Forwarded-For` entry: set it only behind a proxy that writes that header.
+  The table is in memory and bounded.
+- **No account enumeration**: a wrong password, an unknown name and an account with no password give the same message,
+  and an unknown name still pays for a hash check.
+- **Sign-in form**: a double-submit CSRF token (cookie plus hidden field, constant-time compared), an `Origin` check,
+  `frame-ancestors 'none'`, `no-store`, and `return` limited to local paths. The page loads nothing from anywhere.
+- **Sessions** are always new at sign-in (a cookie planted beforehand is worthless). Changing or resetting a password
+  ends every session of that person and cancels their open links.
+- **Links** (invitations, resets, the first-run setup link) are 256-bit random, stored only as a hash, work once, last 7
+  days, and a newer link cancels an older one. They are shown once, to the admin, and logged only for first-run setup.
+- **First run** with no admin makes one named `ADMIN_USER` (default `admin`): with `ADMIN_PASSWORD` if given, otherwise
+  with no password and a one-time setup link in the log. There is no default password.
+- **Admin power** is a flag an admin sets, read from the database on each request, so it does not lapse or need an
+  identity provider; the last admin cannot be demoted.
+- The dev-copy tool never copies password hashes or links.
+
+Not built, and said so: no second factor, no e-mail (a lost password is reset by an admin handing over a link), no
+account lockout beyond the throttle, no password-breach check.
 
 ## Assigning tasks
 
@@ -106,7 +135,7 @@ Added later (see API.md). A connection code lets the browser extension add tasks
    at sign-in, so a removed member who keeps using the app keeps ordinary access
    for as long as they keep using it (the deployments set no hard limit,
    `SESSION_MAX_DAYS=0`, by choice: nobody who uses the app has to sign in again), and
-   keeps their connection codes, unless an admin presses **Revoke**: removing someone is both steps (DEPLOY.md). Sessions
+   keeps their connection codes, unless an admin presses **Revoke**: removing someone is both steps. Sessions
    unused for 60 days and codes unused for 90 end by themselves. Closing it properly
    means re-checking groups in the background (an Authelia refresh token); not built. API keys follow the same rule when
    `SESSION_MAX_DAYS` is above 0: a key stops working (401 `owner_signin_required`) once its owner has not signed in for that long,
@@ -118,7 +147,7 @@ Added later (see API.md). A connection code lets the browser extension add tasks
 3. **Rate limits are per person only.** Each signed-in person (their connection codes with them) may make 300
    writing requests at once and then 5 a second; past that the answer is 429, which the apps treat as "later". A
    flood of unfinished sign-ins drops the oldest instead of blocking new ones. There is no limit by address (behind
-   the proxies a household can look like one), so unauthenticated floods are for Pangolin or Traefik to stop. There
+   the proxies a household can look like one), so unauthenticated floods are for your reverse proxy to stop. There
    are no quotas on how much one person stores (5000 changes per request, no cap on rows), and `/api/people` lists
    everyone who has signed in. Acceptable for a family. Brute force against tokens is infeasible (256 bits) and
    passwords are Authelia's to defend. API keys have their own limits per key and per person (docs/API.md); there is no

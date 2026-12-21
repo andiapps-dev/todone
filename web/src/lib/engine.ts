@@ -766,7 +766,7 @@ export class Engine {
 
   /**
    * A person's own name, wherever they are shown as a label (the chip on a task given to them, the list of people a task
-   * can be given to): the same for everyone looking, so "Isha gave it to David" reads the same on both screens. Only
+   * can be given to): the same for everyone looking, so "Isha gave it to Dana" reads the same on both screens. Only
    * when this device does not know the name does it fall back, "You" for me and "Someone" for anyone else. Sentences
    * that speak to the person ("You added…") use personName instead.
    */

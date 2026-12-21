@@ -1,5 +1,5 @@
 // genvapid prints a fresh VAPID keypair (the identity the server uses to sign
-// Web Push messages) in the form to paste into a secrets manager. Run it ONCE: every
+// Web Push messages) in the form to paste into your secrets store. Run it ONCE: every
 // device's push subscription is bound to the public key, so regenerating it
 // orphans all of them.
 package main

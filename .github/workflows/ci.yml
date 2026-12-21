@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Lets docker-publish.yml re-run the same gate for a release.
+  workflow_call: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# The same scripts a contributor runs (test.sh, test-web.sh, coverage.sh); DOCKER=docker because a runner needs no sudo.
+env:
+  DOCKER: docker
+
+jobs:
+  go:
+    name: Go tests and coverage floor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: Check formatting
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - name: Tests against Postgres, with the coverage floor (coverage.min)
+        run: ./coverage.sh go
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: go-coverage
+          path: coverage/go.html
+
+  web:
+    name: Web type-check, tests and coverage floor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - run: ./web.sh npm ci --no-audit --no-fund
+      - run: ./web.sh npx svelte-check
+      - name: Tests (some drive the real server), with the coverage floor
+        run: ./coverage.sh web
+
+  # Separate so a Dockerfile or base-image problem is never mistaken for a Go one, and base-image bumps get built.
+  docker:
+    name: Image builds for amd64 and arm64, and the compose setup starts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the documented way and check it answers
+        run: |
+          ./setup.sh
+          TODONE_VERSION=ci docker compose build
+          docker compose up -d --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:8110/readyz
+          docker compose logs app | grep -q "SETUP: open this link"
+          docker compose down -v
+
+  # Real browser engines (WebKit as Safari, Chromium as Chrome and Android). Slow, so not on every pull request.
+  browsers:
+    name: Browser tests
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - run: ./safari.sh

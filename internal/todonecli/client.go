@@ -1,7 +1,7 @@
 // Package todonecli is the `todone` command-line tool: a client of the public API (/api/v1) and nothing else.
 //
 // It is written against the OpenAPI file and plain HTTP only. It imports nothing from the server (a test checks that),
-// so if it works, so does anyone else's script; and it is what release.sh runs against the dev server as a smoke test.
+// so if it works, so does anyone else's script; and it doubles as a smoke test to run against a server after deploying it.
 package todonecli
 
 import (

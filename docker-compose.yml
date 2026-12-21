@@ -1,0 +1,53 @@
+# ToDone with its own Postgres. First time:   ./setup.sh && docker compose up -d
+# Then open the address setup.sh printed and follow the link in `docker compose logs app` to choose the admin password.
+# Every setting is in .env (see .env.example); nothing else needs editing.
+# For HTTPS, put a reverse proxy in front of port 8110 (docs/SELF-HOSTING.md).
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: todone
+      POSTGRES_DB: todone
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup.sh first, it writes .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U todone -d todone"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    image: ${TODONE_IMAGE:-ghcr.io/andiapps-dev/todone}:${TODONE_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Only this machine by default. Set BIND=0.0.0.0 to reach it from other devices on your network.
+      - "${BIND:-127.0.0.1}:${PORT:-8110}:8110"
+    environment:
+      AUTH_MODE: local
+      BASE_URL: ${BASE_URL:-http://localhost:8110}
+      PGHOST: db
+      PGUSER: todone
+      PGDATABASE: todone
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGSSLMODE: disable
+      VAPID_AUTO: "true"
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      TZ: ${TZ:-UTC}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  db:

@@ -5,8 +5,11 @@ import (
 	"testing"
 )
 
-var prodOK = Settings{Database: "todone", BaseURL: "https://todone.example.org", ClientID: "todone", AccessGroup: "App-ToDone", AdminGroup: "App-ToDone-Admin"}
-var devOK = Settings{Env: "dev", Database: "todone_dev", BaseURL: "https://todone-dev.example.org", ClientID: "todone-dev", AccessGroup: "App-ToDone-Dev", AdminGroup: "App-ToDone-Dev-Admin"}
+// Each is given the other's values to compare against, as the ENVGUARD_* settings do.
+var prodVals = Other{BaseURL: "https://todone.example.org", ClientID: "todone", AccessGroup: "App-ToDone", AdminGroup: "App-ToDone-Admin"}
+var devVals = Other{BaseURL: "https://todone-dev.example.org", ClientID: "todone-dev", AccessGroup: "App-ToDone-Dev", AdminGroup: "App-ToDone-Dev-Admin"}
+var prodOK = Settings{Database: "todone", BaseURL: prodVals.BaseURL, ClientID: "todone", AccessGroup: "App-ToDone", AdminGroup: "App-ToDone-Admin", Other: devVals}
+var devOK = Settings{Env: "dev", Database: "todone_dev", BaseURL: devVals.BaseURL, ClientID: "todone-dev", AccessGroup: "App-ToDone-Dev", AdminGroup: "App-ToDone-Dev-Admin", Other: prodVals}
 
 func with(s Settings, f func(*Settings)) Settings { f(&s); return s }
 
@@ -40,7 +43,7 @@ func TestMixedUpSettingsAreRefused(t *testing.T) {
 		{"dev on the production admin group", with(devOK, func(s *Settings) { s.AdminGroup = "App-ToDone-Admin" }), "LDAP groups"},
 		{"production on the dev database", with(prodOK, func(s *Settings) { s.Database = "todone_dev" }), "dev database"},
 		{"production on the dev address", with(prodOK, func(s *Settings) { s.BaseURL = "https://todone-dev.example.org" }), "dev address"},
-		{"production on the dev client", with(prodOK, func(s *Settings) { s.ClientID = "todone-dev" }), "sign-in client"},
+		{"production on the dev client", with(prodOK, func(s *Settings) { s.ClientID = "todone-dev" }), "dev one"},
 		{"an unknown environment", with(prodOK, func(s *Settings) { s.Env = "staging" }), "prod or dev"},
 	}
 	for _, c := range cases {

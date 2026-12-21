@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { app } from '../app.svelte';
   import { ago, byLastSeen, notificationState, summarise, type AdminUser } from '../lib/admin';
+  import type { AccountLink } from '../lib/api';
   import TopBar from './TopBar.svelte';
 
   let users = $state<AdminUser[] | null>(null);
@@ -32,6 +33,58 @@
       }
     }
   });
+
+  // Only on a server that keeps passwords itself: add someone, and hand them a one-time link to choose theirs.
+  let newName = $state('');
+  let newDisplay = $state('');
+  let newAdmin = $state(false);
+  let adding = $state(false);
+  let formError = $state('');
+  let issued = $state<AccountLink | null>(null);
+  let copied = $state(false);
+
+  async function addPerson(ev: SubmitEvent): Promise<void> {
+    ev.preventDefault();
+    formError = '';
+    adding = true;
+    try {
+      issued = await app.api!.adminAddPerson({ username: newName, displayName: newDisplay, isAdmin: newAdmin });
+      copied = false;
+      newName = newDisplay = '';
+      newAdmin = false;
+      await load();
+    } catch (e) {
+      formError = (e as Error).message;
+    } finally {
+      adding = false;
+    }
+  }
+  async function newLink(u: AdminUser): Promise<void> {
+    formError = '';
+    try {
+      issued = await app.api!.adminLink(u.id);
+      copied = false;
+    } catch (e) {
+      formError = (e as Error).message;
+    }
+  }
+  async function setRole(u: AdminUser, isAdmin: boolean): Promise<void> {
+    formError = '';
+    try {
+      await app.api!.adminSetRole(u.id, isAdmin);
+      await load();
+    } catch (e) {
+      formError = (e as Error).message;
+    }
+  }
+  async function copyLink(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(issued!.link);
+      copied = true;
+    } catch {
+      copied = false; // the link is on the page to select by hand
+    }
+  }
 
   const sorted = $derived(users ? byLastSeen(users) : []);
   const sum = $derived(users ? summarise(users, app.nowMs) : null);
@@ -70,6 +123,28 @@
     </ul>
   </section>
 
+  {#if app.user?.local}
+    <section class="card stack-left" aria-label="Add a person">
+      <h2>Add a person</h2>
+      <form class="stack-left" onsubmit={addPerson}>
+        <label class="notes-label" for="add-username">Username</label>
+        <input id="add-username" bind:value={newName} autocomplete="off" autocapitalize="none" maxlength="32" required />
+        <label class="notes-label" for="add-display">Name (optional)</label>
+        <input id="add-display" bind:value={newDisplay} autocomplete="off" maxlength="60" />
+        <label class="switch-row"><input type="checkbox" bind:checked={newAdmin} /><span>Can manage people</span></label>
+        <button class="btn primary" type="submit" disabled={adding}>Add and get a link</button>
+      </form>
+      {#if formError}<p class="bad" role="alert">{formError}</p>{/if}
+      {#if issued}
+        <div class="stack-left" role="status" aria-label="Sign-in link">
+          <p>Give <b>{issued.username}</b> this link. It works once, for {issued.expiresInDays} days, and lets them choose a password.</p>
+          <input readonly value={issued.link} aria-label="Sign-in link" onfocus={(e) => e.currentTarget.select()} />
+          <button class="btn" type="button" onclick={copyLink}>{copied ? 'Link copied' : 'Copy link'}</button>
+        </div>
+      {/if}
+    </section>
+  {/if}
+
   <ul class="admin-people">
     {#each sorted as u (u.id)}
       {@const n = notificationState(u)}
@@ -87,6 +162,14 @@
           <dt>Lists</dt><dd>{plural(u.lists, 'list')} owned{u.tokens > 0 ? `, ${plural(u.tokens, 'connected app')}` : ''}</dd>
           <dt>Joined</dt><dd>{joined(u.createdAt)}</dd>
         </dl>
+        {#if u.local}
+          <div class="row-actions">
+            <button class="btn" type="button" onclick={() => newLink(u)}>{u.hasPassword ? 'Reset password' : 'New sign-in link'}</button>
+            {#if u.id !== app.user?.id}
+              <button class="btn" type="button" onclick={() => setRole(u, !u.isAdmin)}>{u.isAdmin ? 'Remove admin' : 'Make admin'}</button>
+            {/if}
+          </div>
+        {/if}
       </li>
     {/each}
   </ul>

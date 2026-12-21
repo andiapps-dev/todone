@@ -8,12 +8,16 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+
+	webpush "github.com/SherClockHolmes/webpush-go"
 
 	"todone-web-api/internal/api"
 	"todone-web-api/internal/auth"
@@ -28,6 +32,39 @@ var staticFS embed.FS
 
 //go:embed CHANGELOG.md
 var changelog string
+
+// healthcheck asks this server's own /healthz and returns the process exit status.
+func healthcheck(listen string) int {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return 1
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	c := http.Client{Timeout: 3 * time.Second}
+	res, err := c.Get("http://" + net.JoinHostPort(host, port) + "/healthz")
+	if err != nil {
+		return 1
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}
+
+// pushKeys is the server's own Web Push keypair, made on first use and kept in the database.
+func pushKeys(ctx context.Context, st *store.Store) (pub, priv string, err error) {
+	if priv, err = st.ServerSecret(ctx, "vapid", func() (string, error) {
+		p, u, err := webpush.GenerateVAPIDKeys()
+		return p + " " + u, err
+	}); err != nil {
+		return "", "", err
+	}
+	priv, pub, _ = strings.Cut(priv, " ")
+	return pub, priv, nil
+}
 
 func need(key string) string {
 	v := os.Getenv(key)
@@ -58,11 +95,20 @@ func handler(next http.Handler, dev bool) http.Handler {
 }
 
 func main() {
+	// "app healthcheck": for the container's HEALTHCHECK, since the image has no shell or curl.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck(env("LISTEN", ":8110")))
+	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
 
 	// Which environment this is (the family's real one, or the dev copy) must agree with every setting that ties
 	// it to data and people; a manifest copy-and-paste slip stops the server here rather than reaching real data.
 	appEnv := os.Getenv("APP_ENV")
+	// The other environment's values, to compare against: production's for a dev instance, dev's for production.
+	otherEnv := "DEV"
+	if envguard.IsDev(appEnv) {
+		otherEnv = "PROD"
+	}
 	if err := envguard.Check(envguard.Settings{
 		Env:         appEnv,
 		Database:    need("PGDATABASE"),
@@ -70,6 +116,12 @@ func main() {
 		ClientID:    env("OIDC_CLIENT_ID", "todone"),
 		AccessGroup: env("ACCESS_GROUP", "App-ToDone"),
 		AdminGroup:  env("ADMIN_GROUP", "App-ToDone-Admin"),
+		Other: envguard.Other{
+			BaseURL:     os.Getenv("ENVGUARD_" + otherEnv + "_BASE_URL"),
+			ClientID:    os.Getenv("ENVGUARD_" + otherEnv + "_CLIENT_ID"),
+			AccessGroup: os.Getenv("ENVGUARD_" + otherEnv + "_ACCESS_GROUP"),
+			AdminGroup:  os.Getenv("ENVGUARD_" + otherEnv + "_ADMIN_GROUP"),
+		},
 	}); err != nil {
 		slog.Error("environment check failed", "err", err)
 		os.Exit(1)
@@ -132,19 +184,38 @@ func main() {
 	adminHours, _ := strconv.Atoi(env("ADMIN_FRESH_HOURS", "24"))
 	st.SetAdminFresh(time.Duration(adminHours) * time.Hour)
 	baseURL := need("BASE_URL")
-	a, err := auth.New(auth.Config{
-		Issuer:       need("OIDC_ISSUER"),
-		ClientID:     env("OIDC_CLIENT_ID", "todone"),
-		ClientSecret: need("OIDC_CLIENT_SECRET"),
-		BaseURL:      baseURL,
-		SessionTTL:   idle,
+	cfg := auth.Config{BaseURL: baseURL, SessionTTL: idle}
+	switch mode := env("AUTH_MODE", "oidc"); mode {
+	case "local":
+		// ToDone keeps the accounts itself. Admin power is a flag an admin sets, not a group checked at sign-in, so
+		// it does not lapse and need an identity provider to be confirmed again.
+		cfg.Local = true
+		cfg.AllowSignup = env("ALLOW_SIGNUP", "false") == "true"
+		cfg.TrustProxy = env("TRUST_PROXY", "false") == "true"
+		st.SetAdminFresh(0)
+	case "oidc":
+		cfg.Issuer = need("OIDC_ISSUER")
+		cfg.ClientID = env("OIDC_CLIENT_ID", "todone")
+		cfg.ClientSecret = need("OIDC_CLIENT_SECRET")
 		// Only members of these LDAP groups (through Authelia) may sign in.
-		UserGroup:  env("ACCESS_GROUP", "App-ToDone"),
-		AdminGroup: env("ADMIN_GROUP", "App-ToDone-Admin"),
-	}, st)
+		cfg.UserGroup = env("ACCESS_GROUP", "App-ToDone")
+		cfg.AdminGroup = env("ADMIN_GROUP", "App-ToDone-Admin")
+	default:
+		slog.Error("AUTH_MODE must be local or oidc", "got", mode)
+		os.Exit(1)
+	}
+	a, err := auth.New(cfg, st)
 	if err != nil {
 		slog.Error("auth", "err", err)
 		os.Exit(1)
+	}
+	// A new local server has nobody who can sign in: make the first admin, from ADMIN_USER and ADMIN_PASSWORD if they
+	// are set, otherwise with a one-time link written to the log. It does nothing once an admin exists.
+	if link, err := a.FirstRun(context.Background(), os.Getenv("ADMIN_USER"), os.Getenv("ADMIN_PASSWORD")); err != nil {
+		slog.Error("first-run setup", "err", err)
+		os.Exit(1)
+	} else if link != "" {
+		slog.Warn("SETUP: open this link once, within 7 days, to choose the admin password", "link", link)
 	}
 	srv, err := api.New(st, a, baseURL)
 	if err != nil {
@@ -167,7 +238,17 @@ func main() {
 
 	// Web push for reminders. Optional: without VAPID keys everything else works
 	// and the in-app reminders view is the only notification.
-	if pub, priv := os.Getenv("VAPID_PUBLIC_KEY"), os.Getenv("VAPID_PRIVATE_KEY"); pub != "" && priv != "" {
+	pub, priv := os.Getenv("VAPID_PUBLIC_KEY"), os.Getenv("VAPID_PRIVATE_KEY")
+	if pub == "" && priv == "" && os.Getenv("VAPID_AUTO") == "true" {
+		// A self-hosted install: make the push identity once, keep it in the database, and use it from then on.
+		// (Every device's subscription is bound to it, so it must never change.)
+		var err error
+		if pub, priv, err = pushKeys(ctx, st); err != nil {
+			slog.Error("push keys", "err", err)
+			os.Exit(1)
+		}
+	}
+	if pub != "" && priv != "" {
 		snoozeMin, _ := strconv.Atoi(env("REMINDER_SNOOZE_MINUTES", "10"))
 		sender := reminders.NewWebPush(pub, priv, env("VAPID_SUBJECT", baseURL))
 		srv.SetPush(sender, pub, time.Duration(snoozeMin)*time.Minute)
