@@ -23,7 +23,6 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 what=${1:-all}
 mkdir -p coverage
-fail=0
 
 go_report() {
   ./test.sh -coverprofile=coverage/go.raw -coverpkg=./... ./... >coverage/go-test.log 2>&1 || { tail -30 coverage/go-test.log; echo "Go tests failed"; exit 1; }

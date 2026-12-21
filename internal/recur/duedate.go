@@ -30,8 +30,25 @@ func daysBetween(a, b time.Time) int { return int(b.Sub(a).Hours() / 24) }
 //	         short month lacks falls on its last day
 //	yearly   every `every` years on the due date's month and day (29 February falls on the 28th in other years)
 //
-// ok is false for an unknown repeat or a date that is not YYYY-MM-DD.
+// ok is false for an unknown repeat, a date that is not YYYY-MM-DD, or a next date past year 9999.
 func NextDue(due, repeat string, every int, days []int, today string) (next string, ok bool) {
+	next, ok = nextDue(due, repeat, every, days, today)
+	if !ok {
+		return "", false
+	}
+	// A repeat that runs past year 9999 (or a huge count that overflows) has no date to show: end the repeat instead of
+	// storing something clients cannot read. Found by FuzzNextDue.
+	n, good := parseDay(next)
+	if !good {
+		return "", false
+	}
+	if d, has := parseDay(due); has && !n.After(d) {
+		return "", false
+	}
+	return next, true
+}
+
+func nextDue(due, repeat string, every int, days []int, today string) (next string, ok bool) {
 	if every < 1 {
 		every = 1
 	}

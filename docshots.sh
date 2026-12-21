@@ -26,5 +26,7 @@ go build -o "$TMP/testserver" ./cmd/testserver
 SERVER_PID=$!
 for _ in $(seq 1 50); do [ -s "$TMP/ready.json" ] && break; sleep 0.2; done
 tok() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["users"][sys.argv[2]]["token"])' "$TMP/ready.json" "$1"; }
-export E2E_BASE="http://127.0.0.1:${API_PORT}" E2E_TOKEN="$(tok sam)" E2E_TOKEN_KIM="$(tok kim)" 
+E2E_TOKEN="$(tok sam)"
+E2E_TOKEN_KIM="$(tok kim)"
+export E2E_BASE="http://127.0.0.1:${API_PORT}" E2E_TOKEN E2E_TOKEN_KIM
 (cd e2e/docshots && go run . "$OUT" 2>&1 | grep -v "could not unmarshal")

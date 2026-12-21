@@ -273,3 +273,77 @@ func TestKnownAddressesExpireAndAreBounded(t *testing.T) {
 }
 
 func strconvItoa(i int) string { return fmt.Sprint(i) }
+
+// Found by mutation testing (mutate-auth.sh): the eviction rules of the bounded table had no test of their own.
+func TestThrottleEvictionOnlyWhenReallyNeeded(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	th := newThrottle(5, time.Minute)
+	th.max = 3
+	th.now = func() time.Time { return now }
+
+	// Someone already in the table failing again makes no room needed: nobody else is pushed out.
+	for _, k := range []string{"a", "b", "c"} {
+		th.fail(k)
+		now = now.Add(time.Second)
+	}
+	th.fail("c")
+	for _, k := range []string{"a", "b", "c"} {
+		if _, ok := th.fails[k]; !ok {
+			t.Fatalf("%q was pushed out by a key already in the table", k)
+		}
+	}
+
+	// Full, but one entry has aged out: sweeping it makes room, so no live key is evicted.
+	th = newThrottle(5, time.Minute)
+	th.max = 3
+	th.now = func() time.Time { return now }
+	th.fail("old")
+	now = now.Add(2 * time.Minute)
+	th.fail("b")
+	th.fail("c")
+	th.fail("d")
+	for _, k := range []string{"b", "c", "d"} {
+		if _, ok := th.fails[k]; !ok {
+			t.Fatalf("live key %q was evicted although an aged-out one could be swept instead", k)
+		}
+	}
+
+	// Full of live keys: the one with the fewest failures goes, even if it is the newest, so a name under attack stays.
+	th = newThrottle(5, time.Minute)
+	th.max = 3
+	th.now = func() time.Time { return now }
+	th.fail("attacked")
+	th.fail("attacked")
+	now = now.Add(time.Second)
+	th.fail("x")
+	now = now.Add(time.Second)
+	th.fail("y")
+	now = now.Add(time.Second)
+	th.fail("z")
+	if _, ok := th.fails["attacked"]; !ok {
+		t.Fatal("the name under attack was pushed out by one-off names")
+	}
+	if _, ok := th.fails["x"]; ok {
+		t.Fatal("the oldest one-off name was kept")
+	}
+}
+
+func TestThrottleHoldsExactlyTenThousandKeys(t *testing.T) {
+	th := newThrottle(3, time.Minute)
+	for i := 0; i < 10001; i++ {
+		th.fail(fmt.Sprintf("name-%d", i))
+	}
+	if len(th.fails) != 10000 {
+		t.Fatalf("table holds %d keys, want exactly 10000", len(th.fails))
+	}
+}
+
+func TestThrottleSaysNoWaitWhenNotBlocked(t *testing.T) {
+	th := newThrottle(3, time.Minute)
+	if b, wait := th.blocked("nobody"); b || wait != 0 {
+		t.Fatalf("blocked: %v %v", b, wait)
+	}
+	if b, wait := th.take("nobody"); b || wait != 0 {
+		t.Fatalf("take: %v %v", b, wait)
+	}
+}

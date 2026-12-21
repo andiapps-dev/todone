@@ -115,7 +115,7 @@ wait "${RUNNERS[@]}" # not a bare wait: the test servers are background jobs too
 
 failed=0
 for p in "${PROFILES[@]}"; do
-  rc=1 took=?
+  rc=1 took="?"
   [ -f "$TMP/$p.rc" ] && read -r rc took <"$TMP/$p.rc"
   echo
   echo "== $p"
@@ -123,5 +123,6 @@ for p in "${PROFILES[@]}"; do
   [ "$rc" = 0 ] || failed=1
   echo "== $p: $([ "$rc" = 0 ] && echo ok || echo FAILED) (${took}s)"
 done
+./flaky-report.sh coverage/safari/*.log
 [ "$failed" = 0 ] || echo "SAFARI SPECS FAILED (see FAILED above)"
 exit $failed

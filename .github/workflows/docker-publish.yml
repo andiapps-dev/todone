@@ -118,7 +118,7 @@ jobs:
           mkdir apks
           cp android/app/build/outputs/apk/release/app-release.apk "apks/todone-$version.apk"
           cp android/wear/build/outputs/apk/release/wear-release.apk "apks/todone-wear-$version.apk"
-          ( cd apks && sha256sum *.apk > SHA256SUMS )
+          ( cd apks && sha256sum -- *.apk > SHA256SUMS )
       # Same kind of statement for the APKs: gh attestation verify todone-<version>.apk --repo <owner>/todone
       - uses: actions/attest-build-provenance@v4
         if: steps.key.outputs.present == 'true'

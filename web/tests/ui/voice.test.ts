@@ -40,6 +40,8 @@ const rec = () => FakeRec.all.at(-1)!;
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const setUA = (ua: string) => Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true });
 
+const realLocation = Object.getOwnPropertyDescriptor(window, 'location');
+
 beforeEach(async () => {
   FakeRec.all = [];
   FakeRec.throwOnStart = false;
@@ -52,6 +54,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   delete (window as unknown as Record<string, unknown>).SpeechRecognition;
   setUA('Mozilla/5.0 (jsdom)');
+  // A test that stubs window.location (to watch for a reload) must not leave the stub for whichever test runs next.
+  if (realLocation) Object.defineProperty(window, 'location', realLocation);
   history.replaceState(null, '', '/');
 });
 

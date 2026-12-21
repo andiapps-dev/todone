@@ -38,7 +38,10 @@ rsync -a --include web/ --include 'web/testdata/***' --exclude 'web/*' --exclude
 
 # MUTATE_LOG=/some/file keeps the full output (with the diff of every mutant) instead of only the summary.
 log=${MUTATE_LOG:-/dev/null}
-(cd "$work" && "$tools/go-mutesting" --verbose --exec-timeout="${MUTATE_TIMEOUT:-60}" "$target" 2>&1 | tee "$log" | tail -n 5) || true
+# MUTATE_EXEC=<script in this folder> replaces the default per-mutant command (mutate-auth.sh uses it to run database tests).
+exec_args=()
+[ -z "${MUTATE_EXEC:-}" ] || exec_args=(--exec "$work/$MUTATE_EXEC")
+(cd "$work" && "$tools/go-mutesting" --verbose --exec-timeout="${MUTATE_TIMEOUT:-60}" "${exec_args[@]}" "$target" 2>&1 | tee "$log" | tail -n 5) || true
 
 after=$(fingerprint)
 if [ "$before" != "$after" ]; then

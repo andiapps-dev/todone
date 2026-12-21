@@ -212,3 +212,19 @@ func TestNextDueMatchesTheSlowDefinitionForEveryStep(t *testing.T) {
 		t.Fatalf("only %d cases ran", checked)
 	}
 }
+
+// A repeat that would run past year 9999 ends instead of producing a date no client can read. FuzzNextDue found it:
+// 9999-12-31 repeating daily gave "10000-01-01".
+func TestNextDueStopsAtTheEndOfTheCalendar(t *testing.T) {
+	for _, repeat := range []string{"daily", "weekly", "monthly", "yearly"} {
+		if next, ok := NextDue("9999-12-31", repeat, 1, nil, "9999-12-31"); ok {
+			t.Errorf("%s: got next %q, want no next date", repeat, next)
+		}
+	}
+	if next, ok := NextDue("2026-01-01", "daily", 1<<62, nil, "2026-01-01"); ok {
+		t.Errorf("huge count: got next %q, want no next date", next)
+	}
+	if next, ok := NextDue("9999-12-30", "daily", 1, nil, "9999-12-30"); !ok || next != "9999-12-31" {
+		t.Errorf("last day: got %q %v", next, ok)
+	}
+}

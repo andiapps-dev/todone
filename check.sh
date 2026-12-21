@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# All of a release's checks, side by side: coverage (every server and web test, with the floors), the type check and
-# the browser suite. It takes about as long as the slowest of the three.
+# All of a release's checks, side by side: coverage (every server and web test, with the floors), the type check, the
+# browser suite, shellcheck/actionlint and a short fuzz. The rest of what CI runs (previous-release client, upgrade, random
+# order) needs release tags or a long time, and runs there. It takes about as long as the slowest of the three.
 #
 #   ./check.sh
 #
 # Each step's output is in coverage/check-<step>.log. Exits 1 if any step fails.
 # Needs what the steps need: sudo docker (override with DOCKER=docker), Go and /usr/bin/google-chrome.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit
 
 DOCKER=${DOCKER:-sudo docker}
 $DOCKER version >/dev/null || exit 1 # if sudo wants a password, it asks once, before anything runs in the background
@@ -48,16 +49,18 @@ step() {
 }
 
 began=$SECONDS
-echo "running coverage, the type check and the browser suite ..."
+echo "running coverage, the type check, the browser suite, lint and a short fuzz ..."
 step format sh -c 'test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }'
 step coverage ./coverage.sh
 step types ./web.sh npm run check
 step browser env E2E_SKIP_BUILD=1 ./e2e.sh
+step lint ./lint.sh
+step fuzz ./fuzz.sh 5
 wait
 
 failed=0
-for name in format coverage types browser; do
-  rc=1 took=?
+for name in format coverage types browser lint fuzz; do
+  rc=1 took="?"
   [ -f "coverage/check-$name.rc" ] && read -r rc took <"coverage/check-$name.rc"
   if [ "$rc" = 0 ]; then
     echo "  ok      $name (${took}s)"

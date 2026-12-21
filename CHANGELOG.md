@@ -5,6 +5,12 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.32.4] — 2026-12-21 — A repeat can no longer run off the end of the calendar
+
+- **A repeat can no longer run off the end of the calendar.** A task due 9999-12-31 that repeated daily was given the next due date "10000-01-01", which nothing could read. The repeat now simply ends. Found by the new fuzz tests, which feed the date, repeat and voice parsers arbitrary text.
+
+The release also adds tests (upgrading an older install, the previous release's client, fuzzing, sign-in mutation testing) that change nothing for people using it; see docs/TESTING.md.
+
 ## [1.32.3] — 2026-12-21 — Proof of where the image and apps came from
 
 Nothing changes in the server or the web app.

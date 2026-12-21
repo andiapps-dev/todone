@@ -23,8 +23,9 @@ It prints statement coverage per package, writes click-through reports
 file is a **ratchet**: when coverage rises, raise the numbers in the same commit,
 so it can never quietly fall back.
 
-At the time of writing: server 94%, web client 95% of statements (web branches:
-components 80%, library 89%).
+At the time of writing (2026-12-21): server 96.1%, web client 96.5% of statements (web branches: components 86%,
+library 93%, the rest 85%). Both sit just above the 96% floor, so a change that adds code needs its tests in the same
+commit. The numbers come from `./coverage.sh`; do not copy them from here.
 
 **Coverage is necessary, not sufficient.** A line can run without anything checking
 its result, and a line can run while its other branch never does. So the numbers
@@ -77,6 +78,19 @@ The 28 survivors left were read one by one and are equivalent: the safety limits
 tweaks on a date-only value, and a second `sort.Ints` that `monthDays` has already done. A mutation score is not a target
 to push to 100%; it is a list to read
 
+### Sign-in code, every week (`mutate-auth.sh`)
+
+`internal/auth` is where a missed bug is a security hole, and its behaviour is mostly proved by HTTP-level tests in
+`internal/api` that need Postgres, which plain `mutate.sh` cannot run. `./mutate-auth.sh internal/auth/throttle.go`
+starts a throwaway database and, for each mutant, runs the `internal/auth` tests plus the local-account, OIDC, session and
+security tests of `internal/api` (`mutate-exec-auth.sh`). A mutant takes about 15 seconds, so `internal/auth/throttle.go`
+(54 mutants) takes a quarter of an hour and the whole package a few hours. The *Mutation testing of sign-in* workflow runs
+every file on its own runner each Sunday and lists the survivors in the job summary (`mutation-report.sh`). It fails while
+a survivor is neither killed by a new test nor read and listed in `mutation-accepted.txt` (the mutant's checksum, then why
+it is harmless). The first run, on `throttle.go`, found 9 survivors: nothing tested that the table of failed tries holds
+exactly 10,000 names, that a name already in it never pushes another out, or that a swept-out entry makes room before a
+live one is evicted.
+
 ## Screen tests (`web/tests/ui/`)
 
 The Svelte screens are tested without a browser: `tests/ui/harness.ts` boots the
@@ -89,6 +103,79 @@ records what the app asked for.
 
 Writing these found a real bug (Undo after deleting or archiving a list did
 nothing, because the Undo closure read a prop that no longer named the list).
+
+## Version skew (`skew.sh`)
+
+Phones keep the web app they last loaded, so for a while after a release the server answers the *previous* client.
+`./skew.sh v1.32.3` extracts that release's `web/`, then runs its server-backed tests (the ones that drive its real sync
+engine) against this tree's server and a fresh database. CI runs it against the latest earlier release tag on every push.
+A failure means the change would break clients already out there: keep the server compatible, or release the break in two
+steps. It does not cover the Android and Wear apps, which are not exercised against a newer server.
+
+## Upgrade and restore (`upgrade.sh`)
+
+Migrations are tested one at a time, but what people actually do is take an install that has lived on an older release,
+back it up, and start a newer server on it. `./upgrade.sh v1.30.0` does that: the old release's own server and its
+server-backed tests fill a database, `pg_dump` and `psql` copy it the way SELF-HOSTING.md says, and this tree's server
+starts on the copy and applies the newer migrations. Then everything each person's sync pull returned before must be
+there, unchanged, when asked with their *old* sign-in session (so sessions survive too), and every migration must be
+recorded. CI runs it from the previous release and from ten releases back. A planted migration that deleted tasks fails
+it. It cannot show data shapes the old tests never create, or how long a large production database takes to migrate.
+
+## Fuzzing (`fuzz.sh`)
+
+`internal/when`, `internal/recur` and `internal/voice` take whatever people type or dictate. Go fuzz targets
+(`fuzz_test.go` in each) feed them arbitrary text and check what must always hold: no panic, dates are real dates, a
+repeat has a sensible count, a next due date is after the last one. CI runs each for 10 seconds; run `./fuzz.sh 120` for
+longer. A failure is saved under `testdata/fuzz/` and runs as an ordinary test from then on. The first run found that a
+task due 9999-12-31 repeating daily was given the due date "10000-01-01".
+
+## Scripts, workflows and the release path
+
+`./lint.sh` runs shellcheck over every script and actionlint over the workflows (it also checks the shell inside their
+`run:` blocks); CI fails on anything. The release steps that ordinary CI never executes (the Android build with the real
+signing key, extracting a version's notes from CHANGELOG.md) are in the *Release rehearsal* workflow: run it by hand
+from the Actions tab before a release. It also runs monthly. It pushes, attests and releases nothing. What it cannot
+rehearse: the image push, attestations and the GitHub release itself, which need a real tag.
+
+## Settings (`main_test.go`)
+
+How the environment becomes a configuration (`AUTH_MODE`, `ACCESS_GROUP`, `ADMIN_GROUP`, `OIDC_*`, `ALLOW_SIGNUP`,
+`TRUST_PROXY`) is a function of its settings (`authConfig`, `groupSettings`), so it is tested without starting a server:
+the group defaults, a blank value meaning "not set", oidc refusing to start without its provider, only the word `true`
+turning sign-up and proxy trust on, and an unknown mode being refused. Changing a default or swapping the two groups fails
+a test. The rest of `main()` (opening the database, wiring the server) is covered by the end-to-end runs, not by unit tests.
+
+## Random order (`shuffle.sh`)
+
+A test that passes only because another ran first is a flake waiting to happen. `./shuffle.sh` runs the Go tests with
+`go test -shuffle` and the web tests in random order (test by test for files that need no server; file order only for the
+ones that drive the real server, which tell one story per file). It prints its seed, and `./shuffle.sh <seed>` replays it.
+CI runs it with a new seed every time. The first try found a voice test that replaced `window.location` and never put it
+back, so whichever test ran after it saw a broken page; it now restores it.
+
+## What runs these, and when
+
+A check nobody runs protects nobody, so each one has a trigger, and a test (`wiring_test.go`) fails if a check script is
+no longer called by a workflow, or if a new script is called by nothing.
+
+| Check | Runs |
+|---|---|
+| Go tests, coverage floors, web tests, type check | every push and pull request to `main` (CI), and in `check.sh` before a release is built |
+| Browser suite in four engines | every push to `main` (CI) and `check.sh`/`safari.sh` locally |
+| Lint, fuzz (short), previous-release client, upgrade, random order | every push and pull request (CI); lint and a 5 s fuzz are also in `check.sh` |
+| Publishing a release | the tag's workflow reuses `ci.yml`, so **every CI job is a condition of publishing**; nothing is pushed or attested if one fails |
+| Sign-in mutation testing | weekly (Sunday), and by hand |
+| Release rehearsal (Android build, notes) | monthly, and by hand before a release |
+
+Gaps to know about: CI cannot stop a push to `main` that fails (there is no branch ruleset requiring the checks; a red
+run is only visible, though it does stop the release); a scheduled workflow stops if the repository is inactive for 60 days
+and its failure is only an email to the maintainer; and the version-skew and upgrade checks need release tags, so they
+run only in CI, not in the local `check.sh`.
+
+**Retries are reported.** The browser suite retries a failing test twice on GitHub's slow runners. `flaky-report.sh`
+lists any test that failed and then passed (a warning annotation, a job summary, and a list at the end of `safari.sh`'s
+output, saved to `coverage/flaky.txt`), so a retry never turns a real problem green without anyone knowing.
 
 ## Layers
 

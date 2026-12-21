@@ -69,3 +69,50 @@ test('an admin can add a person and is handed a link', async ({ page }, info) =>
   await page.goto(url);
   await expect(page.getByText('This link has expired')).toBeVisible();
 });
+
+test('an admin can rename and block someone, who is then refused until unblocked', async ({ page }, info) => {
+  const signInAs = async (who: string, password: string) => {
+    await page.context().clearCookies();
+    await page.goto('/auth/login');
+    await page.getByLabel('Username').fill(who);
+    await page.getByLabel('Password').fill(password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+  };
+  const card = (who: string) => page.locator('li.admin-person').filter({ hasText: who });
+
+  // Lena adds someone, who chooses a password from the link.
+  await signInAs('lena', PASSWORD);
+  await page.goto('/#/admin');
+  const name = `nia${Date.now().toString(36)}`.slice(0, 20) + info.project.name.slice(0, 3);
+  await page.getByLabel('Username').fill(name);
+  await page.getByRole('button', { name: 'Add and get a link' }).click();
+  const url = await page.getByRole('textbox', { name: 'Sign-in link' }).inputValue();
+  await page.context().clearCookies();
+  await page.goto(url);
+  await page.getByLabel('New password', { exact: true }).fill('nias own password');
+  await page.getByLabel('Type it again').fill('nias own password');
+  await page.getByRole('button', { name: 'Save and sign in' }).click();
+  await expect(page.getByRole('textbox', { name: 'New list name' })).toBeVisible();
+
+  // Lena changes the name shown for her, then blocks her.
+  await signInAs('lena', PASSWORD);
+  await page.goto('/#/admin');
+  await card(name).getByRole('button', { name: 'Change name' }).click();
+  await page.getByLabel(`Name for ${name}`).fill('Nia Park');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(card(name).getByText('Nia Park')).toBeVisible();
+  await card(name).getByRole('button', { name: 'Block' }).click();
+  await expect(card(name).getByText('blocked')).toBeVisible();
+
+  // Blocked, she cannot sign in, even with the right password.
+  await signInAs(name, 'nias own password');
+  await expect(page.getByRole('alert')).toContainText('An admin has turned off your access');
+
+  // Unblocked, she can.
+  await signInAs('lena', PASSWORD);
+  await page.goto('/#/admin');
+  await card(name).getByRole('button', { name: 'Unblock' }).click();
+  await expect(card(name).getByRole('button', { name: 'Block' })).toBeVisible();
+  await signInAs(name, 'nias own password');
+  await expect(page.getByRole('textbox', { name: 'New list name' })).toBeVisible();
+});

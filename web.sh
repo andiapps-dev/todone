@@ -13,6 +13,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 DOCKER=${DOCKER:-sudo docker}
 IMAGE=${NODE_IMAGE:-node:22-alpine}
 CACHE="$HOME/.cache/todone-npm"
+# WEB_SRC is the web folder to work on; skew.sh points it at an older release's.
+WEB_SRC="${WEB_SRC:-$PWD/web}"
 mkdir -p "$CACHE" static/app
 EXTRA=()
 [ -n "${WEB_NETWORK:-}" ] && EXTRA+=(--network "$WEB_NETWORK")
@@ -23,13 +25,13 @@ run() {
   $DOCKER run --rm "${EXTRA[@]}" \
     -u "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/npmcache -e CI=1 \
     -e OUT_DIR=/out -e TODONE_API="${TODONE_API:-}" -e TODONE_TEST_BASE="${TODONE_TEST_BASE:-}" -e TODONE_TEST_USERS="${TODONE_TEST_USERS:-}" \
-    -v "$PWD/web:/work" -v "$PWD/static/app:/out" -v "$CACHE:/npmcache" \
+    -v "$WEB_SRC:/work" -v "$PWD/static/app:/out" -v "$CACHE:/npmcache" \
     -w /work "$IMAGE" "$@"
 }
 
 # A Docker build deletes node_modules to keep its context small, so
 # restore it on demand rather than failing with "vite: not found".
-if [ ! -d web/node_modules ] && ! { [ "${1:-}" = npm ] && { [ "${2:-}" = ci ] || [ "${2:-}" = install ]; }; }; then
+if [ ! -d "$WEB_SRC/node_modules" ] && ! { [ "${1:-}" = npm ] && { [ "${2:-}" = ci ] || [ "${2:-}" = install ]; }; }; then
   run npm ci --prefer-offline --no-audit --no-fund >/dev/null
 fi
 run "$@"

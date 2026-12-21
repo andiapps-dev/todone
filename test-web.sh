@@ -5,6 +5,8 @@
 #   ./test-web.sh                      all web tests
 #   ./test-web.sh -t "shares a list"   extra args go to vitest
 #
+# TEST_USERS (comma-separated) and WEB_SRC (a web folder) let skew.sh run an older release's tests against this server.
+#
 # Needs sudo docker (override with DOCKER=docker) and Go on this machine.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -36,7 +38,7 @@ export PGHOST=127.0.0.1 PGPORT="$PG_PORT" PGUSER=postgres PGPASSWORD=todone-test
 go build -o "$TMP/testserver" ./cmd/testserver
 # sam, kim and lee belong to engine.test.ts; the others are one file each (reminderdevices, helpersync, mejoin, unsaved, windows), so
 # files can run in parallel without finding each other's lists.
-"$TMP/testserver" -port "$API_PORT" -users sam,kim,lee,rex,rita,ruth,nell,omar,opal,otto,mia,max,sol,sky,wes > "$TMP/ready.json" 2> "$TMP/server.log" &
+"$TMP/testserver" -port "$API_PORT" -users "${TEST_USERS:-sam,kim,lee,rex,rita,ruth,nell,omar,opal,otto,mia,max,sol,sky,wes}" > "$TMP/ready.json" 2> "$TMP/server.log" &
 SERVER_PID=$!
 for _ in $(seq 1 50); do [ -s "$TMP/ready.json" ] && break; sleep 0.2; done
 [ -s "$TMP/ready.json" ] || { echo "test server did not start:"; cat "$TMP/server.log"; exit 1; }

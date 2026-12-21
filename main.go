@@ -82,11 +82,44 @@ const (
 	defaultAdminGroup  = "todone-admin"
 )
 
-func env(key, def string) string {
-	if v := os.Getenv(key); v != "" {
+func env(key, def string) string { return envFrom(os.Getenv, key, def) }
+
+// envFrom is env over any source of settings, so the rules for them can be tested without touching the process.
+func envFrom(get func(string) string, key, def string) string {
+	if v := get(key); v != "" {
 		return v
 	}
 	return def
+}
+
+// groupSettings are the two identity-provider groups: who may sign in, and who may administer.
+func groupSettings(get func(string) string) (access, admin string) {
+	return envFrom(get, "ACCESS_GROUP", defaultAccessGroup), envFrom(get, "ADMIN_GROUP", defaultAdminGroup)
+}
+
+// authConfig reads how people sign in from the settings: AUTH_MODE (oidc unless it says local) and what each mode needs.
+func authConfig(get func(string) string, baseURL string, idle time.Duration) (auth.Config, error) {
+	cfg := auth.Config{BaseURL: baseURL, SessionTTL: idle}
+	switch mode := envFrom(get, "AUTH_MODE", "oidc"); mode {
+	case "local":
+		// ToDone keeps the accounts itself. Admin power is a flag an admin sets, not a group checked at sign-in, so
+		// it does not lapse and need an identity provider to be confirmed again.
+		cfg.Local = true
+		cfg.AllowSignup = envFrom(get, "ALLOW_SIGNUP", "false") == "true"
+		cfg.TrustProxy = envFrom(get, "TRUST_PROXY", "false") == "true"
+	case "oidc":
+		cfg.Issuer = get("OIDC_ISSUER")
+		cfg.ClientID = envFrom(get, "OIDC_CLIENT_ID", "todone")
+		cfg.ClientSecret = get("OIDC_CLIENT_SECRET")
+		if cfg.Issuer == "" || cfg.ClientSecret == "" {
+			return cfg, fmt.Errorf("AUTH_MODE=oidc needs OIDC_ISSUER and OIDC_CLIENT_SECRET")
+		}
+		// Only members of these groups, as the identity provider reports them, may sign in.
+		cfg.UserGroup, cfg.AdminGroup = groupSettings(get)
+	default:
+		return cfg, fmt.Errorf("AUTH_MODE must be local or oidc, got %q", mode)
+	}
+	return cfg, nil
 }
 
 // handler keeps the dev instance out of search engines (it is reachable from the internet so it can be tried on
@@ -116,13 +149,14 @@ func main() {
 	if envguard.IsDev(appEnv) {
 		otherEnv = "PROD"
 	}
+	accessGroup, adminGroup := groupSettings(os.Getenv)
 	if err := envguard.Check(envguard.Settings{
 		Env:         appEnv,
 		Database:    need("PGDATABASE"),
 		BaseURL:     need("BASE_URL"),
 		ClientID:    env("OIDC_CLIENT_ID", "todone"),
-		AccessGroup: env("ACCESS_GROUP", defaultAccessGroup),
-		AdminGroup:  env("ADMIN_GROUP", defaultAdminGroup),
+		AccessGroup: accessGroup,
+		AdminGroup:  adminGroup,
 		Other: envguard.Other{
 			BaseURL:     os.Getenv("ENVGUARD_" + otherEnv + "_BASE_URL"),
 			ClientID:    os.Getenv("ENVGUARD_" + otherEnv + "_CLIENT_ID"),
@@ -191,25 +225,13 @@ func main() {
 	adminHours, _ := strconv.Atoi(env("ADMIN_FRESH_HOURS", "24"))
 	st.SetAdminFresh(time.Duration(adminHours) * time.Hour)
 	baseURL := need("BASE_URL")
-	cfg := auth.Config{BaseURL: baseURL, SessionTTL: idle}
-	switch mode := env("AUTH_MODE", "oidc"); mode {
-	case "local":
-		// ToDone keeps the accounts itself. Admin power is a flag an admin sets, not a group checked at sign-in, so
-		// it does not lapse and need an identity provider to be confirmed again.
-		cfg.Local = true
-		cfg.AllowSignup = env("ALLOW_SIGNUP", "false") == "true"
-		cfg.TrustProxy = env("TRUST_PROXY", "false") == "true"
-		st.SetAdminFresh(0)
-	case "oidc":
-		cfg.Issuer = need("OIDC_ISSUER")
-		cfg.ClientID = env("OIDC_CLIENT_ID", "todone")
-		cfg.ClientSecret = need("OIDC_CLIENT_SECRET")
-		// Only members of these groups, as the identity provider reports them, may sign in.
-		cfg.UserGroup = env("ACCESS_GROUP", defaultAccessGroup)
-		cfg.AdminGroup = env("ADMIN_GROUP", defaultAdminGroup)
-	default:
-		slog.Error("AUTH_MODE must be local or oidc", "got", mode)
+	cfg, err := authConfig(os.Getenv, baseURL, idle)
+	if err != nil {
+		slog.Error("settings", "err", err)
 		os.Exit(1)
+	}
+	if cfg.Local {
+		st.SetAdminFresh(0)
 	}
 	a, err := auth.New(cfg, st)
 	if err != nil {

@@ -1,0 +1,59 @@
+name: Release rehearsal
+
+# The release steps that CI does not exercise: the Android build with the real signing key, and pulling a version's notes
+# out of CHANGELOG.md. They otherwise first run on a release tag, where a failure is public and cannot be re-run on the
+# same tag. Run it by hand before a release (Actions > Release rehearsal), and it runs monthly to catch drift in the
+# runner, Gradle or the base image. Nothing is pushed, attested or released.
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "17 6 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore the signing key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::ANDROID_DEBUG_KEYSTORE_B64 is not set, so a release would not include the Android apps."
+            exit 1
+          fi
+          mkdir -p android/.android
+          printf '%s' "$KEYSTORE" | base64 -d > android/.android/debug.keystore
+      - name: Build both apps and run their unit tests
+        working-directory: android
+        run: |
+          docker build -t todone-android-build .
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/workspace -w /workspace \
+            -e HOME=/workspace -e GRADLE_USER_HOME=/workspace/.gradle-home \
+            todone-android-build ./gradlew --no-daemon assembleRelease testDebugUnitTest
+      - name: Both APKs exist
+        run: |
+          ls -l android/app/build/outputs/apk/release/app-release.apk android/wear/build/outputs/apk/release/wear-release.apk
+
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The newest released version has notes the release job can extract
+        run: |
+          version="$(grep -m1 -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md | tr -d '#[] ')"
+          echo "newest version in CHANGELOG.md: $version"
+          awk -v ver="$version" '
+            /^## \[/ {
+              if (found) exit
+              if (index($0, "[" ver "]")) { found=1; next }
+              next
+            }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md || { echo "::error::No CHANGELOG.md section found for [$version]."; exit 1; }
+          wc -l release-notes.md

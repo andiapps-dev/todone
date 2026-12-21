@@ -1,0 +1,4 @@
+# Mutants of internal/auth that no test can notice, read one by one and found harmless. Each line: the mutant's checksum
+# (from the log, it changes if the code around it does), then why. mutation-report.sh fails on any survivor not listed here.
+fc87f5199b68187fd34b79bda9a94e2a throttle.go add: `!ok && true` only makes add sweep aged-out entries when the table is not full; the sweep never evicts a live key (the next check needs len>=max), so behaviour is the same and only speed differs
+72d6cfa05098533147cdaaf5d7e6ffe1 throttle.go add: `len>=max && true` drops a `victim != ""` test that cannot be false there: a full table with no live key was just emptied by the sweep, so len<max

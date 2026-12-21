@@ -1,0 +1,42 @@
+name: Mutation testing of sign-in
+
+# Makes small deliberate breakages of internal/auth, one at a time, and checks that some test notices each. A survivor is
+# sign-in code that could be wrong without any test failing, so it is listed in the job summary and kept as an artifact.
+# It takes about an hour, so it runs weekly rather than on every change (see docs/TESTING.md).
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "43 5 * * 0"
+
+permissions:
+  contents: read
+
+env:
+  DOCKER: docker
+
+jobs:
+  mutate:
+    name: ${{ matrix.file }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        # One runner per file: each takes from a quarter of an hour to over an hour.
+        file: [throttle.go, password.go, local.go, auth.go]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+      - name: Mutate internal/auth
+        run: ./mutate-auth.sh internal/auth/${{ matrix.file }}
+      - name: Summary
+        if: always()
+        run: ./mutation-report.sh coverage/mutation-auth.log internal/auth/${{ matrix.file }} >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mutation-auth-${{ matrix.file }}
+          path: coverage/mutation-auth*.log
