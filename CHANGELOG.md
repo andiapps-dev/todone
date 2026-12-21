@@ -5,6 +5,12 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.31.5] — 2026-12-20 — The first version with the new screenshots
+
+Nothing changes in the app. Release plumbing only.
+
+- **1.31.4 did not build its image** because one of its test tools was not formatted the way GitHub's checks require. That is fixed, and the same check now runs before a release, so this version carries everything 1.31.4 described.
+
 ## [1.31.4] — 2026-12-20 — New screenshots
 
 Nothing changes in the app. Documentation only.

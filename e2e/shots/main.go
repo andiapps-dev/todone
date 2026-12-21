@@ -24,14 +24,14 @@ import (
 )
 
 var (
-	base       = os.Getenv("E2E_BASE")
-	tokenSam   = os.Getenv("E2E_TOKEN")
-	tokenKim   = os.Getenv("E2E_TOKEN_KIM")
-	tokenOlga  = os.Getenv("E2E_TOKEN_OLGA")
-	tokenLee = os.Getenv("E2E_TOKEN_LEE")
-	tokenVera  = os.Getenv("E2E_TOKEN_VERA")
-	counter    int
-	wall       = time.Now().UnixMilli()
+	base      = os.Getenv("E2E_BASE")
+	tokenSam  = os.Getenv("E2E_TOKEN")
+	tokenKim  = os.Getenv("E2E_TOKEN_KIM")
+	tokenOlga = os.Getenv("E2E_TOKEN_OLGA")
+	tokenLee  = os.Getenv("E2E_TOKEN_LEE")
+	tokenVera = os.Getenv("E2E_TOKEN_VERA")
+	counter   int
+	wall      = time.Now().UnixMilli()
 )
 
 func stamp() string {

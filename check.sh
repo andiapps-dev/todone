@@ -49,13 +49,14 @@ step() {
 
 began=$SECONDS
 echo "running coverage, the type check and the browser suite ..."
+step format sh -c 'test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }'
 step coverage ./coverage.sh
 step types ./web.sh npm run check
 step browser env E2E_SKIP_BUILD=1 ./e2e.sh
 wait
 
 failed=0
-for name in coverage types browser; do
+for name in format coverage types browser; do
   rc=1 took=?
   [ -f "coverage/check-$name.rc" ] && read -r rc took <"coverage/check-$name.rc"
   if [ "$rc" = 0 ]; then
