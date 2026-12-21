@@ -1,20 +1,20 @@
 # ToDone — Design decisions
 
-Resolves the ambiguities in [REQUIREMENTS.md](REQUIREMENTS.md). Agreed with
-David 2026-11-19.
+Resolves the ambiguities in [REQUIREMENTS.md](REQUIREMENTS.md). Agreed by the
+author, 2026-11-19.
 
 ## Decisions
 
 | Topic | Decision |
 |---|---|
-| Storage | **Postgres** (shared instance `postgres-host`, 192.168.1.50; own database `todone`). Needs a UDM Pro IDS allow rule `192.168.50.10/24 → 192.168.1.50`. The spike's SQLite-on-NFS (WAL mode, unsupported by SQLite) is retired. |
+| Storage | **Postgres** (its own database, `todone`). The spike's SQLite-on-NFS (WAL mode, unsupported by SQLite) is retired. |
 | Sync | Own state-based sync, **not** a CRDT library or replication product. Per-field last-writer-wins registers, hybrid logical clocks, tombstones. See below. |
 | Parent completion | A parent has its **own** completed flag. Subtask progress (2/3) is shown separately. Neither forces the other. When the last subtask is checked the UI may *offer* to complete the parent. |
 | Sorting | Alphabetical / due-date / completion are per-list **view modes**. The manual order is always kept underneath, so sorting never destroys it. |
 | Reminders | Belong to the **user who set them**, not to the whole list. A task can have several (each its own record); older single reminders are just one of them. |
 | Sharing roles | `owner` (stored on the list, separate from membership), `editor`, `helper` (acts on existing tasks, below), `viewer` (read-only). |
 | Moving tasks | Not in v1. A task's list and a subtask's parent are fixed at creation. |
-| Auth | Authelia **OIDC**, then the app issues its own long-lived session (forward-auth breaks PWA fetches when a session expires). Account management (password etc.) stays in Authelia. |
+| Auth | Authelia **OIDC** (or, with `AUTH_MODE=local`, accounts ToDone keeps itself: argon2id passwords, see [SECURITY.md](SECURITY.md)), then the app issues its own long-lived session (forward-auth breaks PWA fetches when a session expires). Account management (password etc.) stays in Authelia. |
 | Statistics | Computed client-side from the local database so they update instantly offline. |
 
 ## Sync design
@@ -377,7 +377,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
 - **Opening a task from a view** (Today, Upcoming, Important, the Reminders tabs, Search) goes into the task exactly as
   tapping it in its list does (`#/l/<list>/z/<task>`: its page, with Details one tap away), never straight to the
   details sheet. Back returns to the view. The activity feed and the share-sheet "Open it" still open the details.
-- **Due, repeat and reminders on the task sheet** (`TaskSheet.svelte`; mockup `docs/mockups/due-and-reminders.html`).
+- **Due, repeat and reminders on the task sheet** (`TaskSheet.svelte`).
   Nothing a person needs is folded away, and each job has one place:
   - *Due*: Today, Tomorrow, This weekend, Next week, and **Pick date…**, which opens ToDone's calendar in a popup.
     A date picked that way shows as its own highlighted chip (which opens the calendar again, on that day); *No date*
@@ -429,7 +429,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
   the nesting limit). The actions menu, the details page and the selection bar share the two-step picker.
 - **People picker**: `GET /api/people` suggests people by username or display name
   (and, with no text, those already shared with). Any signed-in person can find any
-  other who has signed in, which suits a family app gated by an LDAP group.
+  other who has signed in, which suits a family app where everyone who can sign in is trusted.
 - **Install prompt**: Android shows a real Install button when the browser offers
   one; iPhones (which have none) and browsers without one get steps (Share, then
   Add to Home Screen; the menu, then Install). A banner on the lists screen (14-day
@@ -593,8 +593,7 @@ stay modal. Below 960px nothing changes. Dropdown menus are capped to the room u
 3. Postgres schema and store (sync push/pull), integration-tested. **Done.**
    Multi-user simulation framework ([TESTING.md](TESTING.md)). **Done.**
 4. Auth (Authelia OIDC) and the HTTP/SSE API ([API.md](API.md)). **Done**;
-   the simulation also runs over HTTP. Not deployed: needs the database,
-   a secrets manager items and the Authelia client ([DEPLOY.md](DEPLOY.md)).
+   the simulation also runs over HTTP.
 5. Local-first PWA (Svelte + Vite + TypeScript). **Slices 1-2 done**: engine, offline shell, lists, tasks, subtasks, sorting, drag order, bulk check with undo, statistics. **Sharing UI and the conflict review are done too** (People panel, plain-words Review screen). **Reminders are done** (slice 5): per-person reminders, web push with Done/Snooze buttons, the in-app Reminders list as the offline fallback, and per-platform instructions (now in Settings). Remaining: recurring reminders and a people picker for sharing (both beyond the must-have list). The
    simulated `Client` (`internal/sim/client.go`) is the reference for what it
    must do (base stamps, cursor rules, rebuilding after a rejection).

@@ -1,0 +1,65 @@
+# Using ToDone
+
+Type a task in the box at the bottom of a list, say when in plain words ("Call mom tomorrow at 9am"), tap the circle to
+finish it, and press and hold a task for more. This page covers the rest. The same directions are in the app under **Help**.
+
+## Adding tasks
+
+- Type in the box and press **↑** or Enter. New tasks go on top; drag **⠿** to put them in your own order. The arrow button in the
+  box switches a list to adding at the bottom.
+- Say when in plain words: "Call mom tomorrow at 9am", "Bins every Tuesday", "Pay rent next month", "Trash every other Tuesday",
+  "Dentist on 3 Dec 2027", "Remind me to call mom Friday". A preview shows what was understood; **Keep as typed** leaves your
+  words alone.
+- For many at once, use the list's **⋯** menu: **Add several…** or **Import a checklist…**. Pasting several lines works too.
+- **By voice**, tap the microphone beside the box. Start with "Add", then what, then where: "Add milk, eggs and bread to groceries",
+  "Add milk to shoprite groceries" (under the task Shoprite), "Add call mom on friday at 9 AM". With no list named it goes to
+  the list you are in, or to **Inbox**. If it isn't sure, it files it under **To review** in your Inbox rather than guess. The
+  Android and watch apps add by voice too.
+
+## Working with tasks
+
+- Tap a task to open it: name, date, reminders, repeat, notes and a link. **›** at the end of a task adds subtasks; a task with
+  subtasks opens its own page.
+- Press and hold a task (right-click or **⋯** on a computer) to set a date, move, duplicate or delete it, or to **Select tasks**
+  and change several at once.
+- **☆** marks a task Important. **Keep on top** holds it above the others in its list for everyone who shares it.
+- **⋯ → Sort** changes how *you* see a list, on all your devices. Dragging in **My order** moves tasks for everyone.
+- **Pin as shortcut** puts a task or list on the home screen, and at the left on a computer.
+- Finished tasks stay where they are. The list's **⋯** menu can hide them, clear them or untick them all, and **Start again**
+  unticks a whole list you use repeatedly. **Duplicate list…** makes a fresh copy.
+- Deleted something? Most things offer **Undo**, and **Trash** in the account menu keeps them for 30 days.
+- **History**, at the bottom of a task, shows who changed what and when, and what it was before.
+
+## Sharing
+
+Open a list, then **⋯ → Share & people**, type a person's name, choose what they may do and tap **Share**. They need to have
+signed in once.
+
+| Role | They can |
+|---|---|
+| Editor | add, change and delete tasks |
+| Helper | tick tasks off, assign them and change dates and notes, but not add, delete or rename them |
+| Viewer | look, but not change anything |
+
+To give someone a task, open it and choose **Assigned to**. **Me** (home screen) shows what is assigned to you plus everything on
+lists only you use; pick a name to see theirs. A task you add while a name is showing is given to that person. **Recent activity**
+in the account menu shows who changed what.
+
+## Today and reminders
+
+**Today** has what is due, overdue, or has a reminder today; **Upcoming** is the next 7 days. Open a task to add reminders, or press
+and hold it and choose **Remind me**. The bell at the top lists what is due.
+
+To be notified, turn reminders on in **Settings → This device** (iPhones need ToDone on the Home Screen first). If you don't tick a
+task off, the reminder repeats an hour later, up to 3 more times; change or turn that off in **Settings → Your day**, where you
+also set a morning summary and quiet hours.
+
+## Offline, and staying signed in
+
+ToDone works offline and sends what you changed when you are back on a connection. If something can't be saved (you were removed
+from a list, say) it says so and keeps your text until you dismiss it. Using the app keeps you signed in; after 60 days without it you
+sign in again.
+
+## Connecting other things
+
+Saving links from your browser or phone, the command line and scripts: see [APPS.md](APPS.md) and [API.md](API.md).

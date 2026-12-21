@@ -1,0 +1,5 @@
+{
+  "description": "A self-hosted family to-do app: shared lists, reminders, offline use, installable on phones. Go, Postgres and Svelte; one docker compose command.",
+  "homepage": "",
+  "topics": ["todo", "task-manager", "self-hosted", "pwa", "offline-first", "family", "golang", "svelte", "postgresql", "docker", "web-push"]
+}

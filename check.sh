@@ -12,7 +12,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 DOCKER=${DOCKER:-sudo docker}
 $DOCKER version >/dev/null || exit 1 # if sudo wants a password, it asks once, before anything runs in the background
 
-# Done first, alone. node_modules is restored once if build.sh removed it (three containers installing it at once would
+# Done first, alone. node_modules is restored once if a Docker build removed it (three containers installing it at once would
 # trample each other). The web app is built once, and not rebuilt while the others run: the Go server compiles it in.
 echo "building the web app ..."
 ./web.sh true && ./web.sh npm run build >/dev/null || {

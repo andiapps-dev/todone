@@ -1,0 +1,10 @@
+.git
+**/node_modules
+static/app
+coverage
+web/coverage
+web-safari
+e2e
+android
+*.md
+!CHANGELOG.md

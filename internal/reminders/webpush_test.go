@@ -95,7 +95,7 @@ func TestOnlyRealPushServicesAreAllowed(t *testing.T) {
 		"https://metadata.google.internal/computeMetadata/v1/", "https://169.254.169.254/latest/meta-data/",
 		"https://evil.example/fcm.googleapis.com", "https://fcm.googleapis.com.evil.example/x", "https://notgoogleapis.com/x",
 		"https://googleapis.com/x", "https://user:pw@fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x",
-		"https://postgres-host.example.internal/", "https://todone.example.org/api/me",
+		"https://db.internal.example/", "https://todone.example.org/api/me",
 		// Google-owned names that anyone can host content on: still not a push service.
 		"https://storage.googleapis.com/some-bucket/hook", "https://evil-bucket.storage.googleapis.com/x",
 		"https://run.googleapis.com/x", "https://www.googleapis.com/x",

@@ -1,6 +1,6 @@
 # ToDone — Requirements
 
-Source of truth for the must-have feature set. Written by David; design
+Source of truth for the must-have feature set. Written by the project's author; design
 decisions that resolve ambiguities in it live in [DESIGN.md](DESIGN.md).
 
 ## 1. Product Overview

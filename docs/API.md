@@ -6,15 +6,15 @@ never a redirect** (a service worker's `fetch` cannot follow a login page).
 
 ## Signing in
 
-Authelia (OpenID Connect, authorization-code flow with PKCE) is used **once**
+With the default `AUTH_MODE=oidc`, an OpenID Connect provider such as Authelia (authorization-code flow with PKCE) is used **once**
 to establish who you are; ToDone then issues its own long-lived session
 (`todone_session`, one year from sign-in, HttpOnly, SameSite=Lax, Secure over
-HTTPS). Authelia's own tokens last 1h/90m, which would sign the family out of
+HTTPS). The identity provider's own tokens are short (Authelia's last 1h/90m), which would sign people out of
 a PWA constantly.
 
 | | |
 |---|---|
-| `GET /auth/login[?return=/path]` | Redirects to Authelia. `return` must be a local path; anything else is ignored. |
+| `GET /auth/login[?return=/path]` | Redirects to the identity provider. `return` must be a local path; anything else is ignored. |
 | `GET /auth/callback` | Completes sign-in, sets the session cookie, redirects to `return` (default `/`). |
 | `POST /auth/logout` | Deletes the session server-side; 204. |
 
@@ -26,6 +26,26 @@ the session token is stored.
 
 A user row is created at first sign-in. People can only be shared a list after
 they have signed in once.
+
+### Local accounts (`AUTH_MODE=local`)
+
+A server with no identity provider keeps the accounts itself. The session, the
+cookie and everything after sign-in are the same; only how someone proves who
+they are differs. In this mode `/auth/login` shows a username and password
+form, `/auth/callback` does not exist, and these are added:
+
+| | |
+|---|---|
+| `POST /auth/login` | The form post: `username`, `password`, `csrf` (and `return`). 303 to `return` on success; 401 with the same message for a wrong password, an unknown name and an account with no password yet; 429 with `Retry-After` after 8 failures for that name in 15 minutes (or 60 from one address). |
+| `GET /auth/link/{token}`, `POST /auth/link` | Where a person opens the one-time link an admin gave them to choose a password (new account or reset). 410 once used or expired. |
+| `GET /auth/signup`, `POST /auth/signup` | Only when `ALLOW_SIGNUP=true`: a stranger makes an ordinary (never admin) account. |
+| `POST /api/me/password` | `{"current","new"}`: change your own password. Every other session of yours ends; this one is replaced. 403 for a wrong current password. |
+| `POST /api/admin/people` | Admin: `{"username","displayName","isAdmin"}`. Makes an account with no password and returns `{"link","expiresInDays"}`. 409 if the name is taken. |
+| `POST /api/admin/users/{id}/link` | Admin: a fresh one-time link for a person (a reset if they have a password, an invitation if not). Cancels their older link. |
+| `PUT /api/admin/users/{id}/role` | Admin: `{"isAdmin"}`. The last admin cannot be demoted (409). |
+
+The admin routes answer 404 when an identity provider is in use. API keys work
+the same in both modes.
 
 ## The public API (`/api/v1`) and API keys
 
@@ -88,7 +108,7 @@ remembers for 24 hours what each `Idempotency-Key` was used for: the same key se
 `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds until the allowance is full again) for the limit that applies
 to that request. Reads are also counted per person across all their keys (150 in a burst, then 3 a second), so making more keys
 does not buy more reads. There is no limit by address on the key routes: keys are 256-bit random secrets, so guessing is
-infeasible, and behind the proxies an address is not a reliable thing to count; floods are for Pangolin or Traefik to stop.
+infeasible, and behind the proxies an address is not a reliable thing to count; floods are for your reverse proxy to stop.
 
 **Versioning.** `/api/v1` only ever gets additions: new routes, new optional fields, new fields in answers. Clients must ignore
 fields they do not know. Anything removed or changed in meaning would be a `/api/v2`, and `/api/v1` would then answer with a
@@ -118,9 +138,7 @@ their hashes; to update, replace the files in `internal/api/apidocs/` and the su
 `edit`, `done`, `reopen`, `rm`, `trash`, `restore`, `changes` and `smoke` (`tasks --all` reads every list). It talks only HTTP, like any other client (a test fails if it imports
 anything of the server's), takes its address and key from `--url`/`--key`, `TODONE_URL`/`TODONE_KEY` or `TODONE_KEY_FILE`, waits
 out a `429`, and never prints the key. `todone smoke` tries every kind of call on a scratch list it deletes again, and checks
-that each operation it used is in the published description. `./smoke-dev.sh` runs it against todone-dev; `release.sh dev` calls
-it after deploying. It needs a "Read and write" key in `$TODONE_DEV_KEY` or `~/.config/todone/dev-key`; without one it warns
-loudly and carries on, since a missing key says nothing about the release. After `seed-dev.sh` the key must be made again.
+that each operation it used is in the published description. It needs a "Read and write" key, and is the check to run after any deployment.
 
 The older `/api/capture*` and `/api/tokens` paths still work, with the same rules.
 
@@ -149,7 +167,7 @@ The older `/api/capture*` and `/api/tokens` paths still work, with the same rule
 | `PUT /api/settings/zone` | `{tz}` an IANA zone name → `{changed}`. The app sends its device's zone; a change re-times the caller's following reminders and moves quiet hours. Unknown zone is 400. |
 | `POST /api/reminders/{id}/snooze` | `{minutes?}` (1-1440, default 10; body optional) → 204. Used by the notification's Snooze button |
 | `POST /api/reminders/{id}/done` | → 204. Ticks the reminder's task as the app would: everything under it too, parents whose subtasks are all done, and a repeating task moves to its next date (with the caller's reminders) instead of finishing. Pressing it again the same day does not move a repeating task twice. 403 for a view-only member (a helper may). Used by the Done button |
-| `GET /healthz` | `ok`: the process is up (Kubernetes restarts the pod on this) |
+| `GET /healthz` | `ok`: the process is up (an orchestrator or health check restarts the container on this) |
 | `GET /readyz` | `ready`, or `503` `not ready: database, reminders, push` naming the parts that are not working: the database does not answer, no reminder pass has succeeded for 5 minutes, or sends have been failing for 5 minutes with none succeeding. Monitoring watches this one |
 | (any writing request) | `429` with `Retry-After` when one person has made more than 300 at once (then 5 a second). Treat it as "try again later", never as a refusal |
 | `GET /signin` | A small page to sign in and run an end-to-end sync check (public; no session needed to load it) |
@@ -251,7 +269,7 @@ every cookie request, keeps the same-origin checks.
 The extension itself is served by the app: `GET /extension/…` (the files, so the
 popup can read `manifest.json` to see whether a newer version exists) and
 `GET /extension.zip` (the folder zipped, with a `config.json` holding this server's
-address). There is no web store; see [DEPLOY.md](DEPLOY.md).
+address). There is no web store: load the unzipped folder in the browser.
 
 On a phone, the installed app is a **Web Share Target** (Android): sharing a page to
 ToDone opens `/share?title=&text=&url=`, which shows "save to which list" and adds the

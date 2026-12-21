@@ -1,53 +1,38 @@
-#!/usr/bin/env bash
-set -euo pipefail
+# ToDone for Android and Wear OS
 
-# Installs the already-built watch APK over Wi-Fi debugging and maps a double press of the Action button to it. Pair the watch once first
-# with ./pair.sh (Settings > Developer options > Wireless debugging on the watch).
-#
-# Usage: ./install-wear.sh <watch-ip>:<port> [release|debug]   (default: release)
+Two apps that add a task by voice. Say "Add milk to groceries" to your phone or tap the watch's Action button, and the
+task lands in ToDone. Both share the package `com.andiapps.todonevoice` and talk to your server through an
+[access key](../docs/API.md), the same as the browser extension.
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
+The main app does not need them: ToDone itself is a web app you [install from the browser](../docs/APPS.md). These
+add voice, the Android share sheet ("Share → ToDone") and a watch tile.
 
-IMAGE="todone-android-build"
-WATCH_ADDR="${1:-}"
-VARIANT="${2:-release}"
-APK="wear/build/outputs/apk/$VARIANT/wear-$VARIANT.apk"
+## Building
 
-if [[ "$VARIANT" != "release" && "$VARIANT" != "debug" ]]; then
-  echo "Variant must be release or debug (got '$VARIANT')" >&2
-  exit 1
-fi
-if [[ ! -f "$APK" ]]; then
-  echo "$APK not found - run ./build.sh $VARIANT first" >&2
-  exit 1
-fi
-if [[ -z "$WATCH_ADDR" ]]; then
-  echo "Usage: ./install-wear.sh <watch-ip>:<port> [release|debug]" >&2
-  exit 1
-fi
+There is no store listing or published APK yet. Build from source; the only requirement is Docker.
 
-PACKAGE="com.andiapps.todonevoice"
-SERVICE="$PACKAGE/$PACKAGE.wear.ActionButtonService"
-# The Action button has ONE setting for every gesture (the service is told which one: double press = event 5),
-# so this takes over the button from any other app mapped there (health-tracker's single press).
-KEY="setting_action_button_press"
+```
+./build.sh            # release build: the phone APK and the watch APK
+./build.sh debug      # debuggable build, for development
+```
 
-sudo docker run --rm --network host \
-  -v "$PWD":/workspace \
-  -w /workspace \
-  -e HOME=/workspace \
-  "$IMAGE" \
-  bash -c "
-    set -euo pipefail
-    adb connect '$WATCH_ADDR'
-    adb -s '$WATCH_ADDR' install -r $APK
-    echo 'Allowing the app to open itself from the background...'
-    adb -s '$WATCH_ADDR' shell appops set $PACKAGE SYSTEM_ALERT_WINDOW allow
-    echo 'Action button settings on this watch (before):'
-    adb -s '$WATCH_ADDR' shell settings list global | grep -i action_button || true
-    echo 'Mapping double press to ToDone...'
-    adb -s '$WATCH_ADDR' shell settings put global '$KEY' '$SERVICE'
-    echo 'Now:'
-    adb -s '$WATCH_ADDR' shell settings get global '$KEY'
-    adb -s '$WATCH_ADDR' shell appops get $PACKAGE SYSTEM_ALERT_WINDOW
-  "
+The APKs are under `app/build/outputs/apk/<variant>/` and `wear/build/outputs/apk/<variant>/`. Both variants are signed with
+a debug key that Gradle creates in `android/.android/`, so an APK you build is for your own devices. Keep that folder if you
+want later builds to install over earlier ones. Android refuses an update signed by a different key.
+
+## Installing
+
+Turn on **Developer options → Wireless debugging** on the phone, then:
+
+```
+./pair.sh                          # once per phone, with the pairing address and code it shows
+./install.sh 192.168.1.50:37123    # the connect address from the same screen
+./install-wear.sh 192.168.1.51:38001   # the watch, and maps a double press of its Action button to ToDone
+```
+
+These scripts run `adb` inside the build image, so no Android tools are needed on your machine.
+
+## Setting up
+
+In ToDone open **Settings → Connected apps → Manage integrations**, create an access key with **Read and write**, then
+enter the server address and the key in the app.

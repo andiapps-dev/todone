@@ -8,7 +8,7 @@ import (
 )
 
 // smoke tries every kind of call the API offers a key, on a list of its own that it deletes at the end, and checks
-// the operations it used are all in the server's published description. It is what release.sh runs after a deploy.
+// the operations it used are all in the server's published description. It is the check to run after a deployment.
 func (t *tool) smoke() (result error) {
 	c, ctx := t.c, t.ctx
 	var steps, failed int

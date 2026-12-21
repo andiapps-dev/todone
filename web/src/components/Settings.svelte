@@ -5,6 +5,7 @@
   import AvatarSetting from './AvatarSetting.svelte';
   import DaySettings from './DaySettings.svelte';
   import DeviceSettings from './DeviceSettings.svelte';
+  import PasswordSetting from './PasswordSetting.svelte';
   import ShareDefault from './ShareDefault.svelte';
   import TopBar from './TopBar.svelte';
 
@@ -43,6 +44,7 @@
   <div role="tabpanel" aria-label="You" hidden={tab !== 'you'}>
     <AvatarSetting />
     <DaySettings {deviceOff} />
+    {#if app.user?.local}<PasswordSetting />{/if}
   </div>
 
   <div role="tabpanel" aria-label="This device" hidden={tab !== 'device'}>

@@ -31,6 +31,10 @@ type AdminUser struct {
 	Platforms []string `json:"platforms"`
 	// Tokens is how many connected apps (the extension, the Android app, a script) hold a token for them.
 	Tokens int `json:"tokens"`
+	// Local is an account ToDone itself keeps (it has a password here, and an admin can give it a link to set one);
+	// HasPassword is false for such a person until they have used their first link.
+	Local       bool `json:"local"`
+	HasPassword bool `json:"hasPassword"`
 }
 
 func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
@@ -43,7 +47,8 @@ SELECT u.id, u.username, u.display_name, u.is_admin, u.disabled, u.groups, u.las
   (SELECT max(last_seen) FROM sessions WHERE user_id=u.id),
   COALESCE((SELECT push_enabled FROM user_settings WHERE user_id=u.id), true),
   COALESCE((SELECT array_agg(user_agent) FROM sessions WHERE user_id=u.id AND expires_at > $1), '{}'),
-  (SELECT count(*) FROM api_tokens WHERE user_id=u.id)
+  (SELECT count(*) FROM api_tokens WHERE user_id=u.id),
+  u.local, u.password_hash IS NOT NULL
 FROM users u ORDER BY u.username`, s.now())
 	if err != nil {
 		return nil, err
@@ -55,7 +60,7 @@ FROM users u ORDER BY u.username`, s.now())
 		var last, seen *time.Time
 		var agents []string
 		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.IsAdmin, &a.Disabled, pq.Array(&a.Groups), &last, &a.Sessions, &a.Devices, &a.Lists,
-			&a.CreatedAt, &seen, &a.NotificationsOn, pq.Array(&agents), &a.Tokens); err != nil {
+			&a.CreatedAt, &seen, &a.NotificationsOn, pq.Array(&agents), &a.Tokens, &a.Local, &a.HasPassword); err != nil {
 			return nil, err
 		}
 		a.LastLoginAt = last

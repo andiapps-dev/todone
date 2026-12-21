@@ -152,6 +152,16 @@ export interface Me {
   adminLapsed?: boolean;
   /** When the person's picture last changed (Unix seconds); absent for none. */
   avatarV?: number;
+  /** This server keeps people's passwords itself (it has no identity provider): Settings can change one. */
+  local?: boolean;
+}
+
+/** A one-time link an admin hands to a person so they can choose a password. */
+export interface AccountLink {
+  id: string;
+  username: string;
+  link: string;
+  expiresInDays: number;
 }
 
 export interface ApiOptions {
@@ -256,6 +266,14 @@ export class Api {
   async adminUsers(): Promise<AdminUser[]> {
     return (await this.call<{ users: AdminUser[] }>('GET', '/api/admin/users')).users;
   }
+  /** Local sign-in only. Change my own password; every other device of mine is signed out. */
+  changePassword = (current: string, next: string) => this.call<void>('POST', '/api/me/password', { current, new: next });
+  /** Local sign-in, administrators only: add a person with no password yet, and get the link they choose one at. */
+  adminAddPerson = (p: { username: string; displayName: string; isAdmin: boolean }) => this.call<AccountLink>('POST', '/api/admin/people', p);
+  /** Local sign-in, administrators only: a fresh link for someone who has lost their password (or never chose one). */
+  adminLink = (id: string) => this.call<AccountLink>('POST', `/api/admin/users/${id}/link`);
+  /** Local sign-in, administrators only: make someone an admin, or not. */
+  adminSetRole = (id: string, isAdmin: boolean) => this.call<void>('PUT', `/api/admin/users/${id}/role`, { isAdmin });
   async push(changes: Change[]): Promise<ChangeResult[]> {
     return (await this.call<{ results: ChangeResult[] }>('POST', '/api/sync/push', { changes })).results;
   }

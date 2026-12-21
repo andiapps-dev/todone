@@ -2,8 +2,20 @@
 
 What changed between versions of ToDone, grouped by what it means for people using it rather than by commit.
 The server, the web app, the phone app and the watch app share one version number (`internal/version`); a
-test fails if they disagree. Dates are when the work was done. Nothing has been tagged in git yet: the
-versions below group the history (`git log`) into releases after the fact.
+test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
+grouped from the history after the fact.
+
+## [1.31.0] — 2026-12-20 — Run your own ToDone: local accounts and one-command self-hosting
+
+The first release published as open source (MIT). Nothing changes for an existing server: `AUTH_MODE` defaults to `oidc`, as before.
+
+- **Accounts ToDone keeps itself.** Set `AUTH_MODE=local` and people sign in with a username and password instead of an identity provider. Passwords are stored with argon2id, 10 to 200 characters; sign-in is throttled per name and per address, and a wrong password, an unknown name and an account with no password yet all get the same answer.
+- **First run.** With no admin yet, ToDone creates `ADMIN_USER` (default `admin`) with `ADMIN_PASSWORD`, or writes a one-time setup link to the log. Setup is offered again at every start until an admin has a password.
+- **Adding people.** Admins add people on **People & use** and hand over a one-time link, valid for 7 days, to choose a password. The same button resets a forgotten one. `ALLOW_SIGNUP=true` lets strangers register as ordinary members. Admins can make or remove other admins; the last admin cannot be removed.
+- **Password section in Settings** (local mode). Changing a password signs the person out everywhere else.
+- **Self-hosting with docker compose.** `./setup.sh` writes a `.env` with a random database password, then `docker compose up -d` starts ToDone and its own Postgres, bound to `127.0.0.1:8110`. Web Push keys are made on first start and kept in the database (`VAPID_AUTO`). [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) has reverse-proxy examples (Caddy, nginx, Traefik), backup and upgrade.
+- **Fixed in the browser's own forms:** the sign-in and link forms are no longer refused by Safari and Chrome (a `no-referrer` policy made them send `Origin: null`), and inputs no longer make iPhone Safari zoom in.
+- **Documentation for a public repo:** README with screenshots, a user guide, install notes for the apps and extension, and a docs index.
 
 ## [1.30.1] — 2026-12-19 — The old icons are back, and an Inbox for everyone
 
@@ -410,7 +422,7 @@ versions below group the history (`git log`) into releases after the fact.
   help (the browser keeps serving old files), it offers to clear them, which touches no lists. It works between two
   builds of the same number too, which is what a rebuild for dev is.
 - **A person is named the same way everywhere.** A task given to you showed "You" on your screen and your name on
-  everyone else's, and the Assigned-to list said "Me". It now shows your name (and "David (you)" in the Assigned-to
+  everyone else's, and the Assigned-to list said "Me". It now shows your name (and "Dana (you)" in the Assigned-to
   list, as the People list already did). Sentences that speak to you ("You added…") are unchanged.
 - **A list's menu no longer offers "List appearance…" to anyone but its owner.** Only the owner can change a list's
   colour and icon, so for everyone else it opened a page that said they could not. Pin, Archive, Sort and Copy stay,

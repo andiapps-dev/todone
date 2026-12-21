@@ -140,7 +140,9 @@ describe('the layout', () => {
     const labels = ui.$$('.rem-popup .when-item > span:first-child').map((b) => b.textContent!.trim());
     expect(labels).toContain('In 1 hour');
     expect(labels).toContain('Tomorrow morning');
-    expect(labels).toContain('Next week');
+    // On a Sunday next Monday IS tomorrow, and the popup does not offer the same minute twice.
+    if (new Date().getDay() !== 0) expect(labels).toContain('Next week');
+    else expect(labels).not.toContain('Next week');
     expect(labels).toContain('On the due day…');
     expect(labels[labels.length - 1]).toBe('Pick date & time…');
     expect(labels).not.toContain('In 5 minutes');

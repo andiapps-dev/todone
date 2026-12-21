@@ -68,7 +68,7 @@ for i in "${!PROFILES[@]}"; do
     db=todone_test_${PROFILES[$i]}
     $DOCKER exec "$NAME" psql -h 127.0.0.1 -U postgres -d todone_test -qc "create database $db" >/dev/null
   fi
-  PGDATABASE=$db "$TMP/testserver" -port $((API_PORT + i * 10)) -users sam -app static/app -pages static > "$TMP/ready$i.json" 2> "$TMP/server$i.log" &
+  PGDATABASE=$db "$TMP/testserver" -port $((API_PORT + i * 10)) -users sam -local -app static/app -pages static > "$TMP/ready$i.json" 2> "$TMP/server$i.log" &
   SERVER_PIDS+=($!)
   for _ in $(seq 1 50); do [ -s "$TMP/ready$i.json" ] && break; sleep 0.2; done
   [ -s "$TMP/ready$i.json" ] || { echo "server did not start:"; cat "$TMP/server$i.log"; exit 1; }

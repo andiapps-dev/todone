@@ -24,11 +24,15 @@ import (
 	"todone-web-api/internal/store"
 )
 
+// LocalPassword is the password of the account made with -local. It is a test harness: this is not a secret.
+const LocalPassword = "a long test password"
+
 func main() {
 	port := flag.Int("port", 8199, "listen port")
 	users := flag.String("users", "sam,kim,lee", "comma-separated usernames to create")
 	appDir := flag.String("app", "", "directory holding the built PWA to serve at / (static/app)")
 	pagesDir := flag.String("pages", "", "directory holding signin.html (static)")
+	local := flag.Bool("local", false, "sign people in with a username and password (AUTH_MODE=local), and make the account lena / "+LocalPassword)
 	flag.Parse()
 
 	name := os.Getenv("PGDATABASE")
@@ -46,7 +50,7 @@ func main() {
 	defer st.Close()
 
 	base := fmt.Sprintf("http://127.0.0.1:%d", *port)
-	a, err := auth.New(auth.Config{Issuer: "http://127.0.0.1:1", ClientID: "todone", ClientSecret: "x", BaseURL: base}, st)
+	a, err := auth.New(auth.Config{Issuer: "http://127.0.0.1:1", ClientID: "todone", ClientSecret: "x", BaseURL: base, Local: *local}, st)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -57,6 +61,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	if *local {
+		// A server that keeps its own accounts needs one that can sign in; the browser tests of the sign-in page use it.
+		if _, err := a.FirstRun(context.Background(), "lena", LocalPassword); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
 	if *pagesDir != "" {
 		srv.SetPages(os.DirFS(*pagesDir))
 	}

@@ -140,6 +140,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /auth/login", s.auth.Login)
 	mux.HandleFunc("GET /auth/callback", s.auth.Callback)
 	mux.HandleFunc("POST /auth/logout", s.auth.Logout)
+	if s.auth.IsLocal() {
+		mux.HandleFunc("POST /auth/login", s.auth.LoginPost)
+		mux.HandleFunc("GET /auth/link/{token}", s.auth.Link)
+		mux.HandleFunc("POST /auth/link", s.auth.LinkPost)
+		mux.HandleFunc("GET /auth/signup", s.auth.SignupPage)
+		mux.HandleFunc("POST /auth/signup", s.auth.SignupPost)
+	}
 
 	if s.pages != nil {
 		mux.HandleFunc("GET /signin", s.signinPage)
@@ -204,6 +211,10 @@ func (s *Server) Handler() http.Handler {
 	admin("GET /api/admin/users", s.adminUsers)
 	admin("POST /api/admin/users/{id}/revoke", s.adminRevoke)
 	admin("POST /api/admin/users/{id}/restore", s.adminRestore)
+	admin("POST /api/admin/people", s.localOnly(s.adminAddPerson))
+	admin("POST /api/admin/users/{id}/link", s.localOnly(s.adminResetLink))
+	admin("PUT /api/admin/users/{id}/role", s.localOnly(s.adminSetRole))
+	api("POST /api/me/password", s.auth.ChangePassword)
 	api("GET /api/tasks/{id}/history", s.taskHistory)
 	api("GET /api/conflicts", s.conflicts)
 	api("POST /api/conflicts/{id}/dismiss", s.dismissConflict)
@@ -239,7 +250,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		// voice). An empty `microphone=()` would block it even for the page itself, whatever the person allowed.
 		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()")
 		if s.httpsSite {
-			// Not includeSubDomains: other *.example.org hosts are plain http on the LAN.
+			// Not includeSubDomains: other hosts on the same domain are plain http on the LAN.
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -430,7 +441,11 @@ func storeErr(w http.ResponseWriter, err error) {
 // me is what the app asks first each time it starts, so it also renews the cookie.
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	s.auth.Renew(w, r)
-	writeJSON(w, http.StatusOK, auth.User(r.Context()))
+	// Local is only said when true: it tells the app this server keeps passwords (so Settings can offer to change one).
+	writeJSON(w, http.StatusOK, struct {
+		store.User
+		Local bool `json:"local,omitempty"`
+	}{auth.User(r.Context()), s.auth.IsLocal()})
 }
 
 type pushReq struct {
