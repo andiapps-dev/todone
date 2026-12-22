@@ -271,7 +271,7 @@ func (a *Auth) LoginPost(w http.ResponseWriter, r *http.Request) {
 	if err != nil || hash == "" {
 		hash = dummyHash // the same work as a real check, so the answer does not tell whether the name exists
 	}
-	good := len(password) <= MaxPassword && VerifyPassword(password, hash) && err == nil && u.PasswordHash != ""
+	good := fitsToTry(password) && VerifyPassword(password, hash) && err == nil && u.PasswordHash != ""
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		giveBack()
 		slog.Error("local sign-in lookup", "err", err)
@@ -497,7 +497,7 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusTooManyRequests, "too many tries, wait a few minutes")
 		return
 	}
-	if len(in.Current) > MaxPassword || !VerifyPassword(in.Current, u.PasswordHash) {
+	if !fitsToTry(in.Current) || !VerifyPassword(in.Current, u.PasswordHash) {
 		reply(http.StatusForbidden, "the current password is not right")
 		return
 	}
@@ -521,6 +521,10 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(http.StatusNoContent, "")
 }
+
+// ErrAdminNameTaken is ADMIN_USER naming an account that already exists and signs in through an identity provider (the
+// server used to run in oidc mode). That account cannot be made the local admin, and the name cannot be used twice.
+var ErrAdminNameTaken = errors.New("ADMIN_USER names an account that signs in through an identity provider")
 
 // FirstRun makes sure a new local server can be signed in to. With no admin account yet it makes one named admin: with
 // a password, if the person running the server gave one, otherwise with no password and a one-time link, which it
@@ -552,7 +556,9 @@ func (a *Auth) FirstRun(ctx context.Context, admin, password string) (string, er
 	u, err := a.local.users.LocalUserByName(ctx, admin)
 	if errors.Is(err, store.ErrNotFound) {
 		var created store.User
-		if created, err = a.local.users.CreateLocalUser(ctx, admin, admin, true); err != nil {
+		if created, err = a.local.users.CreateLocalUser(ctx, admin, admin, true); errors.Is(err, store.ErrUsernameTaken) {
+			return "", fmt.Errorf("%w: %q is taken by someone who signs in another way; set ADMIN_USER to a different name", ErrAdminNameTaken, admin)
+		} else if err != nil {
 			return "", err
 		}
 		u.User = created

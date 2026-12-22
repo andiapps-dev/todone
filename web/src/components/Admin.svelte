@@ -200,7 +200,9 @@
         <div class="admin-actions">
           {#if u.local}
             <button class="btn" type="button" onclick={() => startRename(u)}>Change name</button>
-            <button class="btn" type="button" onclick={() => newLink(u)}>{u.hasPassword ? 'Reset password' : 'New sign-in link'}</button>
+            {#if !u.disabled}
+              <button class="btn" type="button" onclick={() => newLink(u)}>{u.hasPassword ? 'Reset password' : 'New sign-in link'}</button>
+            {/if}
             {#if u.id !== app.user?.id}
               <button class="btn" type="button" onclick={() => setRole(u, !u.isAdmin)}>{u.isAdmin ? 'Remove admin' : 'Make admin'}</button>
             {/if}

@@ -117,6 +117,11 @@ func (s *Store) RevokeUser(ctx context.Context, userID string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
+	// A setup or reset link given out before the block must not work again when they are unblocked: whoever holds it
+	// has been refused once, and the admin who unblocks them can send a new one.
+	if _, err := tx.ExecContext(ctx, `UPDATE account_links SET used_at=now() WHERE user_id=$1 AND used_at IS NULL`, userID); err != nil {
+		return err
+	}
 	// each key's end is written into the person's key history before the keys go
 	src := sourceOf(ctx)
 	if _, err := tx.ExecContext(ctx, `

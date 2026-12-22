@@ -243,6 +243,15 @@ describe('adding people on a server that keeps passwords', () => {
     expect(ui.find('button', 'Unblock')).toBeNull();
   });
 
+  it('offers no sign-in link for someone who is blocked, since they could not use it', async () => {
+    await page(true, [user({ id: 'u-sam', username: 'sam', isAdmin: true, local: true, hasPassword: true }), user({ id: 'u-kim', username: 'kim', disabled: true, local: true, hasPassword: true }),
+      user({ id: 'u-pen', username: 'pen', disabled: true, local: true, hasPassword: false }), user({ id: 'u-lee', username: 'lee', local: true, hasPassword: true })]);
+    // Only people who are not blocked have a reset button.
+    expect(ui.$$('button').filter((b) => b.textContent === 'Reset password')).toHaveLength(2); // sam and lee
+    expect(ui.find('button', 'New sign-in link')).toBeNull(); // pen has no password but is blocked
+    expect(ui.find('button', 'Unblock')).not.toBeNull();
+  });
+
   it('shows why a name or a block could not be saved', async () => {
     await page(true, [user({ id: 'u-sam', username: 'sam', isAdmin: true, local: true }), user({ id: 'u-kim', username: 'kim', local: true })], (s) => {
       s.on('/api/admin/users/u-kim/name', () => ({ status: 400, json: { error: 'that name is too long' } }));

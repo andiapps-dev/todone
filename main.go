@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -81,6 +82,10 @@ const (
 	defaultAccessGroup = "todone"
 	defaultAdminGroup  = "todone-admin"
 )
+
+// firstRunIsFatal is whether the first-run setup failed in a way that should stop the server. A name already taken by an
+// account that signs in another way should not: the server would restart into the same message for ever.
+func firstRunIsFatal(err error) bool { return err != nil && !errors.Is(err, auth.ErrAdminNameTaken) }
 
 func env(key, def string) string { return envFrom(os.Getenv, key, def) }
 
@@ -240,10 +245,16 @@ func main() {
 	}
 	// A new local server has nobody who can sign in: make the first admin, from ADMIN_USER and ADMIN_PASSWORD if they
 	// are set, otherwise with a one-time link written to the log. It does nothing once an admin exists.
-	if link, err := a.FirstRun(context.Background(), os.Getenv("ADMIN_USER"), os.Getenv("ADMIN_PASSWORD")); err != nil {
+	link, err := a.FirstRun(context.Background(), os.Getenv("ADMIN_USER"), os.Getenv("ADMIN_PASSWORD"))
+	switch {
+	case !firstRunIsFatal(err) && err != nil:
+		// Exiting would only restart the server into the same message for ever, and keep everyone out of the sign-in page
+		// as well. Stay up, say what to change, and let the people who can still sign in carry on.
+		slog.Error("first-run setup skipped: no admin account was made", "err", err)
+	case firstRunIsFatal(err):
 		slog.Error("first-run setup", "err", err)
 		os.Exit(1)
-	} else if link != "" {
+	case link != "":
 		slog.Warn("SETUP: open this link once, within 7 days, to choose the admin password", "link", link)
 	}
 	srv, err := api.New(st, a, baseURL)

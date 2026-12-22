@@ -1,11 +1,15 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"todone-web-api/internal/auth"
 )
 
 func TestHealthcheck(t *testing.T) {
@@ -106,5 +110,17 @@ func TestLocalSettings(t *testing.T) {
 func TestUnknownAuthModeIsRefused(t *testing.T) {
 	if _, err := authConfig(settings(map[string]string{"AUTH_MODE": "ldap"}), "b", 0); err == nil {
 		t.Fatal("accepted an unknown mode")
+	}
+}
+
+func TestOnlyUnfixableFirstRunProblemsStopTheServer(t *testing.T) {
+	if firstRunIsFatal(nil) {
+		t.Fatal("no error stops the server")
+	}
+	if firstRunIsFatal(fmt.Errorf("%w: \"admin\" is taken", auth.ErrAdminNameTaken)) {
+		t.Fatal("a taken admin name stops the server, which then restarts into the same message for ever")
+	}
+	if !firstRunIsFatal(errors.New("database is down")) || !firstRunIsFatal(errors.New("ADMIN_USER \"bad name\" is not a valid username")) {
+		t.Fatal("a real failure was ignored")
 	}
 }

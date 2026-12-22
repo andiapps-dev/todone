@@ -62,8 +62,15 @@ func TestCheckPassword(t *testing.T) {
 		"  Ada  ":                "at least 10", // too short first
 		"ADAADAADAADA":           "",
 		"just some long words":   "",
-		strings.Repeat("é", 100): "", // bytes, not characters: 200 bytes is the limit
-		strings.Repeat("é", 101): "at most 200",
+		// Length is in characters, not bytes: the same words are as long in Greek or Chinese as in English.
+		strings.Repeat("é", 200): "",
+		strings.Repeat("é", 201): "at most 200",
+		"密码密码密码密码密码":             "",            // ten characters, thirty bytes
+		"密码密码":                   "at least 10", // four characters is short however many bytes it takes
+		"😀😀😀😀😀😀😀😀😀😀":             "",
+		"😀😀😀😀😀":                  "at least 10",
+		strings.Repeat("😀", 200): "", // 800 bytes, the most 200 characters can be
+		strings.Repeat("😀", 201): "at most 200",
 	} {
 		err := CheckPassword(pw, "ada")
 		if (want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), want)) {
@@ -75,6 +82,19 @@ func TestCheckPassword(t *testing.T) {
 	}
 	if err := CheckPassword(" LongUserName1 ", "longusername1"); err == nil {
 		t.Fatal("password equal to the username, differently cased and spaced")
+	}
+}
+
+func TestFitsToTry(t *testing.T) {
+	for _, c := range []struct {
+		pw string
+		ok bool
+	}{{"", true}, {strings.Repeat("a", 200), true}, {strings.Repeat("a", 201), false}, {strings.Repeat("é", 200), true},
+		{strings.Repeat("é", 201), false}, {strings.Repeat("😀", 200), true}, {strings.Repeat("😀", 201), false},
+		{strings.Repeat("x", 100000), false}} {
+		if got := fitsToTry(c.pw); got != c.ok {
+			t.Errorf("%d bytes: %v", len(c.pw), got)
+		}
 	}
 }
 

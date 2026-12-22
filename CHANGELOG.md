@@ -5,6 +5,14 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.32.7] — 2026-12-21 — Three fixes to the accounts ToDone keeps itself
+
+For servers that keep their own accounts (`AUTH_MODE=local`); nothing changes for servers that sign in through an identity provider.
+
+- **Passwords are measured in characters, not bytes.** The 10 to 200 character limits were applied to bytes, so four Chinese characters counted as long enough, and a long passphrase in Greek, Cyrillic or Chinese was refused well before 200 characters. Ten characters is now ten characters in any language, and a long passphrase in any script works for setting a password, signing in, and typing the current one. Passwords already set are unaffected.
+- **A blocked person no longer gets a sign-in link.** A blocked person could not use one anyway, so asking for it only led to an "expired link" page that looked like a fault, and the Users page still offered the button. The button is hidden for blocked people, the server says to unblock them first, and blocking someone now cancels any link given out earlier, so an old link does not start working again when they are unblocked (send a new one).
+- **A taken `ADMIN_USER` no longer makes the server restart for ever.** When a server that used an identity provider is switched to local accounts, `ADMIN_USER` (or the default name `admin`) can already belong to someone who signed in through the provider. The server used to stop on every start with "that username is taken". It now stays up, and says in its log to set `ADMIN_USER` to a different name; that person is not made an admin.
+
 ## [1.32.6] — 2026-12-21 — Checks that catch more before a release
 
 Nothing changes in the server or the web app.

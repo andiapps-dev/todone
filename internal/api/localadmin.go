@@ -72,6 +72,11 @@ func (s *Server) adminResetLink(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, err)
 		return
 	}
+	if lu.Disabled {
+		// The link would open as "expired" (a blocked person cannot use one), and look like a fault. Unblocking comes first.
+		writeErr(w, http.StatusConflict, "this person is blocked; unblock them before sending a link")
+		return
+	}
 	kind := store.LinkReset
 	if lu.PasswordHash == "" {
 		kind = store.LinkInvite

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -390,6 +391,43 @@ func TestAdminCanGiveAResetLink(t *testing.T) {
 	}
 }
 
+// A blocked person cannot use a link, so giving one out only produced an "expired" page that looked like a fault. The
+// admin is told to unblock first, and a link given out before the block does not come back to life when they are unblocked.
+func TestResetLinkForABlockedPerson(t *testing.T) {
+	e := localEnv(t)
+	admin := e.adminPerson("boss")
+	kim := addLocal(t, "kim", goodPass, false)
+
+	// A link already out before the block.
+	var before struct{ Link string }
+	admin.do("POST", "/api/admin/users/"+kim.ID+"/link", nil).json(t, &before)
+
+	if r := admin.do("POST", "/api/admin/users/"+kim.ID+"/revoke", nil); r.code != 204 {
+		t.Fatalf("block: %d %s", r.code, r.body)
+	}
+	r := admin.do("POST", "/api/admin/users/"+kim.ID+"/link", nil)
+	if r.code != 409 || !strings.Contains(string(r.body), "unblock") {
+		t.Fatalf("a link for a blocked person: %d %s", r.code, r.body)
+	}
+
+	if r := admin.do("POST", "/api/admin/users/"+kim.ID+"/restore", nil); r.code != 204 {
+		t.Fatalf("unblock: %d %s", r.code, r.body)
+	}
+	// The link from before the block is spent; a new one works.
+	if code, _, _ := e.formClient().do("GET", strings.TrimPrefix(before.Link, e.base), nil); code != 410 {
+		t.Fatalf("a link given out before the block works after unblocking: %d", code)
+	}
+	var fresh struct{ Link string }
+	r = admin.do("POST", "/api/admin/users/"+kim.ID+"/link", nil)
+	r.json(t, &fresh)
+	if r.code != 200 {
+		t.Fatalf("after unblocking: %d %s", r.code, r.body)
+	}
+	if code, _, _ := e.formClient().do("GET", strings.TrimPrefix(fresh.Link, e.base), nil); code != 200 {
+		t.Fatalf("the new link: %d", code)
+	}
+}
+
 func TestLocalAdminRoutes(t *testing.T) {
 	e := localEnv(t)
 	admin := e.adminPerson("boss")
@@ -769,6 +807,22 @@ func TestFirstRun(t *testing.T) {
 	}
 }
 
+// Length counts characters, so a long passphrase in a script that takes several bytes a letter can be set and used.
+func TestSignInWithAPasswordOfManyMultibyteCharacters(t *testing.T) {
+	e := localEnv(t)
+	pass := strings.Repeat("γειά σου κόσμε ", 12) // 180 characters, 330 bytes
+	if err := auth.CheckPassword(pass, "nia"); err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	addLocal(t, "nia", pass, false)
+	if code, _, _ := e.formClient().login("nia", pass); code != 303 {
+		t.Fatalf("sign in with a long Greek password: %d", code)
+	}
+	if code, _, _ := e.formClient().login("nia", pass+"x"); code != 401 {
+		t.Fatalf("a wrong password: %d", code)
+	}
+}
+
 func TestFirstRunWithAPassword(t *testing.T) {
 	e := localEnv(t)
 	if l, err := e.auth.FirstRun(context.Background(), "Root", "a long enough password"); l != "" || err != nil {
@@ -788,6 +842,28 @@ func TestFirstRunAdoptsAnExistingAccountWithThatName(t *testing.T) {
 	addLocal(t, "admin", "", false) // someone made it by hand, not an admin
 	link, err := e.auth.FirstRun(context.Background(), "", "")
 	if err != nil || link == "" {
+		t.Fatalf("%q %v", link, err)
+	}
+}
+
+// A server that used to sign people in through an identity provider and now keeps its own accounts can have a person
+// called "admin" already. The setup must say so in a way main can act on (staying up rather than restarting for ever),
+// and must not turn that person into a local admin or give them a setup link.
+func TestFirstRunWhenTheNameBelongsToAnIdentityProviderAccount(t *testing.T) {
+	e := localEnv(t)
+	e.signIn("oidc") // an account that signs in elsewhere, named "oidc"
+	link, err := e.auth.FirstRun(context.Background(), "oidc", "")
+	if !errors.Is(err, auth.ErrAdminNameTaken) || link != "" {
+		t.Fatalf("%q %v", link, err)
+	}
+	if !strings.Contains(err.Error(), "ADMIN_USER") {
+		t.Fatalf("the message does not say what to change: %v", err)
+	}
+	if has, _ := testStore.HasLocalAdmin(context.Background()); has {
+		t.Fatal("someone became the local admin")
+	}
+	// With a different name it works as ever.
+	if link, err := e.auth.FirstRun(context.Background(), "owner", ""); err != nil || link == "" {
 		t.Fatalf("%q %v", link, err)
 	}
 }

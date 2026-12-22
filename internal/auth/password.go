@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -20,8 +21,10 @@ const (
 	argonSaltLen = 16
 )
 
-// Password length limits. The ceiling stops someone sending a megabyte to be hashed; the floor is what NIST asks of a
-// password that has nothing else guarding it. There are deliberately no "must contain a symbol" rules.
+// Password length limits, in characters (not bytes: a password of ten Chinese characters or ten emoji is as long as ten
+// letters, and a sentence in Greek must not be refused for using two bytes a letter). The ceiling stops someone sending
+// a megabyte to be hashed; the floor is what NIST asks of a password that has nothing else guarding it. There are
+// deliberately no "must contain a symbol" rules.
 const (
 	MinPassword = 10
 	MaxPassword = 200
@@ -41,12 +44,18 @@ type ErrPassword string
 
 func (e ErrPassword) Error() string { return string(e) }
 
+// fitsToTry is whether a password typed at sign-in is short enough to be worth hashing. A character is at most four
+// bytes, so the byte test is cheap and keeps a huge body from being counted at all.
+func fitsToTry(password string) bool {
+	return len(password) <= 4*MaxPassword && utf8.RuneCountInString(password) <= MaxPassword
+}
+
 // CheckPassword says why a new password is not acceptable, or nil.
 func CheckPassword(password, username string) error {
-	switch {
-	case len(password) < MinPassword:
+	switch n := utf8.RuneCountInString(password); {
+	case n < MinPassword:
 		return ErrPassword(fmt.Sprintf("Use at least %d characters.", MinPassword))
-	case len(password) > MaxPassword:
+	case !fitsToTry(password):
 		return ErrPassword(fmt.Sprintf("Use at most %d characters.", MaxPassword))
 	case strings.EqualFold(strings.TrimSpace(password), username):
 		return ErrPassword("The password can't be your username.")
