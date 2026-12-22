@@ -72,6 +72,7 @@ func repeatOf(r *merge.Row) json.RawMessage {
 	}
 	b, _ := json.Marshal(map[string]json.RawMessage{
 		"repeat": valueOf(r, "repeat", `""`), "every": valueOf(r, "repeat_every", `1`), "days": valueOf(r, "repeat_days", `[]`),
+		"until": valueOf(r, "repeat_until", `null`),
 	})
 	return b
 }
@@ -101,7 +102,7 @@ func historyOf(before, after *merge.Row, c merge.Change) []historyRecord {
 	}
 	if old, now := repeatOf(before), repeatOf(after); !sameJSON(old, now) {
 		var stamp hlc.Stamp
-		for _, k := range []string{"repeat", "repeat_every", "repeat_days"} {
+		for _, k := range []string{"repeat", "repeat_every", "repeat_days", "repeat_until"} {
 			if f, ok := after.Fields[k]; ok && hlc.Compare(f.Stamp, stamp) > 0 {
 				stamp = f.Stamp
 			}

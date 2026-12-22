@@ -186,6 +186,12 @@ func (a *Auth) csrf(w http.ResponseWriter, r *http.Request) string {
 	return v
 }
 
+// problem answers a failed sign-in step with a page of the same look as the others and a way back, instead of a bare line
+// of text that leaves a person at a dead end. msg says what happened and what to do.
+func (a *Auth) problem(w http.ResponseWriter, status int, msg string) {
+	a.render(w, status, page{Title: "Sign in", Heading: "That didn't work", Action: "/auth/login", Note: msg, LoginLink: true})
+}
+
 // checkPost parses a form post and refuses one from another site or without the right token.
 func (a *Auth) checkPost(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
@@ -193,17 +199,17 @@ func (a *Auth) checkPost(w http.ResponseWriter, r *http.Request) bool {
 		ou, err := url.Parse(o)
 		bu, _ := url.Parse(a.cfg.BaseURL)
 		if err != nil || bu == nil || !strings.EqualFold(ou.Scheme+"://"+ou.Host, bu.Scheme+"://"+bu.Host) {
-			http.Error(w, "This request came from another site.", http.StatusForbidden)
+			a.problem(w, http.StatusForbidden, "This request came from another site.")
 			return false
 		}
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "That form was not understood.", http.StatusBadRequest)
+		a.problem(w, http.StatusBadRequest, "That form was not understood.")
 		return false
 	}
 	c, err := r.Cookie(csrfCookie)
 	if err != nil || c.Value == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(r.PostFormValue("csrf"))) != 1 {
-		http.Error(w, "This page has expired. Go back, reload it and try again.", http.StatusForbidden)
+		a.problem(w, http.StatusForbidden, "This page has expired. Go back, reload it and try again.")
 		return false
 	}
 	return true
@@ -304,7 +310,7 @@ func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, userID strin
 	token, err := a.users.CreateSession(r.Context(), userID, r.UserAgent(), a.ttl())
 	if err != nil {
 		slog.Error("create session", "err", err)
-		http.Error(w, "Could not start your session.", http.StatusInternalServerError)
+		a.problem(w, http.StatusInternalServerError, "Could not start your session. Nothing was lost: try signing in again in a moment.")
 		return false
 	}
 	_ = a.local.users.MarkSignedIn(r.Context(), userID)
@@ -376,7 +382,7 @@ func (a *Auth) LinkPost(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := HashPassword(password)
 	if err != nil {
-		http.Error(w, "Could not save the password.", http.StatusInternalServerError)
+		a.problem(w, http.StatusInternalServerError, "Could not save the password. Try again in a moment.")
 		return
 	}
 	got, err := a.local.users.UseLink(r.Context(), secret, hash)
@@ -434,7 +440,7 @@ func (a *Auth) SignupPost(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := HashPassword(password)
 	if err != nil {
-		http.Error(w, "Could not save the password.", http.StatusInternalServerError)
+		a.problem(w, http.StatusInternalServerError, "Could not save the password. Try again in a moment.")
 		return
 	}
 	if blocked, _ := a.local.signups.take(key); blocked {
@@ -451,7 +457,7 @@ func (a *Auth) SignupPost(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("sign-up", "err", err)
-		http.Error(w, "Could not create the account.", http.StatusInternalServerError)
+		a.problem(w, http.StatusInternalServerError, "Could not create the account. Try again in a moment.")
 		return
 	}
 	if !a.startSession(w, r, u.ID) {

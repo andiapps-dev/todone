@@ -310,6 +310,104 @@
      "done": false
     }
    }
+  },
+  {
+   "name": "a repeat with an end date still ahead moves on, and the last day itself counts",
+   "tasks": [
+    {
+     "key": "a",
+     "repeat": "daily",
+     "due": "2026-11-25",
+     "until": "2026-11-26"
+    }
+   ],
+   "tick": "a",
+   "expect": {
+    "a": {
+     "done": false,
+     "due": "2026-11-26"
+    }
+   }
+  },
+  {
+   "name": "a repeat whose next date falls after its end date finishes",
+   "tasks": [
+    {
+     "key": "a",
+     "repeat": "daily",
+     "due": "2026-11-26",
+     "until": "2026-11-26"
+    }
+   ],
+   "tick": "a",
+   "expect": {
+    "a": {
+     "done": true
+    }
+   }
+  },
+  {
+   "name": "a repeat whose end date has already passed finishes",
+   "tasks": [
+    {
+     "key": "a",
+     "repeat": "weekly",
+     "due": "2026-11-25",
+     "until": "2026-01-01"
+    }
+   ],
+   "tick": "a",
+   "expect": {
+    "a": {
+     "done": true
+    }
+   }
+  },
+  {
+   "name": "a repeat ending finishes what is under it as well",
+   "tasks": [
+    {
+     "key": "p",
+     "repeat": "weekly",
+     "due": "2026-11-25",
+     "until": "2026-11-25"
+    },
+    {
+     "key": "c",
+     "parent": "p"
+    }
+   ],
+   "tick": "p",
+   "expect": {
+    "p": {
+     "done": true
+    },
+    "c": {
+     "done": true
+    }
+   }
+  },
+  {
+   "name": "a repeat that is not at its end keeps what is under it open for the next turn",
+   "tasks": [
+    {
+     "key": "p",
+     "repeat": "weekly",
+     "due": "2026-11-25",
+     "until": "2026-12-31"
+    },
+    {
+     "key": "c",
+     "parent": "p"
+    }
+   ],
+   "tick": "p",
+   "expect": {
+    "p": {
+     "done": false,
+     "due": "2026-12-02"
+    }
+   }
   }
  ]
 }

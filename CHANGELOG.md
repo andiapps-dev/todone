@@ -5,6 +5,12 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.33.0] — 2026-12-21 — Repeating tasks can end
+
+- **A repeating task can now end.** A repeat used to go on for ever, so "every day for the next 3 days" meant remembering to delete the task afterwards. A repeating task now has an **Until** date in its details (pick it in the calendar; **Never ends** clears it). Ticking it when its next date would fall after that day finishes the task for good, and the day itself still counts. A count such as "for 3 weeks" is the same thing: pick the date it ends. On its last turn the list row says "last one" and the message says it will not repeat again; on every other turn nothing changes. Turning the repeat off removes the end date, and moving the task to another list keeps it. The API reads and writes it as `repeatUntil`. Tasks that already repeat have no end date and carry on as before.
+- **A repeating task's checkbox no longer stays ticked.** Ticking a repeating task moves it to its next date and leaves it open, but the box stayed ticked on screen, so it looked finished while the list still said "1 left". The box now clears, and the message says when the next one is due.
+- **Sign-in and saving say what actually went wrong.** A refused sign-in or save used to show a generic message; it now says the reason, such as too many attempts or a server problem, with a link back to sign in.
+
 ## [1.32.7] — 2026-12-21 — Three fixes to the accounts ToDone keeps itself
 
 For servers that keep their own accounts (`AUTH_MODE=local`); nothing changes for servers that sign in through an identity provider.

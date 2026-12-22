@@ -1992,6 +1992,7 @@
           "repeat",
           "repeatEvery",
           "repeatDays",
+          "repeatUntil",
           "lastDone",
           "position",
           "etag"
@@ -2046,6 +2047,11 @@
             "items": {
               "type": "integer"
             }
+          },
+          "repeatUntil": {
+            "type": "string",
+            "nullable": true,
+            "description": "The last day a repeating task may fall on (YYYY-MM-DD); completing it after that finishes it. null means it never ends"
           },
           "lastDone": {
             "type": "string",
@@ -2532,6 +2538,11 @@
             "items": {
               "type": "integer"
             }
+          },
+          "repeatUntil": {
+            "type": "string",
+            "nullable": true,
+            "description": "The last day a repeating task may fall on (YYYY-MM-DD); completing it after that finishes it. null means it never ends"
           },
           "position": {
             "type": "string",

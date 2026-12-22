@@ -7,7 +7,7 @@ import { Engine } from '../src/lib/engine';
 import type { TaskRepeat } from '../src/lib/recurtask';
 import file from '../testdata/complete-cases.json';
 
-type Spec = { key: string; parent?: string; repeat?: string; due?: string; every?: number; done?: boolean; deleted?: boolean };
+type Spec = { key: string; parent?: string; repeat?: string; due?: string; every?: number; until?: string; done?: boolean; deleted?: boolean };
 
 let n = 0;
 async function engine(): Promise<Engine> {
@@ -23,7 +23,7 @@ describe('ticking a task', () => {
     const list = e.createList('L');
     const ids: Record<string, string> = {};
     for (const t of c.tasks as Spec[]) {
-      ids[t.key] = e.addTask(list, t.key, { parent: t.parent ? ids[t.parent] : null, due: t.due ?? null, repeat: (t.repeat ?? '') as TaskRepeat, repeatEvery: t.every ?? 1 })!;
+      ids[t.key] = e.addTask(list, t.key, { parent: t.parent ? ids[t.parent] : null, due: t.due ?? null, repeat: (t.repeat ?? '') as TaskRepeat, repeatEvery: t.every ?? 1, repeatUntil: t.until ?? null })!;
     }
     // Ticks and deletions last, since adding under a ticked task would reopen it.
     for (const t of c.tasks as Spec[]) {

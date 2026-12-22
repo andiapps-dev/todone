@@ -46,6 +46,21 @@ describe('how the client classifies what the server says', () => {
       await expect(api.me(), String(status)).rejects.toBeInstanceOf(NetworkError);
     }
   });
+  it('still says what the server said when it asks for later (429) or is unwell (5xx), but never shows a proxy\'s page', async () => {
+    const busy = fake(() => json({ error: 'too many tries, wait a few minutes' }, 429)).api;
+    const a = await busy.changePassword('x', 'y').catch((x) => x);
+    expect(a).toBeInstanceOf(NetworkError);
+    expect(a.message).toBe('server busy (429): too many tries, wait a few minutes');
+    const sick = fake(() => json({ error: 'could not change the password' }, 500)).api;
+    expect(((await sick.changePassword('x', 'y').catch((x) => x)) as Error).message).toBe('server error 500: could not change the password');
+    // A gateway's HTML page, or a body with no "error", adds nothing: the short fixed text is what is shown.
+    const html = fake(() => new Response('<html>502 Bad Gateway</html>', { status: 502 })).api;
+    expect(((await html.me().catch((x) => x)) as Error).message).toBe('server error 502');
+    const other = fake(() => json({ detail: 'x' }, 503)).api;
+    expect(((await other.me().catch((x) => x)) as Error).message).toBe('server error 503');
+    const slow = fake(() => new Response('', { status: 408 })).api;
+    expect(((await slow.me().catch((x) => x)) as Error).message).toBe('server busy (408)');
+  });
   it('turns a 4xx into an HttpError carrying the server\'s own words', async () => {
     const { api } = fake(() => json({ error: 'role must be editor or viewer' }, 400));
     const e = await api.share('l', 'kim', 'editor').catch((x) => x);

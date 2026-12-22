@@ -18,9 +18,9 @@ type tickCases struct {
 		Name  string
 		Tick  string
 		Tasks []struct {
-			Key, Parent, Repeat, Due string
-			Every                    int
-			Done, Deleted            bool
+			Key, Parent, Repeat, Due, Until string
+			Every                           int
+			Done, Deleted                   bool
 		}
 		Expect map[string]struct {
 			Done bool
@@ -58,6 +58,9 @@ func TestTickingFromTheServerFollowsTheSameRulesAsTheApp(t *testing.T) {
 				kv := []any{"parent_id", parent, "completed", task.Done}
 				if task.Repeat != "" {
 					kv = append(kv, "repeat", task.Repeat, "repeat_every", max(task.Every, 1))
+				}
+				if task.Until != "" {
+					kv = append(kv, "repeat_until", task.Until)
 				}
 				if task.Due != "" {
 					kv = append(kv, "due_date", task.Due)
@@ -226,4 +229,43 @@ func (f *tickFixture) viewer() string {
 		f.t.Fatal(err)
 	}
 	return kim.ID
+}
+
+// "Every day for the next 3 days, with 3 reminders each day at set times": a daily repeat ending on day 3, with three
+// "on the due day" reminders. Each tick carries the day and all three reminders on; the last one finishes the task and
+// leaves nothing to fire.
+func TestEveryDayForThreeDaysWithThreeRemindersEachDay(t *testing.T) {
+	f := newTickFixture(t, time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC))
+	f.zone("UTC")
+	pills := newID()
+	f.add(pills, "Pills", "parent_id", nil, "repeat", "daily", "repeat_every", 1, "due_date", "2026-11-25", "repeat_until", "2026-11-27")
+	times := []string{"08:00", "13:00", "20:30"}
+	var rems []string
+	for _, c := range times {
+		rems = append(rems, f.remind(pills, "2026-11-25T"+c+":00Z", "on_due", c))
+	}
+	for day, due := range []string{"2026-11-26", "2026-11-27"} {
+		today := time.Date(2026, 11, 25+day, 12, 0, 0, 0, time.UTC) // each tick is on its own day
+		f.s.now = func() time.Time { return today }
+		f.done(pills)
+		if got := f.task(pills); got.Completed || got.Due != due {
+			t.Fatalf("after tick %d: %+v, want open and due %s", day+1, got, due)
+		}
+		for i, id := range rems {
+			if got, want := f.remindAt(id), due+"T"+times[i]+":00Z"; got != want {
+				t.Errorf("after tick %d, reminder %s is at %s, want %s", day+1, times[i], got, want)
+			}
+		}
+	}
+	last := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	f.s.now = func() time.Time { return last }
+	f.done(pills) // the third day: nothing left to repeat
+	if got := f.task(pills); !got.Completed || got.Due != "2026-11-27" {
+		t.Fatalf("after the last tick: %+v, want done and still dated its last day", got)
+	}
+	for i, id := range rems {
+		if got, want := f.remindAt(id), "2026-11-27T"+times[i]+":00Z"; got != want {
+			t.Errorf("a finished task's reminder %s moved to %s, want it left at %s", times[i], got, want)
+		}
+	}
 }

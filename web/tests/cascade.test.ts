@@ -461,3 +461,82 @@ describe('with repeating tasks mixed in', () => {
     }
   }, 120_000);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// A repeat that ends.
+
+describe('a repeat with an end date', () => {
+  it('moves on until the last day, then finishes and says so', async () => {
+    const e = await offline();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Pills', { due: TODAY, repeat: 'daily', repeatEvery: 1, repeatUntil: '2026-11-22' })!;
+    expect(e.task(t)!.repeatUntil).toBe('2026-11-22');
+    const first = e.complete(t, true, TODAY);
+    expect(first.next).toBe('2026-11-22');
+    expect(first.ended).toBe(false);
+    expect(done(e, t)).toBe(false);
+    const last = e.complete(t, true, '2026-11-22');
+    expect(last.next).toBeNull();
+    expect(last.ended).toBe(true);
+    expect(done(e, t)).toBe(true);
+    expect(describeCompletion(last, '2026-11-22')).toContain('last one');
+    last.undo();
+    expect(done(e, t)).toBe(false);
+  });
+
+  it('can be set, changed and taken away, and goes when the repeat does', async () => {
+    const e = await offline();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Bins', { due: TODAY, repeat: 'weekly', repeatEvery: 1 })!;
+    expect(e.task(t)!.repeatUntil).toBeNull();
+    e.setRepeatUntil(t, '2026-12-31');
+    expect(e.task(t)!.repeatUntil).toBe('2026-12-31');
+    e.setRepeatUntil(t, null);
+    expect(e.task(t)!.repeatUntil).toBeNull();
+    e.setRepeatUntil(t, '2026-12-31');
+    e.setRepeat(t, '', 1, [], TODAY);
+    expect(e.task(t)!.repeatUntil).toBeNull();
+  });
+
+  it('finishes the steps under it along with it, but not before', async () => {
+    const e = await offline();
+    const list = e.createList('L');
+    const p = e.addTask(list, 'Course', { due: TODAY, repeat: 'weekly', repeatEvery: 1, repeatUntil: '2026-12-01' })!;
+    const c = e.addTask(list, 'Step', { parent: p })!;
+    e.complete(p, true, TODAY);
+    expect([done(e, p), done(e, c)]).toEqual([false, false]);
+    e.complete(p, true, '2026-11-28');
+    expect([done(e, p), done(e, c)]).toEqual([true, true]);
+  });
+
+  it('keeps its end date when moved to another list', async () => {
+    const e = await offline();
+    const a = e.createList('A');
+    const b = e.createList('B');
+    const t = e.addTask(a, 'Bins', { due: TODAY, repeat: 'weekly', repeatEvery: 1, repeatUntil: '2026-12-31' })!;
+    const moved = e.moveTask(t, b);
+    expect(e.task(moved.id)!.repeatUntil).toBe('2026-12-31');
+  });
+});
+
+describe('every day for three days with three reminders a day', () => {
+  it('moves the day and all three reminders on each tick, and the last tick finishes it', async () => {
+    const e = await offline();
+    const list = e.createList('L');
+    const t = e.addTask(list, 'Pills', { due: '2026-11-21', repeat: 'daily', repeatEvery: 1, repeatUntil: '2026-11-23' })!;
+    const clocks = ['08:00', '13:00', '20:30'];
+    for (const c of clocks) e.addDueReminder(t, c);
+    const fire = () => e.reminderEntries(t).map((r) => r.at).sort();
+    const day = (d: string) => clocks.map((c) => new Date(`${d}T${c}:00`).toISOString().replace('.000Z', 'Z')).sort();
+    expect(fire()).toEqual(day('2026-11-21'));
+    for (const [tick, due] of [['2026-11-21', '2026-11-22'], ['2026-11-22', '2026-11-23']]) {
+      expect(e.complete(t, true, tick).next).toBe(due);
+      expect(e.task(t)!.due).toBe(due);
+      expect(fire()).toEqual(day(due));
+    }
+    const last = e.complete(t, true, '2026-11-23');
+    expect(last.ended).toBe(true);
+    expect(done(e, t)).toBe(true);
+    expect(e.reminders().filter((r) => r.task.id === t)).toEqual([]); // a finished task fires nothing
+  });
+});

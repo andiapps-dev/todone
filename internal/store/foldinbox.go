@@ -302,7 +302,7 @@ type foldTask struct {
 
 // taskCopyFields are the fields of a task that come along to its copy (where it lives, its parent and its category are
 // set separately). It is the same set a person's own move carries.
-var taskCopyFields = []string{"title", "description", "completed", "important", "on_top", "url", "due_date", "repeat", "repeat_every", "repeat_days", "last_done", "position"}
+var taskCopyFields = []string{"title", "description", "completed", "important", "on_top", "url", "due_date", "repeat", "repeat_every", "repeat_days", "repeat_until", "last_done", "position"}
 
 // reminderCopyFields are the fields of a reminder that come along (what has been acknowledged does not).
 var reminderCopyFields = []string{"remind_at", "on_due", "repeat", "tz", "tz_mode", "repeat_days", "wall"}

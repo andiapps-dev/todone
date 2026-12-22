@@ -1064,3 +1064,34 @@ func TestV1SmallEdges(t *testing.T) {
 		t.Errorf("a subtask of nothing: %d", r.code)
 	}
 }
+
+func TestV1ARepeatThatEndsFinishesOnItsLastDay(t *testing.T) {
+	e := newEnv(t)
+	a := e.apiAs(e.signIn("sam"), "write")
+	l := a.newList("Chores")
+	var got store.RTask
+	// one with a day to spare moves on, as a repeat that never ends does
+	more := a.newTask(l.ID, map[string]any{"title": "Pills", "due": "2999-12-01", "repeat": "daily", "repeatEvery": 1, "repeatUntil": "2999-12-02"})
+	a.mustJSON("GET", "/api/v1/tasks/"+more.ID, nil, 200, &got)
+	if got.RepeatUntil == nil || *got.RepeatUntil != "2999-12-02" {
+		t.Fatalf("repeatUntil was not kept: %v", got.RepeatUntil)
+	}
+	a.mustJSON("PATCH", "/api/v1/tasks/"+more.ID, map[string]any{"completed": true}, 200, &got)
+	if got.Completed || got.Due == nil || *got.Due != "2999-12-02" {
+		t.Fatalf("should move to its last day: completed=%v due=%v", got.Completed, deref(got.Due))
+	}
+	// one on its last day finishes
+	last := a.newTask(l.ID, map[string]any{"title": "Last", "due": "2999-12-01", "repeat": "daily", "repeatEvery": 1, "repeatUntil": "2999-12-01"})
+	a.mustJSON("PATCH", "/api/v1/tasks/"+last.ID, map[string]any{"completed": true}, 200, &got)
+	if !got.Completed {
+		t.Fatalf("the tick on its last day should finish it: due=%v", deref(got.Due))
+	}
+	// the end can be cleared, and a value that is not a date is refused
+	a.mustJSON("PATCH", "/api/v1/tasks/"+last.ID, map[string]any{"completed": false, "repeatUntil": nil}, 200, &got)
+	if got.RepeatUntil != nil {
+		t.Fatalf("repeatUntil was not cleared: %v", *got.RepeatUntil)
+	}
+	if r := a.do("PATCH", "/api/v1/tasks/"+last.ID, map[string]any{"repeatUntil": "next week"}); r.code != 400 && r.code != 422 {
+		t.Fatalf("a bad end date was accepted: %d %s", r.code, r.body)
+	}
+}

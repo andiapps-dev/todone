@@ -57,6 +57,7 @@ type RTask struct {
 	Repeat      string  `json:"repeat"`
 	RepeatEvery int     `json:"repeatEvery"`
 	RepeatDays  []int   `json:"repeatDays"`
+	RepeatUntil *string `json:"repeatUntil"`
 	LastDone    *string `json:"lastDone"`
 	Position    string  `json:"position"`
 	ETag        string  `json:"etag"`
@@ -115,6 +116,7 @@ func taskFrom(id, listID string, f map[string]merge.FieldState) RTask {
 	if t.RepeatDays == nil {
 		t.RepeatDays = []int{}
 	}
+	fieldAs(f, "repeat_until", &t.RepeatUntil)
 	fieldAs(f, "last_done", &t.LastDone)
 	fieldAs(f, "position", &t.Position)
 	fieldAs(f, "deleted", &deleted)

@@ -210,6 +210,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     repeat: { validate: oneOf(TASK_REPEATS) },
     repeat_every: { validate: intBetween(1, 99) }, // every N days / weeks / months / years
     repeat_days: { validate: dayList }, // weekly: weekdays 0 (Sun) to 6; monthly: 1 to 31 or -1 for the last day
+    repeat_until: { validate: nullable(date) }, // the last day a repeating task may fall on; after it, completing it finishes it; null = never ends
     last_done: { validate: nullable(date) }, // the day it was last completed
     position: { required: true, validate: position },
     deleted: { validate: boolean },

@@ -3,9 +3,10 @@
   import type { Badge } from '../lib/whose';
   import WhoChip from './WhoChip.svelte';
   import { app, listHash } from '../app.svelte';
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { Task } from '../lib/engine';
   import { MAX_TASK_DEPTH } from '../lib/schema';
+  import { nextDueUntil } from '../lib/recurtask';
   import { describeDay, describeWhen } from '../lib/when';
   import { isWebLink, linkLabel } from '../lib/share';
   import { longpress } from '../lib/longpress';
@@ -111,6 +112,8 @@
   });
   const showCat = $derived(!!cat && !grouped);
   const showDue = $derived(task.due !== null && (task.due !== headingDay || !!task.repeat));
+  /** A repeat that ends, on its last turn: ticking it finishes it, which is worth saying on the row (and only then). */
+  const lastTurn = $derived(!!task.repeat && !!task.repeatUntil && !task.completed && nextDueUntil(task.due ?? '', task.repeat, task.repeatEvery, task.repeatDays, task.repeatUntil, today) === null);
   const hasMeta = $derived(showCat || from !== undefined || !!extra || assignee !== '' || showDue || remindAt !== null || task.url !== null);
   const site = $derived(task.url ? linkLabel(task.url) : '');
   // What the row shows besides its title (a date, a reminder, a link, who it is for) is part of its spoken name too, so
@@ -134,9 +137,15 @@
       (chipText ? ` ${chipText}` : ''),
   );
 
-  function toggle(done: boolean): void {
+  /**
+   * Tick or untick. A repeating task stays open (it moves to its next date), so `task.completed` does not change and
+   * Svelte has nothing to redraw: the box would stay ticked in the browser. Put it back to what the task says.
+   */
+  async function toggle(done: boolean, box: HTMLInputElement): Promise<void> {
     if (ontick) ontick(done);
     else app.toggleDone(task.id, done);
+    await tick();
+    box.checked = task.completed;
   }
 
   function follow(ev: MouseEvent): void {
@@ -177,7 +186,7 @@
         checked={task.completed}
         disabled={!canWork}
         aria-label={`Mark “${task.title}” ${task.completed ? 'not done' : 'done'}`}
-        onchange={(ev) => toggle(ev.currentTarget.checked)}
+        onchange={(ev) => toggle(ev.currentTarget.checked, ev.currentTarget)}
       />
     {/if}
     {#snippet body()}
@@ -188,7 +197,7 @@
           {#if showCat}<span class="chip-s cat-chip"><span class="cat-dot" data-cat={cat!.color} aria-hidden="true"></span>{cat!.name}</span>{/if}
           {#if assignee}<WhoChip id={task.assignee} name={assignee} {badges} mine={task.assignee === app.engine!.userId} />{/if}
           {#if task.url}<span class="chip-s">🔗 {site}</span>{/if}
-          {#if showDue}<span class="chip-s" class:bad={overdue}>{task.repeat ? '↻ ' : ''}{describeDay(task.due!, today)}</span>{/if}
+          {#if showDue}<span class="chip-s" class:bad={overdue}>{task.repeat ? '↻ ' : ''}{describeDay(task.due!, today)}{lastTurn ? ' · last one' : ''}</span>{/if}
           {#if remindAt && !noReminder}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}{remindExtra > 0 ? ` +${remindExtra}` : ''}</span>{/if}
           {@render extra?.()}
         </span>

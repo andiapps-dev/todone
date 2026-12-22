@@ -25,6 +25,7 @@ type tickTask struct {
 	id, parent            string
 	completed, deleted    bool
 	repeat, due, lastDone string
+	until                 string // the last day a repeat may fall on, "" for no end
 	every                 int
 	days                  []int
 	fields                map[string]merge.FieldState
@@ -78,7 +79,7 @@ func (p *tickPlan) hasOpenChild(id string) bool {
 // finish ticks one task, or moves a repeating one on (reporting that it did).
 func (p *tickPlan) finish(t *tickTask) (movedOn bool) {
 	if t.repeat != "" && !t.completed {
-		if next, ok := recur.NextDue(t.due, t.repeat, t.every, t.days, p.today); ok {
+		if next, ok := recur.NextDueUntil(t.due, t.repeat, t.every, t.days, t.until, p.today); ok {
 			was := t.due
 			if was == "" {
 				was = p.today
@@ -161,6 +162,7 @@ func (s *Store) CompleteTask(ctx context.Context, userID, listID, taskID string)
 		read("repeat", &t.repeat)
 		read("repeat_every", &t.every)
 		read("repeat_days", &t.days)
+		read("repeat_until", &t.until)
 		read("due_date", &t.due)
 		read("last_done", &t.lastDone)
 		p.tasks[t.id] = t

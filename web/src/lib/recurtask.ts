@@ -100,6 +100,17 @@ export function nextDue(due: string, repeat: string, every: number, days: number
   return null;
 }
 
+/**
+ * nextDue for a repeat that ends (recur.NextDueUntil in Go): `until` is the last day it may fall on, '' or null for no
+ * end. When the next date would come after it there is none, and completing the task finishes it for good. The last day
+ * itself still counts. An end date that is not a date ends nothing.
+ */
+export function nextDueUntil(due: string, repeat: string, every: number, days: number[], until: string | null, today: string): string | null {
+  const next = nextDue(due, repeat, every, days, today);
+  if (next === null || !until) return next;
+  return parseDay(until) !== null && next > until ? null : next;
+}
+
 const ordinal = (n: number): string => {
   const v = n % 100;
   if (v >= 11 && v <= 13) return `${n}th`;
@@ -107,7 +118,13 @@ const ordinal = (n: number): string => {
 };
 
 /** In words: "Every day", "Every 2 weeks", "Every Tue, Thu", "Monthly on the 1st and 15th", "Every year". '' when it does not repeat. */
-export function describeTaskRepeat(repeat: string, every = 1, days: number[] = []): string {
+export function describeTaskRepeat(repeat: string, every = 1, days: number[] = [], until: string | null = null): string {
+  const base = describeRepeatRule(repeat, every, days);
+  if (!base || !until || parseDay(until) === null) return base;
+  return `${base}, until ${new Date(`${until}T00:00:00Z`).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
+}
+
+function describeRepeatRule(repeat: string, every: number, days: number[]): string {
   const n = every > 1 ? every : 1;
   switch (repeat) {
     case 'daily':

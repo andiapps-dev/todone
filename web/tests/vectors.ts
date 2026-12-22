@@ -16,7 +16,7 @@ export interface Vectors {
     valid: { key: string; ok: boolean }[];
   };
   validation: { type: string; field: string; value: unknown; ok: boolean }[];
-  dueRepeat: { due: string; repeat: string; every: number; days?: number[] | null; today: string; want: string; ok: boolean }[];
+  dueRepeat: { due: string; repeat: string; every: number; days?: number[] | null; until?: string; today: string; want: string; ok: boolean }[];
   spoken: { now: string; text: string; protect?: string[] | null; want: unknown }[];
   merge: {
     name: string;

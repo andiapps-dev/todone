@@ -21,7 +21,7 @@ import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
 import { TYPE_CATEGORY, TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
 import { listPrefId } from './uuid5';
-import { nextDue, type TaskRepeat } from './recurtask';
+import { nextDueUntil, type TaskRepeat } from './recurtask';
 import { dueAt } from './when';
 import type { SearchItem } from './search';
 import type { OutlineNode } from './outline';
@@ -80,6 +80,8 @@ export interface Task {
   repeatEvery: number;
   /** Weekly: weekdays 0 (Sun) to 6; monthly: days 1 to 31, or -1 for the last day. */
   repeatDays: number[];
+  /** The last day a repeating task may fall on (after it, completing the task finishes it), or null if it never ends. */
+  repeatUntil: string | null;
   /** The day it was last completed, for a repeating task. */
   lastDone: string | null;
   position: string;
@@ -589,6 +591,7 @@ export class Engine {
       repeat: val<TaskRepeat>(r, 'repeat', ''),
       repeatEvery: val(r, 'repeat_every', 1),
       repeatDays: val<number[]>(r, 'repeat_days', []),
+      repeatUntil: val<string | null>(r, 'repeat_until', null),
       lastDone: val<string | null>(r, 'last_done', null),
       position: val(r, 'position', ''),
       deleted: val(r, 'deleted', false),
@@ -1233,7 +1236,7 @@ export class Engine {
     }
   }
 
-  addTask(listId: string, title: string, opts: { parent?: string | null; index?: number; url?: string | null; description?: string; due?: string | null; repeat?: TaskRepeat; repeatEvery?: number; repeatDays?: number[]; assignee?: string } = {}): string | null {
+  addTask(listId: string, title: string, opts: { parent?: string | null; index?: number; url?: string | null; description?: string; due?: string | null; repeat?: TaskRepeat; repeatEvery?: number; repeatDays?: number[]; repeatUntil?: string | null; assignee?: string } = {}): string | null {
     this.requireEditable(listId);
     const parent = opts.parent ?? null;
     if (parent !== null) {
@@ -1253,6 +1256,7 @@ export class Engine {
     if (opts.repeat) {
       extra.push(['repeat', opts.repeat], ['repeat_every', opts.repeatEvery ?? 1]);
       if (opts.repeatDays?.length) extra.push(['repeat_days', opts.repeatDays]);
+      if (opts.repeatUntil) extra.push(['repeat_until', opts.repeatUntil]);
     }
     this.commit(
       [this.mk(TYPE_TASK, id, [['list_id', listId], ['parent_id', parent], ['title', title], ['position', pos], ...extra])],
@@ -1489,6 +1493,7 @@ export class Engine {
       if (t.repeat) {
         kv.push(['repeat', t.repeat], ['repeat_every', t.repeatEvery]);
         if (t.repeatDays.length) kv.push(['repeat_days', t.repeatDays]);
+        if (t.repeatUntil) kv.push(['repeat_until', t.repeatUntil]);
       }
       if (t.lastDone) kv.push(['last_done', t.lastDone]);
       // Assigned to someone only if they can work on the list it is going to.
@@ -1647,6 +1652,7 @@ export class Engine {
     const t = this.task(id);
     if (!t) throw new Error('unknown task');
     const kv: [string, unknown][] = [['repeat', repeat], ['repeat_every', repeat ? every : 1], ['repeat_days', repeat === 'weekly' || repeat === 'monthly' ? days : []]];
+    if (!repeat && t.repeatUntil) kv.push(['repeat_until', null]); // no repeat, nothing to end
     if (repeat && !t.due && today) {
       kv.push(['due_date', today]);
       this.requireEditable(t.listId);
@@ -1656,14 +1662,19 @@ export class Engine {
     this.edit(id, kv);
   }
 
+  /** Set the last day a repeating task may fall on, or null for never. After it, completing the task finishes it. */
+  setRepeatUntil = (id: string, until: string | null) => this.edit(id, [['repeat_until', until]]);
+
   /** Tick or untick exactly this task (see `complete` for what the person-facing action also does). */
-  private completeOne(id: string, done: boolean, today: string): { next: string | null; undo: () => void; moved: number } {
+  private completeOne(id: string, done: boolean, today: string): { next: string | null; undo: () => void; moved: number; ended: boolean } {
     const t = this.task(id);
     if (!t) throw new Error('unknown task');
-    const next = done && !t.completed && t.repeat ? nextDue(t.due ?? '', t.repeat, t.repeatEvery, t.repeatDays, today) : null;
+    const next = done && !t.completed && t.repeat ? nextDueUntil(t.due ?? '', t.repeat, t.repeatEvery, t.repeatDays, t.repeatUntil, today) : null;
     if (next === null) {
       this.edit(id, [['completed', done]]);
-      return { next: null, undo: () => this.edit(id, [['completed', !done]]), moved: 0 };
+      // A repeating task whose end date has passed is finished for good, which is worth saying.
+      const ended = done && !t.completed && !!t.repeat;
+      return { next: null, undo: () => this.edit(id, [['completed', !done]]), moved: 0, ended };
     }
     this.requireWork(t.listId);
     const subs = this.descendants(id).filter((s) => s.completed);
@@ -1690,6 +1701,7 @@ export class Engine {
     );
     return {
       next,
+      ended: false,
       moved: plain.length + fits.length,
       undo: () => {
         if (!this.task(id)) return;
@@ -1716,7 +1728,7 @@ export class Engine {
    * instead), and unticking a subtask reopens a parent that was ticked. `also` names the parents that were ticked,
    * `reopened` those that were reopened, so the app can say so; `undo` puts everything back.
    */
-  complete(id: string, done: boolean, today: string): { next: string | null; undo: () => void; also: string[]; reopened: string[]; subsTicked: number; subsUnticked: number; remindersMoved: number } {
+  complete(id: string, done: boolean, today: string): { next: string | null; ended: boolean; undo: () => void; also: string[]; reopened: string[]; subsTicked: number; subsUnticked: number; remindersMoved: number } {
     const first = this.completeOne(id, done, today);
     let remindersMoved = first.moved;
     const undos = [first.undo];
@@ -1765,7 +1777,7 @@ export class Engine {
         cur = parent; // keep going past an open parent: a ticked grandparent over it is still wrong
       }
     }
-    return { next: first.next, also, reopened, subsTicked, subsUnticked, remindersMoved, undo: () => [...undos].reverse().forEach((u) => u()) };
+    return { next: first.next, ended: first.ended, also, reopened, subsTicked, subsUnticked, remindersMoved, undo: () => [...undos].reverse().forEach((u) => u()) };
   }
 
   /** The people a task in this list can be given to (the owner, editors and helpers), me first; empty on a list that is not shared. */

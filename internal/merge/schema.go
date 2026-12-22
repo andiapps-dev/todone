@@ -102,6 +102,8 @@ var Schemas = map[string]map[string]FieldSpec{
 		"repeat":       {Validate: oneOf(recur.TaskRepeats)},
 		"repeat_every": {Validate: intBetween(1, 99)},
 		"repeat_days":  {Validate: dayList},
+		// The last day a repeating task may fall on; after it, completing the task finishes it (recur.NextDueUntil). null = never ends.
+		"repeat_until": {Validate: nullable(date)},
 		"last_done":    {Validate: nullable(date)},
 		"position":     {Required: true, Validate: position},
 		"deleted":      {Validate: boolean},
@@ -175,7 +177,7 @@ var HelperTaskFields = map[string]bool{"completed": true, "assignee": true, "due
 // HelperDeniedTaskFields are the task fields a helper may not write (see HelperTaskFields).
 var HelperDeniedTaskFields = map[string]bool{
 	"list_id": true, "parent_id": true, "title": true, "important": true, "on_top": true, "category_id": true, "url": true, "repeat": true, "repeat_every": true,
-	"repeat_days": true, "position": true, "deleted": true, "trashed": true, "moved_from": true,
+	"repeat_days": true, "repeat_until": true, "position": true, "deleted": true, "trashed": true, "moved_from": true,
 }
 
 // HelperRefusal reports why a helper may not make c to an existing task, or "" if they may.

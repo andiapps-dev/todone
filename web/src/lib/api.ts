@@ -222,15 +222,18 @@ export class Api {
     const text = await res.text().catch(() => '');
     if (!res.ok) {
       let msg = text;
+      let said = ''; // what the server itself said, when it said it as {"error": "..."}: safe to show, unlike a proxy's HTML page
       try {
-        msg = (JSON.parse(text) as { error?: string }).error ?? text;
+        said = (JSON.parse(text) as { error?: string }).error ?? '';
+        msg = said || text;
       } catch {
         /* not JSON */
       }
+      const why = said ? `: ${said}` : '';
       // "Too many requests" (and a timeout) mean later, not no: what was sent must be kept and tried again.
-      if (res.status === 429 || res.status === 408) throw new NetworkError(`server busy (${res.status})`);
+      if (res.status === 429 || res.status === 408) throw new NetworkError(`server busy (${res.status})${why}`);
       // A 5xx is the server being unwell, not a refusal: treat it like being offline.
-      if (res.status >= 500 || res.status === 502 || res.status === 503 || res.status === 504) throw new NetworkError(`server error ${res.status}`);
+      if (res.status >= 500 || res.status === 502 || res.status === 503 || res.status === 504) throw new NetworkError(`server error ${res.status}${why}`);
       throw new HttpError(res.status, msg);
     }
     try {

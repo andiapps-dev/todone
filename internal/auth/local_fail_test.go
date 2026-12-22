@@ -118,8 +118,10 @@ func TestLocalSignInWhenTheStoreFails(t *testing.T) {
 	}
 	fs.fail["LocalUserByName"] = false
 	fs.fail["CreateSession"] = true
-	if w := post(a.LoginPost, "/auth/login", login); w.Code != 500 {
-		t.Fatalf("session failure: %d", w.Code)
+	// A failure that stops a sign-in is a page like the others, saying what to do and the way back, not a bare line of text.
+	if w := post(a.LoginPost, "/auth/login", login); w.Code != 500 || !strings.Contains(w.Header().Get("Content-Type"), "text/html") ||
+		!strings.Contains(w.Body.String(), "try signing in again") || !strings.Contains(w.Body.String(), "Back to sign in") {
+		t.Fatalf("session failure: %d %q", w.Code, w.Body.String())
 	}
 }
 
@@ -141,8 +143,12 @@ func TestLinkAndSignupWhenTheStoreFails(t *testing.T) {
 	} {
 		a, fs := newFake(t)
 		fs.fail[c.fail] = true
-		if w := post(c.h(a), "/x", c.form); w.Code != c.want {
+		w := post(c.h(a), "/x", c.form)
+		if w.Code != c.want {
 			t.Fatalf("%s: %d", c.name, w.Code)
+		}
+		if c.want == 500 && (!strings.Contains(w.Body.String(), "Back to sign in") || !strings.Contains(w.Body.String(), "again")) {
+			t.Fatalf("%s: a dead end of plain text, not a page with a way back: %q", c.name, w.Body.String())
 		}
 	}
 }

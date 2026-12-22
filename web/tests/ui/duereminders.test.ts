@@ -96,6 +96,25 @@ describe('the layout', () => {
     expect(ui.$('.repeat-more:not(.rem-picker *)')).toBeNull();
   });
 
+  it('lets a repeat end: the Until date is set from the sheet, shown in words, and cleared again', async () => {
+    const { e, id } = await open();
+    expect(ui.$('button[aria-label="Repeat until"]')).toBeNull(); // nothing to end until it repeats
+    e.setRepeat(id, 'daily', 1, [], ui.app.today());
+    await ui.settle();
+    const button = () => ui.$<HTMLButtonElement>('button[aria-label="Repeat until"]')!;
+    expect(button().textContent).toContain('Pick date');
+    expect(ui.$('.repeat-more:not(.rem-picker *)')!.textContent).not.toContain('until');
+    await ui.click(button());
+    expect(ui.app.datePick?.title).toBe('Repeat until'); // the app's own calendar, not the phone's
+    ui.app.datePick!.onpick('2999-12-31');
+    await ui.settle();
+    expect(e.task(id)!.repeatUntil).toBe('2999-12-31');
+    expect(ui.$('.repeat-more:not(.rem-picker *)')!.textContent).toContain('Every day, until Dec 31, 2999');
+    await ui.clickText('.repeat-more .chip-btn', 'Never ends');
+    expect(e.task(id)!.repeatUntil).toBeNull();
+    expect(button().textContent).toContain('Pick date');
+  });
+
   it('says what Repeat needs when there is no date, and turns on once there is one', async () => {
     const { e, id } = await open({ due: null });
     const select = () => ui.$<HTMLSelectElement>('.repeat-row select')!;
@@ -377,5 +396,44 @@ describe('the buttons that open things look like buttons', () => {
     expect(add.classList.contains('ghost')).toBe(false);
     expect(add.hasAttribute('disabled')).toBe(false);
     expect(add.getAttribute('aria-haspopup')).toBe('dialog');
+  });
+});
+
+describe('ticking a repeating task', () => {
+  it('leaves its box empty: the task is open again, due on its next date', async () => {
+    const { e, id } = await open();
+    e.setRepeat(id, 'daily', 1, [], ui.app.today());
+    e.setDue(id, ui.app.today());
+    await ui.settle();
+    await ui.go('#/l/' + e.task(id)!.listId);
+    const box = () => ui.$<HTMLInputElement>('li.task input.check')!;
+    expect(box().checked).toBe(false);
+    box().click(); // the browser ticks the box itself, as a person's tap does
+    await ui.settle();
+    expect(e.task(id)!.completed).toBe(false);
+    expect(e.task(id)!.due).not.toBe(ui.app.today());
+    expect(box().checked).toBe(false); // not left looking done
+  });
+});
+
+describe('a repeat that ends, in the list', () => {
+  const chip = () => ui.$$('li.task .chip-s').map((c) => c.textContent!.trim()).find((t) => t.startsWith('↻'));
+  it('says "last one" on its last turn and on no other', async () => {
+    const { e, id } = await open();
+    const today = ui.app.today();
+    e.setDue(id, today);
+    e.setRepeat(id, 'daily', 1, [], today);
+    await ui.go('#/l/' + e.task(id)!.listId);
+    expect(chip()).toBe('↻ Today'); // never ends: nothing said
+    const day = (n: number) => new Date(Date.parse(today + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+    e.setRepeatUntil(id, day(3));
+    await ui.settle();
+    expect(chip()).toBe('↻ Today'); // days to go: nothing said
+    e.setRepeatUntil(id, day(1));
+    await ui.settle();
+    expect(chip()).toBe('↻ Today'); // one more turn after this: nothing said
+    e.setRepeatUntil(id, today);
+    await ui.settle();
+    expect(chip()).toBe('↻ Today · last one'); // ticking it now finishes it
   });
 });

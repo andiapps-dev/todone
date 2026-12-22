@@ -58,12 +58,13 @@ func genHelper() HelperVectors {
 	return HelperVectors{Allowed: keys(merge.HelperTaskFields), Denied: keys(merge.HelperDeniedTaskFields)}
 }
 
-// DueRepeatCase is one question to recur.NextDue (the next due date of a repeating task) and Go's answer.
+// DueRepeatCase is one question to recur.NextDueUntil (the next due date of a repeating task, which may end) and Go's answer.
 type DueRepeatCase struct {
 	Due    string `json:"due"`
 	Repeat string `json:"repeat"`
 	Every  int    `json:"every"`
 	Days   []int  `json:"days"`
+	Until  string `json:"until,omitempty"` // the last day the repeat may fall on; "" for none (recur.NextDueUntil)
 	Today  string `json:"today"`
 	Want   string `json:"want"`
 	OK     bool   `json:"ok"`
@@ -554,15 +555,29 @@ func genDueRepeat() []DueRepeatCase {
 		{"monthly", nil}, {"monthly", []int{1, 15}}, {"monthly", []int{31}}, {"monthly", []int{-1}}, {"yearly", nil},
 	}
 	var out []DueRepeatCase
+	addUntil := func(due, repeat string, every int, ds []int, until, today string) {
+		next, ok := recur.NextDueUntil(due, repeat, every, ds, until, today)
+		out = append(out, DueRepeatCase{Due: due, Repeat: repeat, Every: every, Days: ds, Until: until, Today: today, Want: next, OK: ok})
+	}
 	add := func(due, repeat string, every int, ds []int, today string) {
-		next, ok := recur.NextDue(due, repeat, every, ds, today)
-		out = append(out, DueRepeatCase{Due: due, Repeat: repeat, Every: every, Days: ds, Today: today, Want: next, OK: ok})
+		addUntil(due, repeat, every, ds, "", today)
 	}
 	for _, rp := range repeats {
 		for _, due := range append([]string{""}, days...) {
 			for _, today := range days {
 				for _, every := range []int{0, 1, 2, 5, 12} {
 					add(due, rp.r, every, rp.days, today)
+				}
+			}
+		}
+	}
+	// A repeat that ends: before the next date, on it, after it, in the past, on a leap day, and not a date at all (which
+	// ends nothing).
+	for _, rp := range repeats {
+		for _, due := range days {
+			for _, today := range days {
+				for _, until := range []string{"2024-03-01", "2026-02-28", "2026-12-31", "2027-06-30", "2000-01-01", "not-a-date"} {
+					addUntil(due, rp.r, 1, rp.days, until, today)
 				}
 			}
 		}

@@ -95,7 +95,8 @@ func TestEveryRecordedFieldSaysWhatItWasAndWhatItBecame(t *testing.T) {
 		{[]any{"important", true}, `important false>true`},
 		{[]any{"on_top", true}, `on_top false>true`},
 		{[]any{"url", "https://example.com"}, `url null>"https://example.com"`},
-		{[]any{"repeat", "weekly", "repeat_every", 2}, `repeat null>{"days":[],"every":2,"repeat":"weekly"}`},
+		{[]any{"repeat", "weekly", "repeat_every", 2}, `repeat null>{"days":[],"every":2,"until":null,"repeat":"weekly"}`},
+		{[]any{"repeat_until", "2027-01-01"}, `repeat {"days":[],"every":2,"until":null,"repeat":"weekly"}>{"days":[],"every":2,"until":"2027-01-01","repeat":"weekly"}`},
 		{[]any{"deleted", true, "trashed", true}, `deleted false>true`},
 		{[]any{"deleted", false, "trashed", false}, `deleted true>false`},
 	}

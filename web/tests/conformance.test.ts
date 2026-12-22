@@ -8,7 +8,7 @@ import { vectors } from './vectors';
 import * as hlc from '../src/lib/hlc';
 import * as frac from '../src/lib/fracindex';
 import { apply, ChangeError, validate } from '../src/lib/merge';
-import { nextDue } from '../src/lib/recurtask';
+import { nextDueUntil } from '../src/lib/recurtask';
 import { HELPER_TASK_FIELDS, SCHEMAS } from '../src/lib/schema';
 import { extract } from '../src/lib/spoken';
 import { listPrefId, reminderId, uuid5 } from '../src/lib/uuid5';
@@ -148,7 +148,7 @@ describe('the next due date of a repeating task', () => {
   it('is exactly what Go works out, for every case', () => {
     const mismatches: string[] = [];
     for (const c of vectors.dueRepeat) {
-      const got = nextDue(c.due, c.repeat, c.every, c.days ?? [], c.today);
+      const got = nextDueUntil(c.due, c.repeat, c.every, c.days ?? [], c.until ?? '', c.today);
       const want = c.ok ? c.want : null;
       if (got !== want) mismatches.push(`${c.repeat} ${JSON.stringify(c.days)} every ${c.every} due ${c.due || '-'} today ${c.today}: Go ${want}, TS ${got}`);
     }

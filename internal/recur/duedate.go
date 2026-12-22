@@ -48,6 +48,22 @@ func NextDue(due, repeat string, every int, days []int, today string) (next stri
 	return next, true
 }
 
+// NextDueUntil is NextDue for a repeat that ends: `until` is the last day it may fall on (YYYY-MM-DD, "" for no end). When
+// the next date would come after it, ok is false: the task has had its last turn, and completing it finishes it for good,
+// as it does when there is no next date at all. The last day itself still counts.
+func NextDueUntil(due, repeat string, every int, days []int, until, today string) (next string, ok bool) {
+	next, ok = NextDue(due, repeat, every, days, today)
+	if !ok || until == "" {
+		return next, ok
+	}
+	// Dates are YYYY-MM-DD, so comparing the text is comparing the days. An end date that is not a date ends nothing:
+	// the schema refuses to store one, and a repeat that never ends is the safer way to be wrong than one that stops early.
+	if _, good := parseDay(until); good && next > until {
+		return "", false
+	}
+	return next, true
+}
+
 func nextDue(due, repeat string, every int, days []int, today string) (next string, ok bool) {
 	if every < 1 {
 		every = 1

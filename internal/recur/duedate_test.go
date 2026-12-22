@@ -228,3 +228,34 @@ func TestNextDueStopsAtTheEndOfTheCalendar(t *testing.T) {
 		t.Errorf("last day: got %q %v", next, ok)
 	}
 }
+
+func TestNextDueUntilStopsAfterTheEndDate(t *testing.T) {
+	for _, c := range []struct {
+		name, due, repeat, until, today, want string
+		ok                                    bool
+	}{
+		{"no end date is never ending", "2026-11-20", "daily", "", "2026-11-20", "2026-11-21", true},
+		{"next date before the end", "2026-11-20", "daily", "2026-11-25", "2026-11-20", "2026-11-21", true},
+		{"the end day itself still counts", "2026-11-20", "daily", "2026-11-21", "2026-11-20", "2026-11-21", true},
+		{"one day past the end finishes it", "2026-11-21", "daily", "2026-11-21", "2026-11-21", "", false},
+		{"an end date already in the past finishes it", "2026-11-20", "weekly", "2026-01-01", "2026-11-20", "", false},
+		{"late, so the next date is from today and past the end", "2026-11-01", "daily", "2026-11-10", "2026-11-21", "", false},
+		{"weekly on days, the next weekday is past the end", "2026-11-20", "weekly", "2026-11-22", "2026-11-20", "", false},
+		{"weekly on days, the next weekday is on the end", "2026-11-20", "weekly", "2026-11-23", "2026-11-20", "2026-11-23", true},
+		{"monthly, month end before the next one", "2027-01-31", "monthly", "2027-02-27", "2027-01-31", "", false},
+		{"yearly across a leap day", "2028-02-29", "yearly", "2029-03-01", "2028-02-29", "2029-02-28", true},
+		{"an end date that is not a date ends nothing", "2026-11-20", "daily", "soon", "2026-11-20", "2026-11-21", true},
+		{"nothing to repeat stays nothing", "2026-11-20", "", "2026-12-31", "2026-11-20", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			days := []int(nil)
+			if c.name == "weekly on days, the next weekday is past the end" || c.name == "weekly on days, the next weekday is on the end" {
+				days = []int{1} // Mondays
+			}
+			got, ok := NextDueUntil(c.due, c.repeat, 1, days, c.until, c.today)
+			if got != c.want || ok != c.ok {
+				t.Fatalf("got %q, %v; want %q, %v", got, ok, c.want, c.ok)
+			}
+		})
+	}
+}

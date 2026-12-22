@@ -7,7 +7,7 @@
   import { describeRepeat, WEEKDAYS } from '../lib/repeat';
   import { describeDay, describeWhen } from '../lib/when';
   import { clockLabel, loadMorning } from '../lib/morning';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import DateChips from './DateChips.svelte';
@@ -51,6 +51,11 @@
   });
   function setRepeat(r: TaskRepeat, every: number, days: number[]): void {
     app.run(() => e().setRepeat(task.id, r, every, days, app.today()));
+  }
+  /** The last day of a repeat, picked in the same calendar popup as every other date. */
+  function pickUntil(ev: MouseEvent): void {
+    const at = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    app.datePick = { title: 'Repeat until', value: task.repeatUntil ?? task.due ?? '', at, onpick: (d) => app.run(() => e().setRepeatUntil(task.id, d)) };
   }
   function toggleRepeatDay(d: number): void {
     const days = task.repeatDays.includes(d) ? task.repeatDays.filter((x) => x !== d) : [...task.repeatDays, d].sort((a, b) => a - b);
@@ -165,7 +170,12 @@
       checked={task.completed}
       disabled={!canWork}
       aria-label={task.completed ? 'Mark not done' : 'Mark done'}
-      onchange={(ev) => app.toggleDone(task.id, ev.currentTarget.checked)}
+      onchange={async (ev) => {
+        const box = ev.currentTarget;
+        app.toggleDone(task.id, box.checked);
+        await tick();
+        box.checked = task.completed; // a repeating task stays open: put the box back to what the task says
+      }}
     />
     <textarea bind:this={nameBox} class="sheet-title" rows="1" use:autosize={task.title} value={task.title} disabled={!canEdit} aria-label="Task title" maxlength="500" enterkeyhint="done" onchange={saveTitle} onkeydown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ev.currentTarget.blur(); } }}></textarea>
     <button
@@ -259,7 +269,12 @@
               {/each}
             </div>
           {/if}
-          <p class="dim small">{describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays)}{task.lastDone ? ` · last done ${describeDay(task.lastDone, today)}` : ''}. Tick it and it moves to its next date.</p>
+          <div class="every until">
+            <span>Until</span>
+            <button type="button" class="chip-btn pick-date" class:on={!!task.repeatUntil} aria-label="Repeat until" aria-haspopup="dialog" disabled={!canEdit} onclick={pickUntil}>{task.repeatUntil ? describeDay(task.repeatUntil, today) : 'Pick date…'}</button>
+            {#if task.repeatUntil && canEdit}<button type="button" class="chip-btn" onclick={() => app.run(() => e().setRepeatUntil(task.id, null))}>Never ends</button>{/if}
+          </div>
+          <p class="dim small">{describeTaskRepeat(task.repeat, task.repeatEvery, task.repeatDays, task.repeatUntil)}{task.lastDone ? ` · last done ${describeDay(task.lastDone, today)}` : ''}. Tick it and it moves to its next date.</p>
         </div>
       {/if}
     </div>

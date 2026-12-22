@@ -205,8 +205,14 @@ func TestLocalLoginNeedsTheFormsToken(t *testing.T) {
 		"other origin": {csrf: tok, hdr: []string{"Origin", "https://evil.example"}},
 		"bad origin":   {csrf: tok, hdr: []string{"Origin", "http://[::1"}},
 	} {
-		if code, _, _ := b.do("POST", "/auth/login", form(tc.csrf), tc.hdr...); code != 403 || b.signedIn() {
+		code, body, _ := b.do("POST", "/auth/login", form(tc.csrf), tc.hdr...)
+		if code != 403 || b.signedIn() {
 			t.Fatalf("%s: %d", name, code)
+		}
+		// A form refused for its token says what to do and offers the way back, rather than ending on a line of plain text.
+		// (One from another site never reaches the page: the API's own cross-origin refusal answers it first.)
+		if (name == "wrong token" || name == "no token") && !strings.Contains(body, "Back to sign in") {
+			t.Fatalf("%s: no way back: %q", name, body)
 		}
 	}
 	// No cookie at all (a page on another site cannot set ours).

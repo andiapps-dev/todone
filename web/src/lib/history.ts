@@ -80,11 +80,12 @@ interface Repeat {
   repeat: string;
   every: number;
   days: number[];
+  until?: string | null;
 }
 
 const repeats = (v: unknown): string => {
   const r = v as Repeat;
-  return describeTaskRepeat(r.repeat, r.every, r.days).replace(/^(Every|Monthly)/, (w) => w.toLowerCase());
+  return describeTaskRepeat(r.repeat, r.every, r.days, r.until).replace(/^(Every|Monthly)/, (w) => w.toLowerCase());
 };
 
 interface Reminder {

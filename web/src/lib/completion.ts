@@ -6,6 +6,8 @@ import { describeDay } from './when';
 
 export interface CompletionResult {
   next: string | null;
+  /** A repeating task that was finished for good, because its end date has passed. */
+  ended?: boolean;
   also: string[];
   reopened: string[];
   subsTicked?: number;
@@ -34,6 +36,7 @@ export function describeCompletion(r: CompletionResult, today: string): string |
     return `Done. Next: ${describeDay(r.next, today)}${moved}`;
   }
   const parts: string[] = [];
+  if (r.ended) parts.push("That was the last one: it won't repeat again");
   if (r.subsTicked) parts.push(`${subtasks(r.subsTicked)} also done`);
   if (r.subsUnticked) parts.push(`${subtasks(r.subsUnticked)} also unticked`);
   if (r.also.length > 0) parts.push(`${quoted(r.also)} also done`);

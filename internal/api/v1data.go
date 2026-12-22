@@ -26,7 +26,7 @@ var idempotencyNS = uuid.NewSHA1(uuid.NameSpaceOID, []byte(idempotencySpace))
 var taskFieldNames = map[string]string{
 	"title": "title", "notes": "description", "completed": "completed", "important": "important",
 	"categoryId": "category_id", "url": "url", "due": "due_date", "assignee": "assignee",
-	"repeat": "repeat", "repeatEvery": "repeat_every", "repeatDays": "repeat_days",
+	"repeat": "repeat", "repeatEvery": "repeat_every", "repeatDays": "repeat_days", "repeatUntil": "repeat_until",
 }
 
 var listFieldNames = map[string]string{"name": "name", "color": "color", "icon": "icon"}
