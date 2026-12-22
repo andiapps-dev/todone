@@ -85,9 +85,13 @@ func requireDB(t *testing.T) *Store {
 	if testStore == nil {
 		t.Skip("no test database configured")
 	}
-	if _, err := testStore.db.Exec(`TRUNCATE conflicts, entities, list_members, lists, users CASCADE`); err != nil {
+	if _, err := testStore.db.Exec(`TRUNCATE conflicts, entities, list_members, lists, users, blob_uploads CASCADE`); err != nil {
 		t.Fatal(err)
 	}
+	// The store is shared by every test. One that moves its clock or turns attachments on and forgets to put them
+	// back would make a later test (in a shuffled run, any test) see a clock a day ahead, or files it never made.
+	testStore.now = time.Now
+	testStore.SetAttachments(AttachmentSettings{})
 	return testStore
 }
 

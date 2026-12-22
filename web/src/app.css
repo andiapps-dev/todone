@@ -1065,3 +1065,27 @@ label.btn.disabled { opacity: 0.6; }
 
 /* 1.30: Help opens with a short “start here”; the Integrations and Settings pages use the wide screen. */
 .help-intro { margin: 4px 4px 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2, rgba(127,127,127,.1)); line-height: 1.45; }
+
+/* Files on a task (Attachments.svelte) and the picture viewer (AttachmentViewer.svelte). */
+.attach-row { min-width: 0; }
+.attach-open { flex: none; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 8px; background: var(--bg); overflow: hidden; display: grid; place-items: center; cursor: pointer; }
+.attach-thumb { max-width: 100%; max-height: 100%; object-fit: contain; }
+.attach-icon { flex: none; width: 48px; height: 48px; display: grid; place-items: center; font-size: 1.5rem; }
+.attach-text { flex: 1; min-width: 0; display: grid; text-align: left; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.attach-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-name-edit { flex: 1; min-width: 0; min-height: 44px; }
+.attach-row.waiting { opacity: 0.75; }
+.viewer { position: fixed; inset: 0; z-index: 1500; display: flex; flex-direction: column; background: #000; color: #fff; }
+.viewer-bar { position: relative; z-index: 2; display: flex; align-items: center; gap: 6px; padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 8px) 6px calc(env(safe-area-inset-left) + 8px); background: rgb(0 0 0 / 0.55); }
+.viewer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; }
+.viewer-btn { flex: none; min-width: 44px; height: 44px; border: 0; border-radius: 22px; background: rgb(255 255 255 / 0.14); color: #fff; font-size: 1.3rem; cursor: pointer; display: grid; place-items: center; }
+.viewer-btn:disabled, .viewer-arrow:disabled { opacity: 0.35; cursor: default; }
+.viewer-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.viewer-stage img { position: absolute; left: 50%; top: 50%; max-width: none; transform-origin: center; will-change: transform; }
+.viewer-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; }
+.viewer-arrow { position: absolute; top: 50%; z-index: 2; width: 48px; height: 64px; margin-top: -32px; border: 0; border-radius: 12px; background: rgb(255 255 255 / 0.14); color: #fff; font-size: 2rem; cursor: pointer; }
+.viewer-arrow.prev { left: calc(env(safe-area-inset-left) + 8px); }
+.viewer-arrow.next { right: calc(env(safe-area-inset-right) + 8px); }
+.attach-section.dragging .field-rows { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.share-files { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.share-mode { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }

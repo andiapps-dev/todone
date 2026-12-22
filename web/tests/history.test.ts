@@ -18,6 +18,8 @@ describe('each kind of change in words', () => {
   it.each([
     ['created', undefined, 'Cake', 'Kim created it as “Cake”'],
     ['title', 'Cake', 'Pie', 'Kim renamed it from “Cake” to “Pie”'],
+    ['attachment', undefined, 'bill.pdf', 'Kim attached “bill.pdf”'],
+    ['attachment', 'bill.pdf', undefined, 'Kim removed the file “bill.pdf”'],
     ['completed', false, true, 'Kim completed it'],
     ['completed', true, false, 'Kim reopened it'],
     ['ticked', '2031-05-04', '2031-05-05', 'Kim completed it (next due Tomorrow)'],

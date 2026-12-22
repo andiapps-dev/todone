@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -122,5 +123,50 @@ func TestOnlyUnfixableFirstRunProblemsStopTheServer(t *testing.T) {
 	}
 	if !firstRunIsFatal(errors.New("database is down")) || !firstRunIsFatal(errors.New("ADMIN_USER \"bad name\" is not a valid username")) {
 		t.Fatal("a real failure was ignored")
+	}
+}
+
+func TestAttachmentSettings(t *testing.T) {
+	dir := t.TempDir()
+	// asked for a folder: used, with the defaults
+	s, note, err := attachmentSettings(settings(map[string]string{"ATTACHMENTS_DIR": dir}))
+	if err != nil || note != "" || s.Blobs == nil || s.Blobs.Dir() != dir || s.MaxBytes != 25<<20 || s.MaxPerTask != 5 {
+		t.Fatalf("defaults: %+v %q %v", s, note, err)
+	}
+	// the limits can be set
+	s, _, err = attachmentSettings(settings(map[string]string{"ATTACHMENTS_DIR": dir, "ATTACHMENT_MAX_MB": "100", "ATTACHMENT_MAX_PER_TASK": "9"}))
+	if err != nil || s.MaxBytes != 100<<20 || s.MaxPerTask != 9 {
+		t.Fatalf("limits: %+v %v", s, err)
+	}
+	// nonsense limits stop the server rather than being ignored
+	for _, bad := range []map[string]string{
+		{"ATTACHMENT_MAX_MB": "lots"}, {"ATTACHMENT_MAX_MB": "0"}, {"ATTACHMENT_MAX_MB": "5000"},
+		{"ATTACHMENT_MAX_PER_TASK": "0"}, {"ATTACHMENT_MAX_PER_TASK": "many"}, {"ATTACHMENT_MAX_PER_TASK": "101"},
+	} {
+		bad["ATTACHMENTS_DIR"] = dir
+		if _, _, err := attachmentSettings(settings(bad)); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+	// switched off
+	if s, note, err := attachmentSettings(settings(map[string]string{"ATTACHMENTS": "off", "ATTACHMENTS_DIR": dir})); err != nil || s.Blobs != nil || note == "" {
+		t.Fatalf("off: %+v %q %v", s, note, err)
+	}
+	// a folder that was asked for and cannot be used is an error; the default one that cannot be is only a note, so a
+	// server with no volume still starts
+	file := dir + "/afile"
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := attachmentSettings(settings(map[string]string{"ATTACHMENTS_DIR": file + "/sub"})); err == nil {
+		t.Error("a folder that cannot be used was accepted")
+	}
+	if defaultAttachmentsDir == "/data/attachments" {
+		if _, err := os.Stat("/data"); err != nil { // only where /data is not there to be written
+			s, note, err := attachmentSettings(settings(nil))
+			if err != nil || s.Blobs != nil || note == "" {
+				t.Fatalf("no volume: %+v %q %v", s, note, err)
+			}
+		}
 	}
 }

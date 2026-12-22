@@ -30,6 +30,20 @@ finish it, and press and hold a task for more. This page covers the rest. The sa
 - Deleted something? Most things offer **Undo**, and **Trash** in the account menu keeps them for 30 days.
 - **History**, at the bottom of a task, shows who changed what and when, and what it was before.
 
+## Files on tasks
+
+- Open a task and use **Attachments**: **Add file** (any kind of file, up to 25 MB), **Take photo** on a phone, or just paste or
+  drag a file onto the open task on a computer. A task holds up to 5. Photos bigger than 2560 pixels are made smaller when added;
+  the original is not kept. A 📎 on the row shows a task has files.
+- Tap a picture to open it: pinch, scroll or double-tap to zoom, drag to move, and **Turn** to rotate. Turning is saved and is the
+  same for everyone on the list. PDFs open in the browser's viewer; other files download.
+- **Share to ToDone** (Android, after installing the web app): share a screenshot or file from any app and choose **New task** or
+  **A task that is there**. On an iPhone use **Add file** inside the app (the share sheet cannot send files to a web app).
+- Anyone who can edit a list can add and remove its files; a helper can only add, rename and remove their own; a viewer can only
+  look. Removing a file offers **Undo**; it is deleted from the server after 24 hours, or when the Trash is emptied.
+- Opened files are kept on the device for 24 hours after you last open them (200 MB at most) so they work offline, and are wiped when you sign out.
+- Files added with no signal wait on the device and upload when it is back.
+
 ## Sharing
 
 Open a list, then **⋯ → Share & people**, type a person's name, choose what they may do and tap **Share**. They need to have

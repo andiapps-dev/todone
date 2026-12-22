@@ -9,7 +9,7 @@
 //     still-unsent edits are re-applied on top;
 //   - sending is idempotent, so any failure just retries the same outbox.
 
-import { Api, AuthError, NetworkError, type ChangeResult, type ListInfo, type PullResult } from './api';
+import { Api, AuthError, HttpError, NetworkError, type AttachmentLimits, type ChangeResult, type ListInfo, type PullResult } from './api';
 import { Db, type Batch, type OutboxItem, type StoredRow, type Snapshot } from './db';
 import { combine, describe, LOST_ACCESS, plainReason, UNSAVED_MAX, type Unsaved } from './unsaved';
 import * as frac from './fracindex';
@@ -19,7 +19,9 @@ import { NO_CATEGORY } from './categories';
 import { CATEGORY_CHOICES, CATEGORY_COLORS, MAX_CATEGORIES, MAX_CATEGORY_NAME, MAX_PINS, MAX_TASK_DEPTH, HELPER_TASK_FIELDS, SCHEMAS, TRASH_DAYS } from './schema';
 import { apply, ChangeError } from './merge';
 import { stampMs, type StatsInput } from './stats';
-import { TYPE_CATEGORY, TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
+import { FileStore, type PendingFile } from './files';
+import { browserImageOps, prepare, type ImageOps } from './attachments';
+import { TYPE_ATTACHMENT, TYPE_CATEGORY, TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK, type Change, type FieldState, type Row } from './types';
 import { listPrefId } from './uuid5';
 import { nextDueUntil, type TaskRepeat } from './recurtask';
 import { dueAt } from './when';
@@ -31,6 +33,23 @@ export type SyncState = 'idle' | 'syncing' | 'offline' | 'signedOut' | 'error';
 
 /** Calling it takes the action back. `also` names the parent tasks that were finished because of it. */
 export type Undo = (() => void) & { also: string[] };
+
+/** A file on a task, as the app holds it. The bytes are not in the synced data: see lib/files.ts. */
+export interface Attachment {
+  id: string;
+  taskId: string;
+  listId: string;
+  name: string;
+  mime: string;
+  size: number;
+  sha: string;
+  /** A small picture was kept for it, for lists. */
+  hasThumb: boolean;
+  /** Degrees clockwise it is shown at: 0, 90, 180 or 270. Shared by everyone on the list. */
+  rotation: number;
+  addedAt: string;
+  addedBy: string;
+}
 
 export interface Status {
   state: SyncState;
@@ -377,6 +396,22 @@ export class Engine {
     return added;
   }
 
+  /** Files waiting to upload and files that have been opened, on this device. */
+  files!: FileStore;
+  /** What files on tasks may be like on this server; null when it keeps none. Set from the person's details. */
+  attachmentLimits: AttachmentLimits | null = null;
+  /** Picture tools (the browser's, unless a test supplies its own). */
+  imageOps: ImageOps | null = browserImageOps();
+  private pending: PendingFile[] = [];
+  private attachIdx: { seq: number; map: Map<string, Attachment[]> } | null = null;
+  private fileFetches = new Map<string, Promise<Blob>>();
+  private lastAddedMs = 0;
+  /** The time to stamp a new attachment with: never the same millisecond twice, so files added together keep their order. */
+  private nextAddedMs(): number {
+    this.lastAddedMs = Math.max(this.nowMs(), this.lastAddedMs + 1);
+    return this.lastAddedMs;
+  }
+
   private constructor(
     private readonly db: Db,
     readonly api: Api,
@@ -404,6 +439,9 @@ export class Engine {
 
     const e = new Engine(db, opts.api, clock, nowMs, opts.userId);
     e.name = name;
+    e.files = await FileStore.open(`${name}-files`, nowMs);
+    e.pending = await e.files.allPending();
+    void e.files.sweep().catch(() => {}); // what has not been opened for a day goes
     e.releaseNode = releaseNode;
     db.onRemoved = () => {
       e.stop();
@@ -530,6 +568,7 @@ export class Engine {
   close(): void {
     this.letGo();
     this.db.close();
+    this.files.close();
   }
 
   // ------------------------------------------------------------------ reads
@@ -780,6 +819,10 @@ export class Engine {
       }
     }
     return userId === this.userId ? 'You' : 'Someone';
+  }
+
+  private authorOf(by: string | undefined): string {
+    return !by || by === this.node ? (this.userId ?? '') : by;
   }
 
   /** A person's display name from any list this device knows about; "You" for me, "Someone" if unknown (for sentences). */
@@ -1530,6 +1573,28 @@ export class Engine {
       }
     }
 
+    // The files come along (a move or a copy): the same file again under the new task, which costs the server nothing
+    // new because files are kept by their content. On a move the old ones go with the old task.
+    const oldFiles: string[] = [];
+    const newFiles: string[] = [];
+    for (const old of oldIds) {
+      for (const f of this.attachments(old)) {
+        oldFiles.push(f.id);
+        const id = crypto.randomUUID();
+        newFiles.push(id);
+        const kv: [string, unknown][] = [['list_id', toListId], ['task_id', idMap.get(old)!], ['sha256', f.sha], ['size', f.size], ['mime', f.mime], ['added_at', f.addedAt], ['name', f.name]];
+        if (f.hasThumb) kv.push(['has_thumb', true]);
+        if (f.rotation) kv.push(['rotation', f.rotation]);
+        creates.push(this.mk(TYPE_ATTACHMENT, id, kv));
+      }
+    }
+
+    // Files still waiting to upload follow a move to the new task (a copy leaves them on the original), or the old task
+    // being deleted would throw them away at the next sync.
+    const followed: [string, string][] = [];
+    if (mode === 'move') for (const old of oldIds) if (this.pendingFiles(old).length) followed.push([old, idMap.get(old)!]);
+    for (const [from, to] of followed) this.repointPending(from, to, toListId);
+
     // Something open now sits under a ticked task (or a copy, which is always unticked): it is no longer finished.
     const reopened: string[] = [];
     if (toParent !== null && (mode === 'copy' || [src, ...subs].some((t) => !t.completed))) {
@@ -1542,7 +1607,7 @@ export class Engine {
     this.commit(creates, toListId);
     if (mode === 'move') {
       this.commit(
-        [...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]]))],
+        [...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]])), ...oldFiles.map((id) => this.mk(TYPE_ATTACHMENT, id, [['deleted', true]]))],
         src.listId,
       );
     }
@@ -1551,10 +1616,11 @@ export class Engine {
 
     const undo = () => {
       finished.undo();
+      for (const [from, to] of followed) this.repointPending(to, from, src.listId);
       const newTaskIds = [...idMap.values()];
-      this.commit([...newTaskIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...newReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]]))], toListId);
+      this.commit([...newTaskIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', true]])), ...newReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', true]])), ...newFiles.map((id) => this.mk(TYPE_ATTACHMENT, id, [['deleted', true]]))], toListId);
       if (mode === 'move') {
-        this.commit([...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', false]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', false]]))], src.listId);
+        this.commit([...oldIds.map((id) => this.mk(TYPE_TASK, id, [['deleted', false]])), ...oldReminders.map((id) => this.mk(TYPE_REMINDER, id, [['deleted', false]])), ...oldFiles.map((id) => this.mk(TYPE_ATTACHMENT, id, [['deleted', false]]))], src.listId);
       }
       for (const id of reopened) this.edit(id, [['completed', true]]); // and what was finished is finished again
     };
@@ -2466,8 +2532,18 @@ export class Engine {
         await this.flush();
         await this.pushAll();
         await this.pullOnce();
+        // Files go last: a slow or failing upload (a 25 MB photo on a weak connection, a full disk on the server) must not
+        // hold back anyone's edits. Their rows are pushed straight after, and the failure is reported once the rest is done.
+        let uploadFailed: unknown = null;
+        try {
+          await this.uploadPending();
+          await this.pushAll();
+        } catch (e) {
+          uploadFailed = e;
+        }
         this.carrySortsOver();
         if (turns) await this.flush(); // saved before the next window's turn
+        if (uploadFailed) throw uploadFailed;
       });
       this.setStatus({ state: 'idle', lastSync: this.nowMs(), error: null });
     } catch (e) {
@@ -2556,17 +2632,21 @@ export class Engine {
     const keep = ['deleted', 'trashed', 'list_id', 'parent_id', 'task_id'];
     const put: { key: string; listId: string; row: Row }[] = [];
     for (const [k, r] of this.rows) {
-      const content = r.type === TYPE_LIST || r.type === TYPE_CATEGORY ? 'name' : r.type === TYPE_TASK ? 'title' : 'remind_at';
+      const content = r.type === TYPE_LIST || r.type === TYPE_CATEGORY ? 'name' : r.type === TYPE_TASK ? 'title' : r.type === TYPE_ATTACHMENT ? 'sha256' : 'remind_at';
       const goes =
         r.type === TYPE_LIST ? goneLists.has(r.id)
         : r.type === TYPE_CATEGORY ? goneLists.has(this.listOf.get(k) ?? '') // a category is only ever emptied with its list
         : r.type === TYPE_TASK ? goneTasks.has(r.id)
-        : goneTasks.has(val<string>(r, 'task_id', ''));
-      if (r.type !== TYPE_LIST && r.type !== TYPE_TASK && r.type !== TYPE_CATEGORY && r.type !== TYPE_REMINDER) continue; // a person's list settings are not content
+        : goneTasks.has(val<string>(r, 'task_id', '')) || (r.type === TYPE_ATTACHMENT && goneLists.has(this.listOf.get(k) ?? ''));
+      if (r.type !== TYPE_LIST && r.type !== TYPE_TASK && r.type !== TYPE_CATEGORY && r.type !== TYPE_REMINDER && r.type !== TYPE_ATTACHMENT) continue; // a person's list settings are not content
       if (!goes || !(content in r.fields)) continue;
       const row: Row = { ...r, fields: Object.fromEntries(Object.entries(r.fields).filter(([f]) => keep.includes(f))) };
       // What was emptied because its whole list was is deleted from then on (the server's stub says the same).
-      if (row.fields['deleted']?.value !== true) row.fields['deleted'] = goneLists.get(this.listOf.get(k) ?? '') ?? row.fields['deleted'];
+      if (row.fields['deleted']?.value !== true) {
+        // An attachment goes when its task does, and is deleted from then on, as its task was.
+        const withTask = r.type === TYPE_ATTACHMENT ? this.rows.get(key(TYPE_TASK, val<string>(r, 'task_id', '')))?.fields['deleted'] : undefined;
+        row.fields['deleted'] = goneLists.get(this.listOf.get(k) ?? '') ?? (withTask?.value === true ? withTask : undefined) ?? row.fields['deleted'];
+      }
       if (row.fields['deleted']?.value !== true) continue;
       this.rows.set(k, row);
       put.push({ key: k, listId: this.listOf.get(k) ?? '', row });
@@ -2643,6 +2723,240 @@ export class Engine {
     if (givenToMe.length > 0) this.onAssignedToMe?.(givenToMe);
   }
 
+  // ------------------------------------------------------------- attachments
+
+  /** Every task of a list that is not done, at every level, in list order: for choosing one to put something on. */
+  openTasks(listId: string): Task[] {
+    const out: Task[] = [];
+    const walk = (parent: string | null): void => {
+      for (const t of this.tasks(listId, parent, 'manual')) {
+        if (!t.completed) out.push(t);
+        walk(t.id);
+      }
+    };
+    walk(null);
+    return out;
+  }
+
+  /** The live attachments of a task, oldest first. */
+  attachments(taskId: string): Attachment[] {
+    if (!this.attachIdx || this.attachIdx.seq !== this.seq) {
+      const map = new Map<string, Attachment[]>();
+      for (const r of this.rows.values()) {
+        if (r.type !== TYPE_ATTACHMENT || val(r, 'deleted', false) || !('sha256' in r.fields)) continue;
+        const a: Attachment = {
+          id: r.id,
+          taskId: val(r, 'task_id', ''),
+          listId: this.listOf.get(key(r.type, r.id)) ?? val(r, 'list_id', ''),
+          name: val(r, 'name', ''),
+          mime: val(r, 'mime', ''),
+          size: val(r, 'size', 0),
+          sha: val(r, 'sha256', ''),
+          hasThumb: val(r, 'has_thumb', false),
+          rotation: val(r, 'rotation', 0),
+          addedAt: val(r, 'added_at', ''),
+          // until the server has sent the row back, this device's own writes carry the device's id, not the person's
+          addedBy: this.authorOf(r.fields['sha256']?.by),
+        };
+        const list = map.get(a.taskId);
+        if (list) list.push(a);
+        else map.set(a.taskId, [a]);
+      }
+      for (const list of map.values()) list.sort((x, y) => x.addedAt.localeCompare(y.addedAt) || x.id.localeCompare(y.id));
+      this.attachIdx = { seq: this.seq, map };
+    }
+    return this.attachIdx.map.get(taskId) ?? [];
+  }
+
+  /** Files added to a task here that have not reached the server yet. */
+  pendingFiles(taskId: string): PendingFile[] {
+    return this.pending.filter((p) => p.taskId === taskId);
+  }
+
+  /** How many a task has, counting those still waiting to upload. */
+  attachmentCount(taskId: string): number {
+    return this.attachments(taskId).length + this.pendingFiles(taskId).length;
+  }
+
+  /** What this person may do with attachments on a task: attach (not a viewer), and how many more fit. */
+  attachRoom(taskId: string): number {
+    const lim = this.attachmentLimits;
+    if (!lim) return 0;
+    return Math.max(0, lim.maxPerTask - this.attachmentCount(taskId));
+  }
+
+  /**
+   * Attach a file to a task. It is made ready (a big photo scaled, a JPEG stripped of its metadata, a thumbnail made), kept
+   * on this device, and sent at the next sync (at once when online), so it works offline. Returns why it could not be
+   * attached, or null.
+   */
+  async attach(taskId: string, file: File): Promise<string | null> {
+    this.requireUser();
+    const lim = this.attachmentLimits;
+    if (!lim) return 'Attachments are not available on this server.';
+    const t = this.task(taskId);
+    if (!t || t.deleted) return 'That task is not there any more.';
+    if (this.attachRoom(taskId) <= 0) return `A task can have at most ${lim.maxPerTask} attachments.`;
+    const tooBig = `That file is too big (the most is ${Math.round(lim.maxBytes / 1048576)} MB).`;
+    if (file.size > lim.maxBytes) return tooBig;
+    if (file.size === 0) return 'That file is empty.';
+    const p = await prepare(file, this.imageOps);
+    if (p.blob.size > lim.maxBytes) return tooBig;
+    const pending: PendingFile = {
+      id: crypto.randomUUID(),
+      taskId,
+      listId: t.listId,
+      name: (file.name || 'file').slice(0, 255),
+      mime: p.mime,
+      size: p.blob.size,
+      sha: p.sha,
+      addedAt: new Date(this.nextAddedMs()).toISOString(), // to the millisecond, so files added together keep their order
+      blob: p.blob,
+      thumb: p.thumb,
+    };
+    await this.files.addPending(pending);
+    this.pending = [...this.pending, pending];
+    this.emit();
+    this.scheduleSync();
+    return null;
+  }
+
+  /** Files waiting to upload for one task now belong to another (the task was moved). */
+  private repointPending(from: string, to: string, listId: string): void {
+    this.pending = this.pending.map((p) => {
+      if (p.taskId !== from) return p;
+      const moved = { ...p, taskId: to, listId };
+      void this.files.addPending(moved);
+      return moved;
+    });
+    this.emit();
+  }
+
+  /** Send what is waiting, and attach each file to its task once the server has it. */
+  private async uploadPending(): Promise<void> {
+    for (const p of [...this.pending]) {
+      const done = async () => {
+        await this.files.removePending(p.id);
+        this.pending = this.pending.filter((x) => x.id !== p.id);
+        this.emit();
+      };
+      const t = this.task(p.taskId);
+      if (!t) {
+        await done(); // its task is gone for good: nothing to attach it to
+        continue;
+      }
+      if (t.deleted) continue; // in the Trash: it waits, so bringing the task back brings the file too
+      try {
+        await this.api.putBlob(p.listId, p.sha, p.blob);
+        if (p.thumb) await this.api.putThumb(p.listId, p.sha, p.thumb);
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e; // offline, or signed out: it stays and goes next time
+        await this.loseFile(p, e.message);
+        await done();
+        continue;
+      }
+      if (!this.rows.has(key(TYPE_ATTACHMENT, p.id))) {
+        const kv: [string, unknown][] = [['list_id', p.listId], ['task_id', p.taskId], ['sha256', p.sha], ['size', p.size], ['mime', p.mime], ['added_at', p.addedAt], ['name', p.name]];
+        if (p.thumb) kv.push(['has_thumb', true]);
+        this.commit([this.mk(TYPE_ATTACHMENT, p.id, kv)], p.listId);
+      }
+      // The row is saved (commit writes it in one go with its place in the queue) before the file stops waiting, so a
+      // crash between the two leaves a duplicate attempt that finds the row and does nothing.
+      await this.flush();
+      // Kept on this device as if it had been opened, so the person's own picture opens offline right after adding it.
+      await this.files.put(p.sha, p.blob, false).catch(() => {});
+      if (p.thumb) await this.files.put(p.sha, p.thumb, true).catch(() => {});
+      await done();
+    }
+  }
+
+  /** A file that could never be sent: say so where the person looks for what was not saved. */
+  private async loseFile(p: PendingFile, why: string): Promise<void> {
+    const list = val<string>(this.rows.get(key(TYPE_LIST, p.listId)), 'name', '');
+    const u: Unsaved = { id: key(TYPE_ATTACHMENT, p.id), at: this.nowMs(), what: `Attaching “${p.name}”`, list, why: plainReason(why), text: [] };
+    this.lost = [...this.lost, u].slice(-UNSAVED_MAX);
+    await this.enqueue({ addUnsaved: [u] });
+    this.emit();
+  }
+
+  /** Give up on a file that is waiting to upload. */
+  async discardPending(id: string): Promise<void> {
+    await this.files.removePending(id);
+    this.pending = this.pending.filter((x) => x.id !== id);
+    this.emit();
+  }
+
+  /** Turn an attachment a quarter turn clockwise (90) or anticlockwise (-90). It is saved, and shows that way for everyone. */
+  rotateAttachment(id: string, by: 90 | -90): number {
+    const a = this.attachmentById(id);
+    if (!a) throw new Error('no such attachment');
+    const rotation = (((a.rotation + by) % 360) + 360) % 360;
+    this.commit([this.mk(TYPE_ATTACHMENT, id, [['rotation', rotation]])], a.listId);
+    return rotation;
+  }
+
+  renameAttachment(id: string, name: string): void {
+    const a = this.attachmentById(id);
+    const n = name.trim().slice(0, 255);
+    if (!a || !n || n === a.name) return;
+    this.commit([this.mk(TYPE_ATTACHMENT, id, [['name', n]])], a.listId);
+  }
+
+  /** Take an attachment off its task. Calling what it returns puts it back. */
+  removeAttachment(id: string): () => void {
+    const a = this.attachmentById(id);
+    if (!a) return () => {};
+    this.commit([this.mk(TYPE_ATTACHMENT, id, [['deleted', true]])], a.listId);
+    return () => this.commit([this.mk(TYPE_ATTACHMENT, id, [['deleted', false]])], a.listId);
+  }
+
+  attachmentById(id: string): Attachment | undefined {
+    const r = this.rows.get(key(TYPE_ATTACHMENT, id));
+    if (!r || val(r, 'deleted', false) || !('sha256' in r.fields)) return undefined;
+    return this.attachments(val(r, 'task_id', '')).find((a) => a.id === id);
+  }
+
+  /**
+   * An attachment's bytes (or thumbnail): from this device if it was opened in the last day, otherwise from the server,
+   * keeping a copy. Throws NetworkError when it is not here and the server cannot be reached.
+   */
+  async attachmentFile(a: Attachment, thumb = false): Promise<Blob> {
+    const cached = await this.files.get(a.sha, thumb);
+    if (cached) return cached;
+    const k = `${a.sha}:${thumb}`;
+    let p = this.fileFetches.get(k);
+    if (!p) {
+      p = this.api.attachmentBlob(a.listId, a.id, thumb).then(async (b) => {
+        await this.files.put(a.sha, b, thumb);
+        return b;
+      });
+      this.fileFetches.set(k, p);
+      void p.then(() => this.fileFetches.delete(k), () => this.fileFetches.delete(k));
+    }
+    return p;
+  }
+
+  /** Is it on this device already (so it opens offline)? */
+  hasFile = (a: Attachment, thumb = false): Promise<boolean> => this.files.has(a.sha, thumb);
+
+  /**
+   * A task was opened: keep what is cached for it another day, and fetch its thumbnails and then its pictures in the background
+   * so they are there when tapped (and offline). Never throws.
+   */
+  async warmAttachments(taskId: string): Promise<void> {
+    try {
+      const list = this.attachments(taskId);
+      for (const a of list) {
+        await this.files.touch(a.sha, false);
+        await this.files.touch(a.sha, true);
+      }
+      for (const a of list) if (a.hasThumb && !(await this.files.has(a.sha, true))) await this.attachmentFile(a, true);
+      for (const a of list) if (/^image\//.test(a.mime) && !(await this.files.has(a.sha, false))) await this.attachmentFile(a, false);
+    } catch {
+      /* offline, or gone: it will be fetched when it is opened */
+    }
+  }
+
   // ------------------------------------------------------------- live + auto
 
   private stopFns: (() => void)[] = [];
@@ -2667,6 +2981,8 @@ export class Engine {
       if (typeof document === 'undefined' || !document.hidden) trigger();
     }, opts.intervalMs ?? 60_000);
     this.stopFns.push(() => clearInterval(t));
+    const tidy = setInterval(() => void this.files.sweep().catch(() => {}), 6 * 3_600_000); // files not opened for a day go
+    this.stopFns.push(() => clearInterval(tidy));
     if (opts.live !== false) this.stopFns.push(startLive(this.api, trigger));
   }
 

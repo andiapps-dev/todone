@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"todone-web-api/internal/api"
+	"todone-web-api/internal/attach"
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/store"
 )
@@ -48,6 +49,20 @@ func main() {
 		os.Exit(1)
 	}
 	defer st.Close()
+
+	// Files on tasks, kept in a folder that is thrown away with the run.
+	attDir, err := os.MkdirTemp("", "todone-test-attachments-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(attDir)
+	blobs, err := attach.Open(attDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	st.SetAttachments(store.AttachmentSettings{Blobs: blobs, MaxBytes: 25 << 20, MaxPerTask: 5})
 
 	base := fmt.Sprintf("http://127.0.0.1:%d", *port)
 	a, err := auth.New(auth.Config{Issuer: "http://127.0.0.1:1", ClientID: "todone", ClientSecret: "x", BaseURL: base, Local: *local}, st)

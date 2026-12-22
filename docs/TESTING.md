@@ -104,6 +104,12 @@ records what the app asked for.
 Writing these found a real bug (Undo after deleting or archiving a list did
 nothing, because the Undo closure read a prop that no longer named the list).
 
+Attachments are covered at every layer: the blob store and sweep (`internal/attach`), the rules and roles in `internal/store`,
+the HTTP, v1 API and CLI tests in `internal/api`, unit and real-server tests in `web/tests/attachments.test.ts` (users ana, ben
+and cai), screen tests in `tests/ui/attachments.test.ts` and `sharefiles.test.ts`, the service-worker share logic in
+`tests/swshare.test.ts`, and a real-Chrome scenario in `e2e/attachments.go`. What none of them cover: the Android share sheet
+itself, the phone camera, iPhone HEIC conversion, and a real touch pinch; those are on the manual checklist in the CHANGELOG notes.
+
 ## Version skew (`skew.sh`)
 
 Phones keep the web app they last loaded, so for a while after a release the server answers the *previous* client.

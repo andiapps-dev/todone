@@ -32,8 +32,39 @@ self.addEventListener('activate', (event) => {
 
 const NETWORK_ONLY = ['/api/', '/auth/', '/healthz', '/signin', '/extension'];
 
+// ---- the phone's share sheet -------------------------------------------------
+// ToDone is a share target that takes files too, which only a POST can carry. The worker reads the form, keeps each file
+// in a cache for the page to pick up, and answers with a redirect to /share (a GET), where the app asks where it goes.
+// Without a worker the server answers the same POST (files dropped, words kept).
+const SHARE_CACHE = 'todone-share-files';
+async function takeShare(request) {
+  // Another site can make a browser POST here with files in it. The browser says so (Sec-Fetch-Site); a share from the
+  // phone's own share sheet comes with "none" (or nothing). Keep nothing from a cross-site post.
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return Response.redirect(new URL('/share', self.location.origin).href, 303);
+  const form = await request.formData();
+  const params = new URLSearchParams();
+  for (const k of ['title', 'text', 'url']) {
+    const v = form.get(k);
+    if (typeof v === 'string' && v) params.set(k, v);
+  }
+  await caches.delete(SHARE_CACHE);
+  const cache = await caches.open(SHARE_CACHE);
+  let n = 0;
+  for (const f of form.getAll('files')) {
+    if (typeof f === 'string' || !f.size || n >= 10) continue;
+    await cache.put('/__shared/' + n, new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(f.name || 'file') } }));
+    n++;
+  }
+  if (n > 0) params.set('files', String(n));
+  return Response.redirect(new URL('/share?' + params.toString(), self.location.origin).href, 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
+  if (req.method === 'POST' && new URL(req.url).pathname === '/share' && new URL(req.url).origin === self.location.origin) {
+    event.respondWith(takeShare(req).catch(() => Response.redirect(new URL('/share', self.location.origin).href, 303)));
+    return;
+  }
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;

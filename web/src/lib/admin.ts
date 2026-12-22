@@ -13,6 +13,9 @@ export interface AdminUser {
   sessions: number;
   devices: number;
   lists: number;
+  /** Files they attached that are still on a task, and the room those take on the server. */
+  files?: number;
+  fileBytes?: number;
   notificationsOn: boolean;
   platforms: string[];
   tokens: number;

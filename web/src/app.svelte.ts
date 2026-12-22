@@ -1,6 +1,7 @@
 // Application state shared by every screen. The engine owns the data; this file
 // owns "which screen am I on, who am I, and what should the user be told".
 
+import { clearSharedFiles } from './lib/sharefiles';
 import { clockLabel } from './lib/morning';
 import { sameReminder } from './lib/reminderpick';
 import type { ReminderEntry, Repeat } from './lib/engine';
@@ -130,6 +131,8 @@ class App {
   picker: { taskId: string; edit?: ReminderEntry; at?: DOMRect } | null = $state(null);
   /** The history popup: of which task, and what it was opened from. */
   historyFor: { taskId: string; at?: DOMRect } | null = $state(null);
+  /** The picture being looked at full screen, if any. */
+  viewing: { attachmentId: string } | null = $state(null);
   /** Picking several tasks to act on at once; `selected` holds their ids. */
   selecting = $state(false);
   selected: string[] = $state([]);
@@ -294,6 +297,7 @@ class App {
           void this.loadConflicts();
         }
       });
+      engine.attachmentLimits = me.attachments ?? null;
       engine.onOthersDone = (events) => this.announceOthersDone(events);
       engine.onAssignedToMe = (events) => this.announceAssigned(events);
       this.engine = engine;
@@ -732,6 +736,7 @@ class App {
     this.engine?.close();
     this.engine = null;
     const gone = await new Promise<boolean>((done) => {
+      indexedDB.deleteDatabase(`todone-${id}-files`);
       const q = indexedDB.deleteDatabase(`todone-${id}`);
       q.onsuccess = () => done(true);
       q.onerror = q.onblocked = () => done(false);
@@ -772,7 +777,11 @@ class App {
     this.engine?.stop();
     this.engine?.close();
     this.engine = null;
-    if (id) indexedDB.deleteDatabase(`todone-${id}`); // nothing of theirs stays on a shared device
+    if (id) {
+      indexedDB.deleteDatabase(`todone-${id}`); // nothing of theirs stays on a shared device
+      indexedDB.deleteDatabase(`todone-${id}-files`); // and that includes the files they opened
+    }
+    void clearSharedFiles().catch(() => {}); // files shared to the app and not yet placed
     localStorage.removeItem(USER_KEY);
     if (id) localStorage.removeItem(placeKey(id));
     if (id) localStorage.removeItem(`todone.say.${id}`); // what was said, in words

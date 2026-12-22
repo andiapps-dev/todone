@@ -5,6 +5,7 @@
   import { app } from '../app.svelte';
   import { ago, byLastSeen, notificationState, summarise, type AdminUser } from '../lib/admin';
   import type { AccountLink } from '../lib/api';
+  import { formatBytes } from '../lib/stats';
   import TopBar from './TopBar.svelte';
 
   let users = $state<AdminUser[] | null>(null);
@@ -195,6 +196,7 @@
           <dt>Notifications</dt><dd class:bad={!n.ok}>{n.text}</dd>
           <dt>On</dt><dd>{u.platforms.length ? u.platforms.join(', ') : 'Not signed in anywhere right now'}</dd>
           <dt>Lists</dt><dd>{plural(u.lists, 'list')} owned{u.tokens > 0 ? `, ${plural(u.tokens, 'connected app')}` : ''}</dd>
+          {#if u.files}<dt>Files</dt><dd>{plural(u.files, 'file')}, {formatBytes(u.fileBytes ?? 0)}</dd>{/if}
           <dt>Joined</dt><dd>{joined(u.createdAt)}</dd>
         </dl>
         <div class="admin-actions">

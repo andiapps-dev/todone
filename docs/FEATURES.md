@@ -2,6 +2,9 @@
 
 The long version of the feature list in the [README](../README.md). Each item is something a person can do today.
 
+**Attachments**
+- **Files on tasks**: up to 5 files of 25 MB on a task (any type), added from the details, by pasting or dropping, by the camera, or by sharing from another Android app to ToDone (new task or an existing one). Photos are scaled down to 2560 px and given a thumbnail; a 📎 on the row shows them. A picture opens in a viewer with zoom, pan and a turn that is saved for everyone. Opened files are cached on the device for 24 hours (200 MB cap) and work offline; added offline, they upload later. Helpers manage only their own; viewers only look. `todone attach/files/fetch/detach` and the v1 API do the same from scripts, and the Users page shows who uses how much room.
+
 **Lists and tasks**
 - Lists with tasks and subtasks **ten levels deep** (tap a task to go into it and see just what is under it, one level at a time, with how much is done across every level); pin and archive (your own); colour, icon and finished-task views (set by the list's owner, the same for everyone on it); Today and Important views.
 - Share a link from your phone or Chrome: choose a default list and it is saved there and you are returned to the app you were in, or have it ask which list each time.

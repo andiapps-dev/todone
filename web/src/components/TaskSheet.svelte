@@ -11,6 +11,7 @@
   import Sheet from './Sheet.svelte';
   import Icon from './Icon.svelte';
   import DateChips from './DateChips.svelte';
+  import Attachments from './Attachments.svelte';
   import { isWebLink, linkLabel, normalizeLink } from '../lib/share';
   import { describeTaskRepeat, type TaskRepeat } from '../lib/recurtask';
   const today = $derived(app.today());
@@ -328,6 +329,8 @@
       <textarea id="task-notes" class="notes" placeholder="Add notes" rows="3" maxlength="10000" disabled={!canWork} value={task.description} onchange={saveNotes}></textarea>
     </section>
   {/if}
+
+  <Attachments taskId={task.id} canAdd={canWork} {canEdit} />
 
   {#if who}
     <p class="who dim small">

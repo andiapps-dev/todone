@@ -53,6 +53,8 @@ type Store struct {
 	adminFresh time.Duration
 	// speechClock, if set, is what spoken dates are read against (tests).
 	speechClock func() time.Time
+	// attach is where files on tasks are kept, and their limits (see SetAttachments).
+	attach AttachmentSettings
 }
 
 // SetNotifier registers a callback invoked (after commit) when a list changes

@@ -143,6 +143,13 @@ describe('the Users page', () => {
     expect(ui.$('[aria-label="Summary"]')!.textContent).toContain('3people');
   });
 
+  it('says how many files a person has attached and the room they take, only when there are some', async () => {
+    await page(true, [person({ username: 'kim', displayName: 'Kim', files: 3, fileBytes: 1_572_864 }), person({ username: 'lee', displayName: 'Lee', files: 0, fileBytes: 0 })]);
+    const text = (name: string) => ui.$$('.admin-person').find((c) => c.textContent!.includes(name))!.textContent!;
+    expect(text('Kim')).toContain('3 files, 1.5 MB');
+    expect(text('Lee')).not.toContain('Files');
+  });
+
   it('is reached from the account menu, for an administrator only', async () => {
     await page(true, []);
     await ui.go('#/');

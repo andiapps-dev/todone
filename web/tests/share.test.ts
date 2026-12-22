@@ -131,4 +131,12 @@ describe('the corners of link handling', () => {
     const p = parseShare('?url=https%3A%2F%2Fexample.org%2F&text=' + 'x'.repeat(12000));
     expect(p.summary.length).toBeLessThanOrEqual(10000);
   });
+
+  it('counts the files that came with it (at most ten), and says nothing when there are none', () => {
+    expect(parseShare('?files=2&title=x')).toEqual({ url: '', title: 'x', summary: '', files: 2 });
+    expect(parseShare('?files=99').files).toBe(10);
+    expect(parseShare('?files=-1').files).toBeUndefined();
+    expect(parseShare('?files=abc').files).toBeUndefined();
+    expect('files' in parseShare('?title=x')).toBe(false);
+  });
 });

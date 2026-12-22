@@ -1,11 +1,16 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"todone-web-api/internal/attach"
 	"todone-web-api/internal/merge"
 )
 
@@ -353,6 +358,63 @@ func TestFaultsInTaskHistory(t *testing.T) {
 		}
 	}, true)
 
+	// A file added to a moved task (which carries one from the old task), removed, and brought back: every statement that
+	// writes a file's history.
+	sweepFaults(t, "history, files", func() func(*Store) error {
+		w := newFaultWorld(t)
+		blobs, err := attach.Open(filepath.Join(t.TempDir(), "files"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.s.SetAttachments(AttachmentSettings{Blobs: blobs, MaxBytes: 1 << 20, MaxPerTask: 5})
+		t.Cleanup(func() { w.s.SetAttachments(AttachmentSettings{}) })
+		sum := sha256.Sum256([]byte("receipt"))
+		h := hex.EncodeToString(sum[:])
+		if _, err := blobs.Put(h, strings.NewReader("receipt"), 1<<20); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.s.RecordBlobUpload(ctx, w.editor.ID, h); err != nil {
+			t.Fatal(err)
+		}
+		file := func(id, task string) merge.Change {
+			return w.d.change(merge.TypeAttachment, id, "list_id", w.list, "task_id", task, "sha256", h, "size", 7, "mime", "text/plain", "added_at", "2026-12-22T10:00:00Z", "name", "receipt.txt")
+		}
+		first, copied, onCopy := newID(), newID(), newID()
+		mustOK(t, push(t, w.s, w.editor, file(first, w.task)))
+		c := w.d.task(copied, w.list, "milk", "X", nil)
+		c.Fields["moved_from"] = merge.FieldState{Value: jv(w.task), Stamp: w.d.clock.Now()}
+		return func(s *Store) error {
+			for _, cs := range [][]merge.Change{
+				{c, file(onCopy, copied)},
+				{w.d.change(merge.TypeAttachment, first, "deleted", true)},
+				{w.d.change(merge.TypeAttachment, first, "deleted", false)},
+			} {
+				if _, err := s.Push(ctx, w.editor.ID, cs); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}, true)
+
+	// Noting who sent a file, and the daily sweep of files and of those notes.
+	sweepFaults(t, "files, sent and swept", func() func(*Store) error {
+		w := newFaultWorld(t)
+		blobs, err := attach.Open(filepath.Join(t.TempDir(), "files"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.s.SetAttachments(AttachmentSettings{Blobs: blobs, MaxBytes: 1 << 20, MaxPerTask: 5})
+		t.Cleanup(func() { w.s.SetAttachments(AttachmentSettings{}) })
+		return func(s *Store) error {
+			if err := s.RecordBlobUpload(ctx, w.editor.ID, strings.Repeat("a", 64)); err != nil {
+				return err
+			}
+			_, _, err := s.SweepAttachments(ctx)
+			return err
+		}
+	}, true)
+
 	// A reminder on a moved task, removed and brought back: every statement that writes a reminder's history.
 	sweepFaults(t, "history, reminders", func() func(*Store) error {
 		w := newFaultWorld(t)
@@ -418,7 +480,7 @@ func TestFaultsInTaskHistory(t *testing.T) {
 		}
 	}, true)
 
-	sweepFaults(t, "history, emptying the trash", func() func(*Store) error {
+	sweepFaultsTo(t, "history, emptying the trash", func() func(*Store) error {
 		w, id := moved()
 		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeTask, id, "deleted", true, "trashed", true)))
 		return func(s *Store) error {
@@ -426,5 +488,5 @@ func TestFaultsInTaskHistory(t *testing.T) {
 			_, err := s.PurgeTrash(ctx)
 			return err
 		}
-	}, false)
+	}, false, 150, false)
 }

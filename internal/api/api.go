@@ -165,6 +165,10 @@ func (s *Server) Handler() http.Handler {
 
 	api := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth.Require(s.limit(h))) }
 	api("GET /api/me", s.me)
+	api("PUT /api/lists/{id}/blobs/{sha}", s.blobPut)
+	api("PUT /api/lists/{id}/blobs/{sha}/thumb", s.thumbPut)
+	api("GET /api/lists/{id}/attachments/{att}", s.attachmentGet)
+	api("GET /api/lists/{id}/attachments/{att}/thumb", s.thumbGet)
 	api("GET /api/me/avatar", s.avatarGet)
 	api("PUT /api/me/avatar", s.avatarPut)
 	api("DELETE /api/me/avatar", s.avatarDelete)
@@ -294,6 +298,12 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			// The phone's share sheet POSTs to /share from outside the page. It changes nothing: it only turns the form into
+			// the same address a GET would have had, which the app treats as untrusted text either way.
+			if r.URL.Path == "/share" {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if s.refuseCrossSite(w, r) {
 				return
 			}
@@ -331,10 +341,34 @@ func (s *Server) signinPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // appCSP: the app is same-origin only; nothing external, never framed.
-const appCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; " +
+const appCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; " +
 	"manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
+// sharePost answers a share the phone POSTed to /share when no service worker took it (the worker is what keeps shared
+// files, so here they are dropped): the words and link are sent on to the page as an ordinary GET, which is what the
+// app has always understood.
+func (s *Server) sharePost(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	q := url.Values{}
+	if err := r.ParseMultipartForm(1 << 20); err == nil || errors.Is(err, http.ErrNotMultipart) {
+		for _, k := range []string{"title", "text", "url"} {
+			if v := r.FormValue(k); v != "" && len(v) <= 4096 {
+				q.Set(k, v)
+			}
+		}
+	}
+	to := "/share"
+	if len(q) > 0 {
+		to += "?" + q.Encode()
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
 func (s *Server) serveApp(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == "/share" {
+		s.sharePost(w, r)
+		return
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -446,7 +480,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		store.User
 		Local bool `json:"local,omitempty"`
-	}{auth.User(r.Context()), s.auth.IsLocal()})
+		// Attachments is what files on tasks may be like, and is absent when this server keeps none.
+		Attachments *attachmentsConfig `json:"attachments,omitempty"`
+	}{auth.User(r.Context()), s.auth.IsLocal(), s.attachmentsConfig()})
 }
 
 type pushReq struct {

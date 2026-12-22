@@ -12,6 +12,8 @@ export interface SharePayload {
   title: string;
   /** Any extra words that came with it, kept as the task's notes. */
   summary: string;
+  /** How many files came with it (kept by the service worker until the person says where they go); absent for none. */
+  files?: number;
 }
 
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
@@ -141,7 +143,8 @@ export function parseShare(search: string): SharePayload {
   }
   if (t.length > 500) t = t.slice(0, 500);
   if (summary.length > 10000) summary = summary.slice(0, 10000);
-  return { url, title: t, summary };
+  const files = Math.min(10, Math.max(0, Math.floor(Number(q.get('files'))) || 0));
+  return files > 0 ? { url, title: t, summary, files } : { url, title: t, summary };
 }
 
 /** The form a shared link is kept in: without its #fragment (a place within the page, not another page). */

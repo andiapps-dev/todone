@@ -658,6 +658,7 @@ func main() {
 	voiceScenarios()
 	installScenarios()
 	trashScenarios()
+	attachmentScenarios()
 	historyScenarios()
 	helperScenarios()
 	meScenarios()

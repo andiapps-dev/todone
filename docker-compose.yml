@@ -45,9 +45,15 @@ services:
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       TZ: ${TZ:-UTC}
+      # Files attached to tasks are kept on the "files" volume below. ATTACHMENT_MAX_MB (25) and ATTACHMENT_MAX_PER_TASK (5)
+      # change the limits; ATTACHMENTS=off switches the feature off.
+      ATTACHMENTS_DIR: /data/attachments
+    volumes:
+      - files:/data/attachments
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
 volumes:
   db:
+  files:

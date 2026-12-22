@@ -1,6 +1,7 @@
 <script lang="ts">
   import TaskActions from './components/TaskActions.svelte';
   import TaskSheet from './components/TaskSheet.svelte';
+  import ShareFiles from './components/ShareFiles.svelte';
   import { app } from './app.svelte';
   import Conflicts from './components/Conflicts.svelte';
   import Connect from './components/Connect.svelte';
@@ -26,6 +27,7 @@
   import DayCalendar from './components/DayCalendar.svelte';
   import ReminderPopup from './components/ReminderPopup.svelte';
   import HistoryPopup from './components/HistoryPopup.svelte';
+  import AttachmentViewer from './components/AttachmentViewer.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { onMount } from 'svelte';
   import { trackInput } from './lib/focusmode';
@@ -87,6 +89,7 @@
       app.datePick = null;
       app.picker = null;
       app.historyFor = null;
+      app.viewing = null;
       app.peek = null;
       app.endSelect();
     };
@@ -147,7 +150,7 @@
     {:else if app.route.name === 'today' || app.route.name === 'upcoming' || app.route.name === 'important'}
       {#key app.route.name}<TaskView kind={app.route.name} />{/key}
     {:else if app.route.name === 'share' && app.share}
-      <ShareTarget payload={app.share} />
+      {#if app.share.files}<ShareFiles payload={app.share} />{:else}<ShareTarget payload={app.share} />{/if}
     {:else if app.route.name === 'connect'}
       <Connect />
     {:else if app.route.name === 'settings'}
@@ -211,6 +214,9 @@
   {/if}
   {#if app.phase === 'ready' && app.historyFor}
     {#key app.historyFor}<HistoryPopup taskId={app.historyFor.taskId} at={app.historyFor.at} onclose={() => (app.historyFor = null)} />{/key}
+  {/if}
+  {#if app.phase === 'ready' && app.viewing}
+    {#key app.viewing.attachmentId}<AttachmentViewer id={app.viewing.attachmentId} onclose={() => (app.viewing = null)} />{/key}
   {/if}
   {#if app.phase === 'ready' && app.picker}
     {#key app.picker}<ReminderPopup taskId={app.picker.taskId} edit={app.picker.edit} at={app.picker.at} onclose={() => (app.picker = null)} />{/key}

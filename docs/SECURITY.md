@@ -138,6 +138,31 @@ Added later (see API.md). A connection code lets the browser extension add tasks
   when clicked (`activeTab`) and is allowed to talk to the one server it was connected
   to. The code is kept in the extension's own storage.
 
+## Attached files
+
+Anyone who can open a task can be handed a file by its owner, so a file is treated as hostile content from another person.
+
+- **Who.** Members only: a viewer looks, a helper adds files and removes their own, editors and the owner remove any. A
+  stranger gets 404 (not 403) for a file in a list they are not in, the same as for the list itself. The row naming a file
+  is accepted only once the file is on the server at the size it states, so a row cannot point at a file that is not there. Knowing a file's hash is not enough to be given the file: the row's author must have sent
+  the bytes to this server (`blob_uploads`) or already share a list that has the file, so someone removed from a list cannot attach
+  its files again. A row the Trash has emptied stays empty, and putting a removed file back counts against the five-a-task limit.
+  A file's thumbnail is kept from its first upload and cannot be replaced by another member. `todone fetch` never overwrites a file.
+- **What is served.** The kind of file is decided from its first bytes, never from the type the uploader claimed. Only PNG,
+  JPEG, GIF, WebP and PDF are shown in the browser; everything else (HTML and SVG included) is sent as a download
+  (`application/octet-stream`, `Content-Disposition: attachment`) with `X-Content-Type-Options: nosniff`, and every file is
+  sent with `Content-Security-Policy: default-src 'none'; sandbox` (a PDF without `sandbox`, which its viewer needs), so a
+  script in an uploaded file never runs with this site's cookies.
+- **Content-addressed.** A file is stored under its SHA-256 and the hash is verified while it is written (a mismatch is
+  refused, and nothing is left behind), so a file cannot be swapped for a different one later. Two people attaching the
+  same bytes share one copy, which is not visible to either; a file is only reachable through a row in a list the asker
+  belongs to, never by its hash.
+- **Limits.** Per-file size (`ATTACHMENT_MAX_MB`) and files per task (`ATTACHMENT_MAX_PER_TASK`) are enforced by the server;
+  a client that skips its own checks is refused. Uploads are streamed to disk, not held in memory. There is no per-person
+  quota yet.
+- **Pictures.** The browser scales large pictures and re-draws JPEGs, which drops their location and camera data; a
+  picture a person attaches by another client is stored as sent.
+
 ## Residual risks and decisions for the owner
 
 1. **Removed from the access group ≠ signed out.** Group membership is checked only

@@ -40,7 +40,18 @@ const (
 	// TypeCategory is one category a list has (To review, Produce, ...). A list has its own set, shared with
 	// everyone on it; a task names one by id in its category_id, and one with none has no category.
 	TypeCategory = "category"
+	// TypeAttachment is one file attached to a task. The row says which file (by its SHA-256, the bytes are kept
+	// outside the sync, see package attach), what to call it, and how it is turned when shown. It is shared with
+	// everyone on the list.
+	TypeAttachment = "attachment"
 )
+
+// MaxAttachmentName is the longest file name an attachment keeps, and MaxAttachmentRotation is the turns it can be
+// given (in degrees clockwise). They must equal MAX_ATTACHMENT_NAME and ATTACHMENT_ROTATIONS in web/src/lib/schema.ts.
+const MaxAttachmentName = 255
+
+// AttachmentRotations are the turns an attachment can be shown at, in degrees clockwise.
+var AttachmentRotations = []int{0, 90, 180, 270}
 
 // MaxCategories is how many live categories one list can have, and the longest name one can have. They are
 // enforced when a category is created (see store.checkCreate) and must equal MAX_CATEGORIES and
@@ -120,6 +131,20 @@ var Schemas = map[string]map[string]FieldSpec{
 		"color":    {Validate: oneOf(CategoryColors)},
 		"position": {Required: true, Validate: position},
 		"deleted":  {Validate: boolean},
+	},
+	// An attachment belongs to a task in a list. Everything about the file is fixed once it is attached (to change the
+	// file, attach another); what can change is its name, how it is turned, and whether it is still there.
+	TypeAttachment: {
+		"list_id":   {Immutable: true, Required: true, Validate: uuid},
+		"task_id":   {Immutable: true, Required: true, Validate: uuid},
+		"sha256":    {Immutable: true, Required: true, Validate: sha256Hex},
+		"size":      {Immutable: true, Required: true, Validate: intBetween(1, 1<<31-1)},
+		"mime":      {Immutable: true, Validate: str(0, 255)},
+		"has_thumb": {Immutable: true, Validate: boolean}, // a small picture was kept for it (images)
+		"added_at":  {Immutable: true, Required: true, Validate: timestamp},
+		"name":      {Required: true, Validate: str(1, MaxAttachmentName)},
+		"rotation":  {Validate: intOneOf(AttachmentRotations)},
+		"deleted":   {Validate: boolean},
 	},
 	// A reminder belongs to the user who set it; the server fills in the
 	// owner, so it is not a client-writable field.
@@ -377,6 +402,33 @@ func intBetween(lo, hi int) func(json.RawMessage) error {
 		}
 		return nil
 	}
+}
+
+func intOneOf(allowed []int) func(json.RawMessage) error {
+	return func(v json.RawMessage) error {
+		var n *float64
+		if err := json.Unmarshal(v, &n); err == nil && n != nil {
+			for _, a := range allowed {
+				if *n == float64(a) {
+					return nil
+				}
+			}
+		}
+		return fmt.Errorf("must be one of %v", allowed)
+	}
+}
+
+var sha256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func sha256Hex(v json.RawMessage) error {
+	s, err := asString(v)
+	if err != nil {
+		return err
+	}
+	if !sha256RE.MatchString(s) {
+		return errors.New("must be a SHA-256 in lower-case hex")
+	}
+	return nil
 }
 
 func boolean(v json.RawMessage) error {

@@ -21,6 +21,7 @@ import (
 	webpush "github.com/SherClockHolmes/webpush-go"
 
 	"todone-web-api/internal/api"
+	"todone-web-api/internal/attach"
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/envguard"
 	"todone-web-api/internal/reminders"
@@ -100,6 +101,41 @@ func envFrom(get func(string) string, key, def string) string {
 // groupSettings are the two identity-provider groups: who may sign in, and who may administer.
 func groupSettings(get func(string) string) (access, admin string) {
 	return envFrom(get, "ACCESS_GROUP", defaultAccessGroup), envFrom(get, "ADMIN_GROUP", defaultAdminGroup)
+}
+
+// defaultAttachmentsDir is where files on tasks are kept unless ATTACHMENTS_DIR says otherwise: the folder an image's
+// volume is mounted at.
+const defaultAttachmentsDir = "/data/attachments"
+
+// attachmentSettings reads where files on tasks are kept and their limits: ATTACHMENTS_DIR (a volume or a PVC),
+// ATTACHMENT_MAX_MB (25) and ATTACHMENT_MAX_PER_TASK (5). With ATTACHMENTS=off, or with no ATTACHMENTS_DIR when the
+// default folder cannot be written to (a server with no volume), attachments are simply off and note says so, so an
+// existing install keeps starting. A folder that was asked for and cannot be used is an error.
+func attachmentSettings(get func(string) string) (settings store.AttachmentSettings, note string, err error) {
+	if get("ATTACHMENTS") == "off" {
+		return settings, "attachments are switched off (ATTACHMENTS=off)", nil
+	}
+	maxMB, err := strconv.Atoi(envFrom(get, "ATTACHMENT_MAX_MB", "25"))
+	if err != nil || maxMB < 1 || maxMB > 2048 {
+		return settings, "", errors.New("ATTACHMENT_MAX_MB must be a number of megabytes from 1 to 2048")
+	}
+	perTask, err := strconv.Atoi(envFrom(get, "ATTACHMENT_MAX_PER_TASK", "5"))
+	if err != nil || perTask < 1 || perTask > 100 {
+		return settings, "", errors.New("ATTACHMENT_MAX_PER_TASK must be a number from 1 to 100")
+	}
+	dir := get("ATTACHMENTS_DIR")
+	asked := dir != ""
+	if !asked {
+		dir = defaultAttachmentsDir
+	}
+	blobs, err := attach.Open(dir)
+	if err != nil {
+		if asked {
+			return settings, "", fmt.Errorf("ATTACHMENTS_DIR: %w", err)
+		}
+		return settings, fmt.Sprintf("attachments are off: %s cannot be used (mount a volume there, or set ATTACHMENTS_DIR)", dir), nil
+	}
+	return store.AttachmentSettings{Blobs: blobs, MaxBytes: int64(maxMB) << 20, MaxPerTask: perTask}, "", nil
 }
 
 // authConfig reads how people sign in from the settings: AUTH_MODE (oidc unless it says local) and what each mode needs.
@@ -229,6 +265,17 @@ func main() {
 	// only for this many hours after the sign-in that checked the group.
 	adminHours, _ := strconv.Atoi(env("ADMIN_FRESH_HOURS", "24"))
 	st.SetAdminFresh(time.Duration(adminHours) * time.Hour)
+	attSettings, attNote, err := attachmentSettings(os.Getenv)
+	if err != nil {
+		slog.Error("settings", "err", err)
+		os.Exit(1)
+	}
+	st.SetAttachments(attSettings)
+	if attSettings.Blobs != nil {
+		slog.Info("attachments on", "dir", attSettings.Blobs.Dir(), "max_mb", attSettings.MaxBytes>>20, "per_task", attSettings.MaxPerTask)
+	} else {
+		slog.Warn(attNote)
+	}
 	baseURL := need("BASE_URL")
 	cfg, err := authConfig(os.Getenv, baseURL, idle)
 	if err != nil {
@@ -313,6 +360,11 @@ func main() {
 				slog.Error("purging old task history failed", "err", err)
 			} else if n > 0 {
 				slog.Info("removed task history older than a year", "count", n)
+			}
+			if n, bytes, err := st.SweepAttachments(ctx); err != nil {
+				slog.Error("sweeping attachment files failed", "err", err)
+			} else if n > 0 {
+				slog.Info("removed attachment files nothing uses any more", "files", n, "bytes", bytes)
 			}
 			if n, err := st.PurgeTrash(ctx); err != nil {
 				slog.Error("purging the trash failed", "err", err)

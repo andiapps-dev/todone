@@ -114,7 +114,12 @@
   const showDue = $derived(task.due !== null && (task.due !== headingDay || !!task.repeat));
   /** A repeat that ends, on its last turn: ticking it finishes it, which is worth saying on the row (and only then). */
   const lastTurn = $derived(!!task.repeat && !!task.repeatUntil && !task.completed && nextDueUntil(task.due ?? '', task.repeat, task.repeatEvery, task.repeatDays, task.repeatUntil, today) === null);
-  const hasMeta = $derived(showCat || from !== undefined || !!extra || assignee !== '' || showDue || remindAt !== null || task.url !== null);
+  /** How many files it has (waiting ones too): a 📎 on the row. */
+  const files = $derived.by(() => {
+    app.version;
+    return app.engine!.attachmentCount(task.id);
+  });
+  const hasMeta = $derived(showCat || from !== undefined || !!extra || assignee !== '' || showDue || remindAt !== null || task.url !== null || files > 0);
   const site = $derived(task.url ? linkLabel(task.url) : '');
   // What the row shows besides its title (a date, a reminder, a link, who it is for) is part of its spoken name too, so
   // someone who says what they see on it ("Yesterday") is understood. The list and category are already in the name.
@@ -125,6 +130,7 @@
     app.nowMs;
     task.due;
     task.url;
+    files;
     remindAt;
     assignee;
     chipText = chips ? [...chips.children].filter((c) => !c.matches('.path, .cat-chip')).map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ') : '';
@@ -197,6 +203,7 @@
           {#if showCat}<span class="chip-s cat-chip"><span class="cat-dot" data-cat={cat!.color} aria-hidden="true"></span>{cat!.name}</span>{/if}
           {#if assignee}<WhoChip id={task.assignee} name={assignee} {badges} mine={task.assignee === app.engine!.userId} />{/if}
           {#if task.url}<span class="chip-s">🔗 {site}</span>{/if}
+          {#if files > 0}<span class="chip-s" title={`${files} ${files === 1 ? 'file' : 'files'}`}>📎 {files}</span>{/if}
           {#if showDue}<span class="chip-s" class:bad={overdue}>{task.repeat ? '↻ ' : ''}{describeDay(task.due!, today)}{lastTurn ? ' · last one' : ''}</span>{/if}
           {#if remindAt && !noReminder}<span class="chip-s" class:bad={reminderDue}>🔔 {describeWhen(remindAt, app.nowMs)}{remindExtra > 0 ? ` +${remindExtra}` : ''}</span>{/if}
           {@render extra?.()}

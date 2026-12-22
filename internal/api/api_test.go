@@ -185,6 +185,8 @@ func (e *env) raw(token, method, path string, body any, hdr ...string) resp {
 		rd = bytes.NewReader(b)
 	case string:
 		rd = strings.NewReader(b)
+	case io.Reader: // a body whose length is not known up front (sent in chunks)
+		rd = b
 	default:
 		j, _ := json.Marshal(b)
 		rd = bytes.NewReader(j)

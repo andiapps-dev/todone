@@ -711,3 +711,17 @@ database at production's schema, so restart the dev server (it migrates and fold
 Voice's doubtful-add notes (`Store.CaptureSay`) go to the person's own Inbox under its "To review" category, both made
 if missing, so the folded lists are not re-created; a "Needs review" list a person still has (one that was shared, so was
 not folded) keeps being used, and a caller can still name a review list. A caller-facing setting for this is not planned.
+
+## Attachments (1.34)
+
+A file on a task is a small synced row (entity type `attachment`: `list_id`, `task_id`, `sha256`, `size`, `mime`, `has_thumb`,
+`added_at` fixed when made; `name`, `rotation`, `deleted` changeable) plus bytes kept outside the database in `ATTACHMENTS_DIR`,
+named by their SHA-256 (`ab/cd/<sha>` and `<sha>.thumb`), so the same file twice is stored once, and a copy or move of a task
+copies only rows. The bytes go up first (`PUT /api/lists/{id}/blobs/{sha}`, hash checked on write, temp file then rename) and the
+server accepts a row only if the file is there at the stated size; the author is the stamp on `sha256`, which is how a helper is
+limited to their own. A daily sweep deletes files no row names after 24 hours (a grace for uploads whose row has not arrived and
+for Undo). Files are served only after a role check, with the type sniffed from the bytes: PNG, JPEG, GIF, WebP and PDF inline,
+everything else as a download, always `nosniff` and a locked-down CSP. The client keeps pending uploads and a 24-hour/200 MB LRU
+cache in its own IndexedDB (`todone-<id>-files`), wiped at sign-out. The Android share sheet works through a `POST` share target:
+the service worker stores the files in a cache and redirects to `/share?files=N`; without a worker the server handles the words only.
+The public API and CLI use a raw-body upload so a script needs no multipart. No per-user quota yet (the Users page shows use).

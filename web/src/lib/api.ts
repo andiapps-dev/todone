@@ -154,6 +154,13 @@ export interface Me {
   avatarV?: number;
   /** This server keeps people's passwords itself (it has no identity provider): Settings can change one. */
   local?: boolean;
+  /** What files on tasks may be like; absent when this server keeps none (the app then offers no way to attach one). */
+  attachments?: AttachmentLimits;
+}
+
+export interface AttachmentLimits {
+  maxBytes: number;
+  maxPerTask: number;
 }
 
 /** A one-time link an admin hands to a person so they can choose a password. */
@@ -244,6 +251,41 @@ export class Api {
   }
 
   me = () => this.call<Me>('GET', '/api/me');
+
+  /** Send a file's bytes, kept on the server under their SHA-256 (the server checks them against it). */
+  putBlob = (listId: string, sha: string, blob: Blob): Promise<void> => this.sendBlob(`/api/lists/${listId}/blobs/${sha}`, blob);
+  /** Send the small picture shown for a file in lists. */
+  putThumb = (listId: string, sha: string, blob: Blob): Promise<void> => this.sendBlob(`/api/lists/${listId}/blobs/${sha}/thumb`, blob);
+
+  private async sendBlob(path: string, blob: Blob): Promise<void> {
+    let res: Response;
+    try {
+      res = await this.raw(path, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
+    } catch (e) {
+      throw new NetworkError((e as Error).message || 'network error');
+    }
+    if (res.status === 401) throw new AuthError();
+    if (res.ok) return;
+    const said = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? '';
+    const why = said ? `: ${said}` : '';
+    if (res.status === 429 || res.status === 408) throw new NetworkError(`server busy (${res.status})${why}`);
+    if (res.status >= 500) throw new NetworkError(`server error ${res.status}${why}`);
+    throw new HttpError(res.status, said || `could not send the file (${res.status})`);
+  }
+
+  /** An attachment's bytes (or its thumbnail), for someone on its list. */
+  async attachmentBlob(listId: string, id: string, thumb = false): Promise<Blob> {
+    let res: Response;
+    try {
+      res = await this.raw(`/api/lists/${listId}/attachments/${id}${thumb ? '/thumb' : ''}`);
+    } catch (e) {
+      throw new NetworkError((e as Error).message || 'network error');
+    }
+    if (res.status === 401) throw new AuthError();
+    if (res.status >= 500 || res.status === 429 || res.status === 408) throw new NetworkError(`server error ${res.status}`);
+    if (!res.ok) throw new HttpError(res.status, res.status === 404 ? 'that file is not available' : `could not get the file (${res.status})`);
+    return res.blob();
+  }
   /** Keep a JPEG as the person's picture; returns who they now are (with the picture's new version). */
   async setAvatar(jpeg: Blob): Promise<Me> {
     let res: Response;

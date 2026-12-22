@@ -10,7 +10,7 @@ export interface HistoryEntry {
   userId?: string;
   name?: string;
   /** A task field, or 'created', 'moved', 'moved_out' (something under it went elsewhere), 'ticked' (a repeating task
-   * completed) or 'reminder' (the reader's own). */
+   * completed), 'attachment' (a file added or removed; the name is in new or old) or 'reminder' (the reader's own). */
   field: string;
   old?: unknown;
   new?: unknown;
@@ -196,6 +196,8 @@ export function describeEntry(e: HistoryEntry, names: HistoryNames): HistoryLine
       return { ...line(reminderDid(e, names.nowMs)), mine: true };
     case 'deleted':
       return line(e.new ? 'deleted it' : 'restored it');
+    case 'attachment':
+      return line(e.new ? `attached ${quoted(e.new)}` : `removed the file ${quoted(e.old)}`);
     default:
       return line('changed it'); // a kind a newer server records that this page does not know yet
   }

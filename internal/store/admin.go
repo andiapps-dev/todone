@@ -35,6 +35,9 @@ type AdminUser struct {
 	// HasPassword is false for such a person until they have used their first link.
 	Local       bool `json:"local"`
 	HasPassword bool `json:"hasPassword"`
+	// Files and FileBytes are the attached files they added that are still on a task (the size is what the server keeps).
+	Files     int   `json:"files"`
+	FileBytes int64 `json:"fileBytes"`
 }
 
 func (s *Store) AdminUsers(ctx context.Context) ([]AdminUser, error) {
@@ -48,7 +51,9 @@ SELECT u.id, u.username, u.display_name, u.is_admin, u.disabled, u.groups, u.las
   COALESCE((SELECT push_enabled FROM user_settings WHERE user_id=u.id), true),
   COALESCE((SELECT array_agg(user_agent) FROM sessions WHERE user_id=u.id AND expires_at > $1), '{}'),
   (SELECT count(*) FROM api_tokens WHERE user_id=u.id),
-  u.local, u.password_hash IS NOT NULL
+  u.local, u.password_hash IS NOT NULL,
+  (SELECT count(*) FROM entities e WHERE e.type='attachment' AND e.fields->'sha256'->>'by'=u.id::text AND e.fields->'deleted'->>'value' IS DISTINCT FROM 'true'),
+  (SELECT COALESCE(sum((e.fields->'size'->>'value')::bigint), 0) FROM entities e WHERE e.type='attachment' AND e.fields->'sha256'->>'by'=u.id::text AND e.fields->'deleted'->>'value' IS DISTINCT FROM 'true')
 FROM users u ORDER BY u.username`, s.now())
 	if err != nil {
 		return nil, err
@@ -60,7 +65,7 @@ FROM users u ORDER BY u.username`, s.now())
 		var last, seen *time.Time
 		var agents []string
 		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.IsAdmin, &a.Disabled, pq.Array(&a.Groups), &last, &a.Sessions, &a.Devices, &a.Lists,
-			&a.CreatedAt, &seen, &a.NotificationsOn, pq.Array(&agents), &a.Tokens, &a.Local, &a.HasPassword); err != nil {
+			&a.CreatedAt, &seen, &a.NotificationsOn, pq.Array(&agents), &a.Tokens, &a.Local, &a.HasPassword, &a.Files, &a.FileBytes); err != nil {
 			return nil, err
 		}
 		a.LastLoginAt = last

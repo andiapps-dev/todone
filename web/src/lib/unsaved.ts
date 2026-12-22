@@ -65,6 +65,11 @@ export function describe(c: Change, now: (field: string) => unknown, title: (tas
     if (deleting) return { what: `Deleting the category ${n}`, text };
     return { what: 'list_id' in c.fields ? `New category ${n}` : `A change to the category ${n}`, text };
   }
+  if (c.type === 'attachment') {
+    const n = named('name');
+    if (deleting) return { what: `Removing the attachment ${n}`, text };
+    return { what: 'list_id' in c.fields ? `Attaching ${n}` : `A change to the attachment ${n}`, text };
+  }
   if (c.type === 'reminder') {
     const task = String(sent('task_id') ?? now('task_id') ?? '');
     return { what: `A reminder on ${title(task) ? `“${title(task)}”` : 'a task'}`, text };

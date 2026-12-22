@@ -1,12 +1,16 @@
 package todonecli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"mime"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -24,6 +28,10 @@ const usage = `todone: your lists and tasks from the command line, through the T
   add LIST TITLE... [--due D] [--notes N] [--top] [--sub-of TASK] [--idempotency-key K]
   edit TASK [--title T] [--due D | --no-due] [--notes N] [--important=true|false]
   done TASK | reopen TASK | rm TASK
+  attach TASK FILE [--name N]         put a file on a task
+  files TASK                          the files on a task
+  fetch FILE-ID [--out PATH]          save an attached file (to its own name here, or "-" for the screen)
+  detach FILE-ID                      take a file off its task
   trash                               what was deleted and can still be restored
   restore TASK | restore --list LIST  bring a task (with its subtasks) or a list back from the Trash
   changes [--cursor C]                what changed since a cursor
@@ -100,6 +108,14 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer, ge
 		err = t.setDone(cargs, false)
 	case "rm":
 		err = t.rm(cargs)
+	case "attach":
+		err = t.attach(cargs)
+	case "files":
+		err = t.files(cargs)
+	case "fetch":
+		err = t.fetch(cargs)
+	case "detach":
+		err = t.detach(cargs)
 	case "trash":
 		err = t.trash()
 	case "restore":
@@ -472,3 +488,110 @@ func (t *tool) changes(args []string) error {
 
 // now is the time for names that must be unique (a test can replace it).
 var now = time.Now
+
+func (t *tool) attach(args []string) error {
+	fs := newFlags("attach")
+	name := fs.String("name", "", "")
+	words, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(words) != 2 {
+		return usageError("attach needs a task and a file: todone attach TASK FILE [--name N]")
+	}
+	data, err := os.ReadFile(words[1])
+	if err != nil {
+		return err
+	}
+	n := *name
+	if n == "" {
+		n = filepath.Base(words[1])
+	}
+	a, err := t.c.Attach(t.ctx, words[0], n, mime.TypeByExtension(filepath.Ext(n)), data)
+	if err != nil {
+		return err
+	}
+	return t.emit(a, func() { fmt.Fprintln(t.out, attLine(a)) })
+}
+
+func attLine(a Attachment) string {
+	return fmt.Sprintf("%s  %s  %d bytes", a.ID, a.Name, a.Size)
+}
+
+func (t *tool) files(args []string) error {
+	if len(args) != 1 {
+		return usageError("files needs a task id: todone files TASK")
+	}
+	list, err := t.c.Attachments(t.ctx, args[0])
+	if err != nil {
+		return err
+	}
+	return t.emit(list, func() {
+		for _, a := range list {
+			fmt.Fprintln(t.out, attLine(a))
+		}
+	})
+}
+
+func (t *tool) fetch(args []string) error {
+	fs := newFlags("fetch")
+	out := fs.String("out", "", "")
+	words, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(words) != 1 {
+		return usageError("fetch needs a file id: todone fetch FILE-ID [--out PATH]")
+	}
+	if *out == "-" {
+		_, err := t.c.Download(t.ctx, words[0], t.out)
+		return err
+	}
+	var buf bytes.Buffer
+	h, err := t.c.Download(t.ctx, words[0], &buf)
+	if err != nil {
+		return err
+	}
+	path := *out
+	if path == "" {
+		// the name the server gives it, cut down to a bare file name so it can never write somewhere else
+		_, params, _ := mime.ParseMediaType(h.Get("Content-Disposition"))
+		path = filepath.Base(params["filename"])
+		if path == "." || path == string(filepath.Separator) {
+			path = words[0]
+		}
+	}
+	// Never over something that is already there (a name a list member chose, such as ".bashrc", must not replace a file):
+	// say so, and let --out name where it goes.
+	mode := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if *out != "" {
+		mode = os.O_WRONLY | os.O_CREATE | os.O_TRUNC // the person named this place themselves
+	}
+	f, err := os.OpenFile(path, mode, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%s is already here; pick another place with --out", path)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(buf.Bytes())
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(t.out, "saved %s (%d bytes)\n", path, buf.Len())
+	return nil
+}
+
+func (t *tool) detach(args []string) error {
+	if len(args) != 1 {
+		return usageError("detach needs a file id: todone detach FILE-ID")
+	}
+	if err := t.c.Detach(t.ctx, args[0]); err != nil {
+		return err
+	}
+	fmt.Fprintln(t.out, "removed", args[0])
+	return nil
+}

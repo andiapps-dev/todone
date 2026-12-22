@@ -3,11 +3,13 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
 
+	"todone-web-api/internal/attach"
 	"todone-web-api/internal/fracindex"
 	"todone-web-api/internal/store"
 )
@@ -859,6 +861,15 @@ func TestV1DatabaseFailuresAreCleanErrorsOnEveryDataRoute(t *testing.T) {
 	var cat store.RCategory
 	a.mustJSON("POST", "/api/v1/lists/"+l.ID+"/categories", map[string]any{"name": "Dairy"}, 201, &cat)
 
+	blobs, err := attach.Open(filepath.Join(t.TempDir(), "files"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testStore.SetAttachments(store.AttachmentSettings{Blobs: blobs, MaxBytes: 1 << 20, MaxPerTask: 5})
+	t.Cleanup(func() { testStore.SetAttachments(store.AttachmentSettings{}) })
+	var att store.RAttachment
+	a.mustJSON("POST", "/api/v1/tasks/"+tk.ID+"/attachments?name=a.txt", []byte("hello"), 201, &att)
+
 	broken := []string{"entities", "lists", "list_members", "conflicts"}
 	for _, tbl := range broken {
 		if _, err := rawDB.Exec(`ALTER TABLE ` + tbl + ` RENAME TO ` + tbl + `_off`); err != nil {
@@ -893,6 +904,10 @@ func TestV1DatabaseFailuresAreCleanErrorsOnEveryDataRoute(t *testing.T) {
 		{"POST", "/api/v1/tasks/" + tk.ID + "/reminders", map[string]any{"remindAt": "2026-12-30T09:00:00Z"}},
 		{"DELETE", "/api/v1/reminders/" + rem.ID, nil},
 		{"GET", "/api/v1/tasks/" + tk.ID + "/history", nil},
+		{"GET", "/api/v1/tasks/" + tk.ID + "/attachments", nil},
+		{"POST", "/api/v1/tasks/" + tk.ID + "/attachments?name=b.txt", []byte("again")},
+		{"GET", "/api/v1/attachments/" + att.ID, nil},
+		{"DELETE", "/api/v1/attachments/" + att.ID, nil},
 		{"GET", "/api/v1/changes", nil},
 		{"GET", "/api/v1/tasks", nil},
 		{"GET", "/api/v1/trash", nil},
@@ -916,7 +931,7 @@ func TestV1DatabaseFailuresAreCleanErrorsOnEveryDataRoute(t *testing.T) {
 				t.Errorf("%s %s leaked %q: %s", r.method, r.path, leak, res.body)
 			}
 		}
-		covered[r.method+" "+regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f-]{27}`).ReplaceAllString(r.path, "{id}")] = true
+		covered[r.method+" "+regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f-]{27}`).ReplaceAllString(strings.SplitN(r.path, "?", 2)[0], "{id}")] = true
 	}
 	// every data route is in the list above
 	for _, rt := range e.srv.v1Routes() {

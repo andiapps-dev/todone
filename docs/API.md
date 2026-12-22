@@ -90,6 +90,8 @@ For a person's own scripts and tools (Home Assistant, a Shortcut, a cron job). D
 | `POST /api/v1/lists/{id}/tasks`, `POST /api/v1/tasks/{id}/subtasks` `{title, notes?, due?, assignee?, categoryId?, url?, important?, repeat?, repeatEvery?, repeatDays?, repeatUntil?, position?: "top"\|"bottom", id?}` | `write`. Added at the bottom unless `position` says top. `assignee` may be `me`. `repeatUntil` (`YYYY-MM-DD` or `null`) is the last day a repeating task may fall on: ticking it when its next date would come after that finishes it instead of moving it on |
 | `PATCH /api/v1/tasks/{id}` | `write`. Only the fields sent change. `"completed": true` ticks it as the app does (a repeating task moves to its next date). Send `If-Match: <etag>` to be refused with `412` if it changed since you read it; without it the last write wins, field by field, as in the app. A task's list and parent never change |
 | `POST /api/v1/tasks/{id}/complete`, `/reopen`, `DELETE /api/v1/tasks/{id}` | `write`. Delete moves it (and what is under it) to the Trash |
+| `GET /api/v1/tasks/{id}/attachments`, `POST /api/v1/tasks/{id}/attachments?name=…` | `read` / `write`. The files on a task, oldest first; and attaching one: the request body is the file's bytes (any `Content-Type`), `name` is its name (default `file`). Same rules as the app: not a viewer; the server's size limit (`413`) and files per task (`400`); a server with no file storage answers `404` |
+| `GET /api/v1/attachments/{id}`, `DELETE /api/v1/attachments/{id}` | `read` / `write`. Download a file (a picture or PDF as it is, anything else as a download, always `nosniff`); remove one from its task (a helper only their own, an editor or the owner any) |
 | `POST /api/v1/tasks/{id}/reminders` `{remindAt, repeat?, repeatDays?, tz?, tzMode?, wall?, id?}`, `DELETE /api/v1/reminders/{id}` | `write`. Reminders are yours alone: nobody else's are ever shown or deletable |
 | `GET /api/v1/changes?cursor=` | `read`. What changed since the cursor, deletions included (`deleted: true`), lists you lost access to in `removed`, and the `cursor` to use next. Without a cursor: everything you can see. Poll this instead of a webhook |
 | `GET /api/v1/capture/targets`, `POST /api/v1/capture`, `POST /api/v1/capture/say`, `POST /api/v1/capture/say/{id}/undo` | As the `/api/capture*` routes below; need `capture` (or `write`) |
@@ -136,7 +138,7 @@ their hashes; to update, replace the files in `internal/api/apidocs/` and the su
 `NOTICE`). The description itself, `/api/v1/openapi.json`, stays public.
 
 **The `todone` command-line tool.** `go run ./cmd/todone help` lists it: `me`, `lists`, `tasks LIST`, `show`, `add LIST TITLE`,
-`edit`, `done`, `reopen`, `rm`, `trash`, `restore`, `changes` and `smoke` (`tasks --all` reads every list). It talks only HTTP, like any other client (a test fails if it imports
+`edit`, `done`, `reopen`, `rm`, `trash`, `restore`, `attach`, `files`, `fetch`, `detach` (files on a task), `changes` and `smoke` (`tasks --all` reads every list). It talks only HTTP, like any other client (a test fails if it imports
 anything of the server's), takes its address and key from `--url`/`--key`, `TODONE_URL`/`TODONE_KEY` or `TODONE_KEY_FILE`, waits
 out a `429`, and never prints the key. `todone smoke` tries every kind of call on a scratch list it deletes again, and checks
 that each operation it used is in the published description. It needs a "Read and write" key, and is the check to run after any deployment.

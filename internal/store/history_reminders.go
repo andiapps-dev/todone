@@ -113,3 +113,64 @@ INSERT INTO task_history(list_id,task_id,user_id,field,old_value,new_value,made_
 VALUES($1,$2,$3,'reminder',$4,$5,$6,$7,$3)`, listID, taskID, userID, []byte(old), []byte(now), stamped, at)
 	return err
 }
+
+// recordAttachment writes a file being added to or taken off a task into the task's history: field "attachment", the
+// file's name in new for an added (or put back) file and in old for a removed one. A rename, a turn and the sweep say
+// nothing. Moving a task carries its files over as new rows and removes the old ones; that is the move, not news.
+func (s *Store) recordAttachment(ctx context.Context, tx *sql.Tx, userID, listID string, before, after *merge.Row, c merge.Change) error {
+	if ctx.Value(unsaidKey{}) != nil {
+		return nil
+	}
+	gone := sameJSON(valueOf(after, "deleted", `false`), json.RawMessage(`true`))
+	if before != nil && gone == sameJSON(valueOf(before, "deleted", `false`), json.RawMessage(`true`)) {
+		return nil // nothing about being there changed
+	}
+	taskID := mustString(valueOf(after, "task_id", `null`))
+	task, _, _, err := loadEntity(ctx, tx, merge.TypeTask, taskID)
+	if err != nil {
+		return err
+	}
+	if task == nil || sameJSON(valueOf(task, "deleted", `false`), json.RawMessage(`true`)) {
+		return nil
+	}
+	if from := mustString(valueOf(task, "moved_from", `null`)); from != "" && before == nil {
+		var carried bool
+		if err := tx.QueryRowContext(ctx, `
+SELECT EXISTS (SELECT 1 FROM entities WHERE type='attachment' AND fields->'task_id'->>'value' = $1 AND fields->'sha256'->>'value' = $2)`,
+			from, mustString(valueOf(after, "sha256", `""`))).Scan(&carried); err != nil {
+			return err
+		}
+		if carried {
+			return nil
+		}
+	}
+	if gone {
+		// the task has been moved on: its files were copied to the new one and these are the originals going
+		var successor bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM entities WHERE type='task' AND fields->'moved_from'->>'value' = $1)`, taskID).Scan(&successor); err != nil {
+			return err
+		}
+		if successor {
+			return nil
+		}
+	}
+	name, _ := json.Marshal(mustString(valueOf(after, "name", `""`)))
+	var old, now any
+	if gone {
+		old = []byte(name)
+	} else {
+		now = []byte(name)
+	}
+	at := s.now()
+	stamped := at
+	for field := range c.Fields {
+		if f, ok := after.Fields[field]; ok {
+			stamped = historyMade(f.Stamp, at)
+			break
+		}
+	}
+	_, err = tx.ExecContext(ctx, `
+INSERT INTO task_history(list_id,task_id,user_id,field,old_value,new_value,made_at,received_at) VALUES($1,$2,$3,'attachment',$4,$5,$6,$7)`,
+		listID, taskID, userID, old, now, stamped, at)
+	return err
+}

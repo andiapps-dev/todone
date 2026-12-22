@@ -5,6 +5,17 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.34.0] — 2026-12-22 — Files on tasks
+
+- **Attach files to a task.** A task's details have an **Attachments** section: add any file (up to 25 MB, five to a task), take a photo on a phone, or paste or drag a file onto the open task on a computer. Photos over 2560 pixels are made smaller when added (the original is not kept). A 📎 on the task's row shows it has files. Files you add with no signal wait on the device and upload when it is back.
+- **A picture viewer.** Tapping a picture opens it with zoom, pan and a **Turn** button. The turn is saved and is the same for everyone on the list. PDFs open in the browser's viewer; other files download. Rename and remove are there too, with **Undo**.
+- **Share to ToDone (Android).** Share a screenshot or file from any app and choose a new task or a task that is already there. Installed copies of the app need to be updated (or reinstalled) once for ToDone to appear in the share sheet. On an iPhone, use **Add file** in the app; the iPhone share sheet cannot send files to a web app.
+- **History.** A task's History says who attached or removed a file, and its name.
+- **Who can do what.** Viewers only look. Helpers add, rename and remove only their own files. Editors and owners manage all of them. Moving, copying or tidying a task keeps its files; emptying the Trash removes the stored files.
+- **Opened files work offline.** They are kept on the device for 24 hours after you last open them (200 MB at most) and wiped when you sign out.
+- **Scripts and the command line.** `todone attach`, `files`, `fetch` and `detach`, and four new API calls, do the same. The Users page shows how many files each person has added and how much room they take.
+- **For people who run a server.** Files live in `ATTACHMENTS_DIR` (the `files` volume in Docker Compose, a volume claim in Kubernetes); `ATTACHMENT_MAX_MB`, `ATTACHMENT_MAX_PER_TASK` and `ATTACHMENTS=off` change or switch it off. Back that folder up with the database. Without a usable folder the feature is simply off. See the self-hosting guide.
+
 ## [1.33.0] — 2026-12-21 — Repeating tasks can end
 
 - **A repeating task can now end.** A repeat used to go on for ever, so "every day for the next 3 days" meant remembering to delete the task afterwards. A repeating task now has an **Until** date in its details (pick it in the calendar; **Never ends** clears it). Ticking it when its next date would fall after that day finishes the task for good, and the day itself still counts. A count such as "for 3 weeks" is the same thing: pick the date it ends. On its last turn the list row says "last one" and the message says it will not repeat again; on every other turn nothing changes. Turning the repeat off removes the end date, and moving the task to another list keeps it. The API reads and writes it as `repeatUntil`. Tasks that already repeat have no end date and carry on as before.

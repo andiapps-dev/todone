@@ -71,7 +71,7 @@ func (s *Store) purgeList(ctx context.Context, listID string, cutoff time.Time) 
 	if err := tx.QueryRowContext(ctx, `SELECT version FROM lists WHERE id=$1 FOR UPDATE`, listID).Scan(&version); err != nil {
 		return 0, nil // the list is gone already
 	}
-	rs, err := tx.QueryContext(ctx, `SELECT type, id, fields FROM entities WHERE list_id=$1 AND type IN ('task','list','reminder','category')`, listID)
+	rs, err := tx.QueryContext(ctx, `SELECT type, id, fields FROM entities WHERE list_id=$1 AND type IN ('task','list','reminder','category','attachment')`, listID)
 	if err != nil {
 		return 0, err
 	}
@@ -136,6 +136,17 @@ func (s *Store) purgeList(ctx context.Context, listID string, cutoff time.Time) 
 			gone[e.typ+"/"+e.id] = true
 		}
 	}
+	// So do a task's attachments: their rows are emptied here and the files are swept (SweepAttachments).
+	for _, e := range all {
+		if e.typ != merge.TypeAttachment || e.fields["sha256"].Stamp == "" {
+			continue
+		}
+		var tid string
+		_ = json.Unmarshal(e.fields["task_id"].Value, &tid)
+		if listGone || gone[merge.TypeTask+"/"+tid] {
+			gone[e.typ+"/"+e.id] = true
+		}
+	}
 	if len(gone) == 0 {
 		return 0, nil
 	}
@@ -175,7 +186,7 @@ func (s *Store) purgeList(ctx context.Context, listID string, cutoff time.Time) 
 			return 0, err
 		}
 		ids = append(ids, e.id)
-		if e.typ != merge.TypeReminder {
+		if e.typ != merge.TypeReminder && e.typ != merge.TypeAttachment {
 			count++
 		}
 	}

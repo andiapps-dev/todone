@@ -124,8 +124,17 @@ func faultyStore(t *testing.T, s *Store) (*Store, *faultState) {
 // the operation to run against the failing one; the operation's error is passed to check (nil check = only "no panic").
 func sweepFaults(t *testing.T, name string, setup func() func(s *Store) error, mustFail bool) {
 	t.Helper()
+	sweepFaultsTo(t, name, setup, mustFail, 80, true)
+}
+
+// sweepFaultsTo is sweepFaults with its own limit. A scenario that works on everything of a kind in the database
+// (emptying the trash visits every trashed task, including ones other tests left behind) sends a number of
+// statements that depends on what ran before it, so it passes complete=false: reaching the limit then ends the sweep
+// instead of failing it, the statements that matter being the first ones.
+func sweepFaultsTo(t *testing.T, name string, setup func() func(s *Store) error, mustFail bool, limit int64, complete bool) {
+	t.Helper()
 	real := requireDB(t)
-	for n := int64(1); n <= 80; n++ {
+	for n := int64(1); n <= limit; n++ {
 		op := setup()
 		fs, f := faultyStore(t, real)
 		f.failAt = n
@@ -138,5 +147,8 @@ func sweepFaults(t *testing.T, name string, setup func() func(s *Store) error, m
 			t.Errorf("%s: statement %d failed and the call reported success", name, n)
 		}
 	}
-	t.Fatalf("%s: still failing at statement 80; raise the limit", name)
+	if !complete {
+		return
+	}
+	t.Fatalf("%s: still failing at statement %d; raise the limit", name, limit)
 }

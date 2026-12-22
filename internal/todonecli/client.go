@@ -54,6 +54,12 @@ func New(baseURL, key string) *Client {
 	}
 }
 
+// RawBody is a request body sent as it is (a file's bytes) instead of as JSON.
+type RawBody struct {
+	Bytes []byte
+	Type  string
+}
+
 // Do calls an operation: its method and path template ("/api/v1/tasks/{id}"), the values for the {…} in order, and a
 // body (nil for none). A JSON reply is decoded into out (nil to ignore it). The response headers are returned.
 func (c *Client) Do(ctx context.Context, method, template string, args []string, body, out any, hdr ...string) (http.Header, error) {
@@ -72,7 +78,10 @@ func (c *Client) Do(ctx context.Context, method, template string, args []string,
 		path = path[:i] + url.PathEscape(a) + path[j+1:]
 	}
 	var payload []byte
-	if body != nil {
+	ctype := "application/json"
+	if raw, ok := body.(RawBody); ok {
+		payload, ctype = raw.Bytes, raw.Type
+	} else if body != nil {
 		var err error
 		if payload, err = json.Marshal(body); err != nil {
 			return nil, err
@@ -90,7 +99,7 @@ func (c *Client) Do(ctx context.Context, method, template string, args []string,
 		req.Header.Set("Authorization", "Bearer "+c.Key)
 		req.Header.Set("Accept", "application/json")
 		if payload != nil {
-			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Content-Type", ctype)
 		}
 		for i := 0; i+1 < len(hdr); i += 2 {
 			req.Header.Set(hdr[i], hdr[i+1])
@@ -178,6 +187,16 @@ type Changes struct {
 	Tasks   []Task   `json:"tasks"`
 	Removed []string `json:"removed"`
 	Cursor  string   `json:"cursor"`
+}
+
+type Attachment struct {
+	ID       string `json:"id"`
+	TaskID   string `json:"taskId"`
+	Name     string `json:"name"`
+	Mime     string `json:"mime"`
+	Size     int64  `json:"size"`
+	Rotation int    `json:"rotation"`
+	AddedBy  string `json:"addedBy"`
 }
 
 // ---- calls ----
@@ -376,4 +395,55 @@ func (c *Client) FindList(ctx context.Context, ref string) (List, error) {
 		return List{}, fmt.Errorf("no list called %q (try: todone lists)", ref)
 	}
 	return List{}, fmt.Errorf("%d lists are called %q; use the id from: todone lists", len(byName), ref)
+}
+
+// Attachments lists the files on a task.
+func (c *Client) Attachments(ctx context.Context, taskID string) ([]Attachment, error) {
+	var out struct {
+		Attachments []Attachment `json:"attachments"`
+	}
+	_, err := c.Do(ctx, "GET", "/api/v1/tasks/{id}/attachments", []string{taskID}, nil, &out)
+	return out.Attachments, err
+}
+
+// Attach puts a file on a task.
+func (c *Client) Attach(ctx context.Context, taskID, name, mime string, data []byte) (Attachment, error) {
+	var a Attachment
+	_, err := c.Do(ctx, "POST", "/api/v1/tasks/{id}/attachments?name="+url.QueryEscape(name), []string{taskID}, RawBody{data, mime}, &a)
+	return a, err
+}
+
+// Detach removes a file from its task.
+func (c *Client) Detach(ctx context.Context, id string) error {
+	_, err := c.Do(ctx, "DELETE", "/api/v1/attachments/{id}", []string{id}, nil, nil)
+	return err
+}
+
+// Download writes an attached file's bytes to w.
+func (c *Client) Download(ctx context.Context, id string, w io.Writer) (http.Header, error) {
+	c.Used["GET /api/v1/attachments/{id}"] = true
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+"/api/v1/attachments/"+url.PathEscape(id), nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.Key)
+		res, err := c.HTTP.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode == http.StatusTooManyRequests && attempt < c.MaxRetries {
+			wait, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+			res.Body.Close()
+			c.Sleep(time.Duration(max(wait, 1)) * time.Second)
+			continue
+		}
+		defer res.Body.Close()
+		if res.StatusCode >= 400 {
+			data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+			return res.Header, apiError(res.StatusCode, data)
+		}
+		_, err = io.Copy(w, res.Body)
+		return res.Header, err
+	}
 }

@@ -304,6 +304,9 @@ type foldTask struct {
 // set separately). It is the same set a person's own move carries.
 var taskCopyFields = []string{"title", "description", "completed", "important", "on_top", "url", "due_date", "repeat", "repeat_every", "repeat_days", "repeat_until", "last_done", "position"}
 
+// attachmentCopyFields are the fields of a file on a task that come along to its copy.
+var attachmentCopyFields = []string{"sha256", "size", "mime", "has_thumb", "added_at", "name", "rotation"}
+
 // reminderCopyFields are the fields of a reminder that come along (what has been acknowledged does not).
 var reminderCopyFields = []string{"remind_at", "on_due", "repeat", "tz", "tz_mode", "repeat_days", "wall"}
 
@@ -411,6 +414,31 @@ func (s *Store) foldMoveList(ctx context.Context, userID string, src foldList, i
 			}
 		}
 		creates = append(creates, s.foldCreate(merge.TypeReminder, merge.ReminderID(userID, newID(old)), kv))
+	}
+
+	// The files on those tasks come along too: the same file (kept by its content) under the copy, as it was turned.
+	files, err := s.entityFields(ctx, `SELECT id, fields FROM entities WHERE type='attachment' AND list_id=$1`, src.id)
+	if err != nil {
+		return 0, err
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].id < files[j].id })
+	for _, f := range files {
+		if isTrue(f.fields["deleted"]) {
+			continue
+		}
+		var old string
+		_ = json.Unmarshal(f.fields["task_id"].Value, &old)
+		if all[old] == nil || all[old].depth == 0 { // not on a task that is being moved
+			continue
+		}
+		kv := map[string]any{"list_id": inbox, "task_id": newID(old)}
+		for _, name := range attachmentCopyFields {
+			if v, ok := f.fields[name]; ok {
+				kv[name] = v.Value
+			}
+		}
+		creates = append(creates, s.foldCreate(merge.TypeAttachment, foldID("attachment", f.id), kv))
+		removes = append(removes, s.foldEdit(merge.TypeAttachment, f.id, map[string]any{"deleted": true}))
 	}
 
 	// New copies first, then the originals go, then the emptied list.

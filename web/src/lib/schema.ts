@@ -2,7 +2,7 @@
 // Anything not listed here is rejected, so a client can never write fields the
 // server owns.
 
-import { TYPE_CATEGORY, TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK } from './types';
+import { TYPE_ATTACHMENT, TYPE_CATEGORY, TYPE_LIST, TYPE_LISTPREF, TYPE_REMINDER, TYPE_TASK } from './types';
 import { valid as validPosition } from './fracindex';
 
 export interface FieldSpec {
@@ -128,6 +128,12 @@ const intBetween =
   (v: unknown): string | null =>
     typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? null : `must be a whole number from ${lo} to ${hi}`;
 
+/** The turns an attachment can be shown at, in degrees clockwise (internal/merge AttachmentRotations). */
+export const ATTACHMENT_ROTATIONS = [0, 90, 180, 270];
+export const MAX_ATTACHMENT_NAME = 255;
+const rotation = (v: unknown): string | null => (typeof v === 'number' && ATTACHMENT_ROTATIONS.includes(v) ? null : `must be one of ${JSON.stringify(ATTACHMENT_ROTATIONS)}`);
+const sha256Hex = (v: unknown): string | null => (typeof v === 'string' && /^[0-9a-f]{64}$/.test(v) ? null : 'must be a SHA-256 in lower-case hex');
+
 const boolean = (v: unknown): string | null => (typeof v === 'boolean' ? null : 'must be true or false');
 
 const uuid = (v: unknown): string | null => {
@@ -226,6 +232,19 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     name: { required: true, validate: str(1, MAX_CATEGORY_NAME) },
     color: { validate: oneOf(CATEGORY_COLORS) },
     position: { required: true, validate: position },
+    deleted: { validate: boolean },
+  },
+  // An attachment belongs to a task in a list. The file is fixed once attached; its name, rotation and presence can change.
+  [TYPE_ATTACHMENT]: {
+    list_id: { immutable: true, required: true, validate: uuid },
+    task_id: { immutable: true, required: true, validate: uuid },
+    sha256: { immutable: true, required: true, validate: sha256Hex },
+    size: { immutable: true, required: true, validate: intBetween(1, 2 ** 31 - 1) },
+    mime: { immutable: true, validate: str(0, 255) },
+    has_thumb: { immutable: true, validate: boolean }, // a small picture was kept for it (images)
+    added_at: { immutable: true, required: true, validate: timestamp },
+    name: { required: true, validate: str(1, MAX_ATTACHMENT_NAME) },
+    rotation: { validate: rotation },
     deleted: { validate: boolean },
   },
   // A reminder belongs to the user who set it; the server fills in the owner.

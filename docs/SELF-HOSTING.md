@@ -61,7 +61,9 @@ If the proxy is on another machine, set `BIND=0.0.0.0` so the port is reachable 
 ## Settings
 
 All are in `.env` (see `.env.example`): `POSTGRES_PASSWORD`, `BASE_URL`, `ADMIN_USER`, `ADMIN_PASSWORD`, `ALLOW_SIGNUP`,
-`BIND`, `PORT`, `TZ`, `TRUST_PROXY`, `TODONE_VERSION`. Push reminders need no setup: the server makes its own keys
+`BIND`, `PORT`, `TZ`, `TRUST_PROXY`, `TODONE_VERSION`. Files attached to tasks live in the `files` volume (mounted at `/data/attachments`); `ATTACHMENT_MAX_MB` (default 25, the
+biggest a single file may be), `ATTACHMENT_MAX_PER_TASK` (default 5) and `ATTACHMENTS=off` (switch the feature off) are
+set on the `app` service. Push reminders need no setup: the server makes its own keys
 on first start and keeps them in the database (never change them: every phone's subscription is tied to them).
 
 ## Signing in through an identity provider instead
@@ -82,13 +84,21 @@ groups claim nobody gets in. Group names are the provider's own, so any names wo
 
 ## Backup and restore
 
-Everything is in the database.
+Everything except the files attached to tasks is in the database, and the files are in the `files` volume: back up both.
+A file is named by its content, so the folder can be copied while the server runs (an `rsync` or a snapshot is enough),
+and a file is never changed once written.
 
 ```sh
 docker compose exec db pg_dump -U todone todone > todone-$(date +%F).sql
+# the attached files:
+docker run --rm -v todone_files:/files -v "$PWD":/out alpine tar czf /out/todone-files-$(date +%F).tgz -C /files .
 # restore into an empty install:
 docker compose exec -T db psql -U todone todone < todone-2026-12-20.sql
 ```
+
+Restore the files into the new `files` volume the same way (`tar xzf` instead of `czf`). A task whose file is missing
+shows the file as not available; nothing else is affected. Once a day the server removes files that no task names any
+more (a removed file, or a task emptied from the Trash), never one written in the last day.
 
 ## Upgrading
 

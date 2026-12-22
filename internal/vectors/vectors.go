@@ -361,6 +361,9 @@ func genValidation() []ValidationCase {
 		jv("2026-12-01T09:00:00,5Z"), jv("2026-12-01T9:00:00Z"), jv("2026-12-01T09:00:00.1234567890Z"),
 		jv([]int{}), jv([]int{1, 3, 5}), jv([]int{0, 6}), jv([]int{-1}), jv([]int{0}), jv([]int{32}), jv([]int{-2}), jv([]float64{1.5}), jv([]string{"1"}), jv([]int{1, 1}), jv(make([]int, 31)), jv(make([]int, 32)), jv("follow"), jv("fixed"), jv("auto"), jv("09:00"), jv("00:00"), jv("23:59"), jv("9:00"), jv("24:00"), jv("12:60"), jv("09:00:00"), jv("ab:cd"), jv("daily"), jv("weekly"), jv("monthly"), jv("yearly"), jv("Daily"), jv("red"), jv("blue"), jv("Red"), jv("magenta"), jv("group"), jv("bottom"), jv("hide"), jv("show"),
 		jv(2), jv(31), jv(32), jv(98), jv(99), jv(100), jv(-1), jv(1e2), jv(2.0),
+		// an attachment: its rotation, size and the hash of its file
+		jv(90), jv(180), jv(270), jv(45), jv(360), jv(-90), jv(90.5), jv(2147483647), jv(2147483648),
+		jv(rep("a", 64)), jv(rep("a", 63)), jv(rep("a", 65)), jv(rep("A", 64)), jv(rep("g", 64)), jv("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
 		jv(rep("a", 8)), jv(rep("a", 9)), jv(rep("😀", 8)), jv(rep("😀", 9)),
 		// a category: its colours and the length of its name
 		jv("amber"), jv("purple"), jv("teal"), jv("rose"), jv("Amber"), jv("green"),

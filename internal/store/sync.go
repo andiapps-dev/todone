@@ -67,7 +67,7 @@ func (s *Store) resolveList(ctx context.Context, c merge.Change, batch map[[2]st
 		if l, ok := fieldString(c, "list_id"); ok {
 			return l, nil
 		}
-	case merge.TypeCategory:
+	case merge.TypeCategory, merge.TypeAttachment:
 		if l, ok := fieldString(c, "list_id"); ok {
 			return l, nil
 		}
@@ -228,6 +228,11 @@ func (s *Store) pushList(ctx context.Context, userID, listID string, idxs []int,
 				reject(res, "a helper cannot change a list's categories")
 				continue
 			}
+		case merge.TypeAttachment:
+			if msg := attachmentRefusal(role, userID, nil, c); msg != "" {
+				reject(res, "%s", msg)
+				continue
+			}
 		}
 
 		if c.Type == merge.TypeTask {
@@ -261,6 +266,26 @@ UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role IN ('edit
 			continue
 		}
 
+		if c.Type == merge.TypeAttachment && existing != nil {
+			if msg := attachmentRefusal(role, userID, existing, c); msg != "" {
+				reject(res, "%s", msg)
+				continue
+			}
+			// A row the Trash emptied has lost what it was: it cannot be filled in again with another file.
+			if existing.Fields["sha256"].Stamp == "" {
+				reject(res, "that file is gone")
+				continue
+			}
+			// Putting a removed file back needs the room a new one would.
+			if f, ok := c.Fields["deleted"]; ok && !isTrue(f) && isTrue(existing.Fields["deleted"]) {
+				if msg, err := s.attachmentRoom(ctx, tx, listID, mustString(existing.Fields["task_id"].Value)); err != nil {
+					return err
+				} else if msg != "" {
+					reject(res, "%s", msg)
+					continue
+				}
+			}
+		}
 		if role == "helper" && c.Type == merge.TypeTask {
 			// A helper acts on tasks that are already there, and only on certain fields of them.
 			if existing == nil {
@@ -333,6 +358,8 @@ ON CONFLICT (type,id) DO UPDATE SET fields=EXCLUDED.fields, rev=EXCLUDED.rev`,
 				err = s.recordHistory(ctx, tx, userID, listID, existing, &out.Row, tagged)
 			case merge.TypeReminder:
 				err = s.recordReminder(ctx, tx, userID, listID, existing, &out.Row, tagged)
+			case merge.TypeAttachment:
+				err = s.recordAttachment(ctx, tx, userID, listID, existing, &out.Row, tagged)
 			}
 			if err != nil {
 				return err
@@ -411,6 +438,8 @@ SELECT count(*) FROM entities WHERE type='category' AND list_id=$1 AND COALESCE(
 		if n >= merge.MaxCategories {
 			return fmt.Sprintf("a list can have at most %d categories", merge.MaxCategories), nil
 		}
+	case merge.TypeAttachment:
+		return s.checkAttachmentCreate(ctx, tx, userID, listID, c)
 	case merge.TypeListPref:
 		if l, _ := fieldString(c, "list_id"); l != listID {
 			return "list mismatch", nil
