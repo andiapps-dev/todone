@@ -5,6 +5,10 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.35.1] — 2026-12-23 — The 1.35.0 release, built
+
+- **Nothing changes in the app.** The 1.35.0 images were not built because the Go test run on GitHub measured 95.9% against the 96% coverage floor. 1.35.1 is the same app with more tests of what happens when the database fails part-way (the REST API, access keys, task history, list members, the Inbox tidy-up, and reminders for someone), so the floor is cleared with room to spare. Use 1.35.1; the 1.35.0 notes below describe it.
+
 ## [1.35.0] — 2026-12-23 — Reminders for the person a task is given to
 
 - **Remind the person a task is given to.** On a shared list, when a task is given to someone else, the reminder popup asks **Remind: Me or <their name>**, and starts on them. A reminder for them is notified on their own devices, with their own quiet hours and time zone, and says who it is from ("from Sam · Family"). It is on their Reminders screen too. Nothing is asked on a task that is yours or nobody's, or if you can only look at the list; there the reminder simply goes with the task: yours until someone has it, theirs once the task is given to them, and back to you if it is taken back. To keep one yours whoever has the task, choose **Me** on a task that is someone else's.

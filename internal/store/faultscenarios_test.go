@@ -3,6 +3,7 @@ package store
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -78,11 +79,18 @@ func TestFaultsInPull(t *testing.T) {
 	requireDB(t)
 	sweepFaults(t, "Pull", func() func(*Store) error {
 		w := newFaultWorld(t)
+		soon := time.Now().UTC().Add(time.Hour).Format(time.RFC3339)
+		mustOK(t, push(t, w.s, w.owner,
+			w.d.change(merge.TypeReminder, newID(), "task_id", w.task, "remind_at", soon, "for_user", w.editor.ID),
+			w.d.change(merge.TypeReminder, newID(), "task_id", w.task, "remind_at", soon),
+			w.d.change(merge.TypeTask, w.kid, "deleted", true)))
 		return func(s *Store) error {
-			_, err := s.Pull(ctx, w.editor.ID, nil)
-			if err == nil {
-				_, err = s.Pull(ctx, w.owner.ID, map[string]int64{w.list: 1})
+			for _, who := range []string{w.editor.ID, w.helper.ID, w.owner.ID} {
+				if _, err := s.Pull(ctx, who, nil); err != nil {
+					return err
+				}
 			}
+			_, err := s.Pull(ctx, w.owner.ID, map[string]int64{w.list: 1})
 			return err
 		}
 	}, true)
@@ -547,4 +555,129 @@ func TestFaultsInThePointExistingRemindersMigration(t *testing.T) {
 			return err
 		}
 	}, true)
+}
+
+func TestFaultsInTheRESTAPI(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "the REST API, reading", func() func(*Store) error {
+		w := newFaultWorld(t)
+		rem := newID()
+		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeReminder, rem, "task_id", w.task, "remind_at", time.Now().UTC().Add(time.Hour).Format(time.RFC3339), "tz", "UTC")))
+		return func(s *Store) error {
+			u := w.owner.ID
+			if _, err := s.APILists(ctx, u); err != nil {
+				return err
+			}
+			if _, err := s.APIList(ctx, u, w.list); err != nil {
+				return err
+			}
+			done := false
+			if _, _, err := s.APITasks(ctx, u, w.list, TaskFilter{Done: &done, Q: "a", Parent: "top"}, "", 10); err != nil {
+				return err
+			}
+			if _, err := s.APITask(ctx, u, w.task); err != nil {
+				return err
+			}
+			if _, err := s.APICategories(ctx, u, w.list); err != nil {
+				return err
+			}
+			if _, err := s.APIReminders(ctx, u, w.task); err != nil {
+				return err
+			}
+			_, err := s.APIChanges(ctx, u, "")
+			return err
+		}
+	}, true)
+
+	sweepFaultsTo(t, "the REST API, writing", func() func(*Store) error {
+		w := newFaultWorld(t)
+		return func(s *Store) error {
+			u := w.owner.ID
+			l, _, err := s.APICreateList(ctx, u, NewListIn{ID: newID(), Name: "Via API"})
+			if err != nil {
+				return err
+			}
+			if _, err := s.APIPatchList(ctx, u, l.ID, map[string]json.RawMessage{"name": jv("Renamed")}); err != nil {
+				return err
+			}
+			tk, _, err := s.APICreateTask(ctx, u, l.ID, NewTaskIn{ID: newID(), Fields: map[string]json.RawMessage{"title": jv("milk")}})
+			if err != nil {
+				return err
+			}
+			if _, err := s.APIPatchTask(ctx, u, tk.ID, "", map[string]json.RawMessage{"description": jv("2%")}); err != nil {
+				return err
+			}
+			r, err := s.APICreateReminder(ctx, u, tk.ID, newID(), map[string]json.RawMessage{"remind_at": jv(time.Now().UTC().Add(time.Hour).Format(time.RFC3339))})
+			if err != nil {
+				return err
+			}
+			if err := s.APIDeleteReminder(ctx, u, r.ID); err != nil {
+				return err
+			}
+			if err := s.APIDeleteTask(ctx, u, tk.ID); err != nil {
+				return err
+			}
+			return s.APIDeleteList(ctx, u, l.ID)
+		}
+	}, false, 300, true)
+}
+
+func TestFaultsInTheInboxTidyUp(t *testing.T) {
+	requireDB(t)
+	sweepFaultsTo(t, "fold into the inbox", func() func(*Store) error {
+		w := foldSetup(t)
+		a, done := newID(), newID()
+		mustOK(t, push(t, w.s, w.u,
+			w.d.list(w.inbox, "Inbox"),
+			w.d.list(w.later, "Look at Later"),
+			w.d.task(a, w.later, "Read this", "V", nil),
+			w.d.change(merge.TypeTask, done, "list_id", w.later, "parent_id", nil, "title", "Finished one", "position", "W", "completed", true),
+			w.d.list(w.review, "needs review"), w.d.task(newID(), w.review, "Check the thing", "V", nil),
+		))
+		return func(s *Store) error {
+			_, err := s.FoldIntoInbox(ctx)
+			return err
+		}
+	}, false, 400, false)
+}
+
+func TestFaultsInKeysHistoryAndMembers(t *testing.T) {
+	requireDB(t)
+	sweepFaultsTo(t, "access keys", func() func(*Store) error {
+		w := newFaultWorld(t)
+		return func(s *Store) error {
+			u := w.owner.ID
+			tok, k, err := s.CreateKey(ctx, u, KeyIn{Label: "script", Scopes: []string{"read", "write"}, Lists: []string{w.list}})
+			if err != nil {
+				return err
+			}
+			if _, _, err := s.KeyUser(ctx, tok); err != nil {
+				return err
+			}
+			if _, err := s.Tokens(ctx, u); err != nil {
+				return err
+			}
+			if _, err := s.RenameToken(ctx, u, k.ID, "renamed"); err != nil {
+				return err
+			}
+			_, _, err = s.RotateToken(ctx, u, k.ID)
+			return err
+		}
+	}, false, 200, true)
+
+	sweepFaultsTo(t, "history, reading, members and conflicts", func() func(*Store) error {
+		w := newFaultWorld(t)
+		mustOK(t, push(t, w.s, w.owner, w.d.change(merge.TypeTask, w.task, "title", "renamed"), w.d.change(merge.TypeTask, w.task, "description", "x")))
+		mustOK(t, push(t, w.s, w.editor, w.d.change(merge.TypeTask, w.task, "completed", true)))
+		return func(s *Store) error {
+			if _, err := s.History(ctx, w.owner.ID, w.task, ""); err != nil {
+				return err
+			}
+			if _, err := s.ListMembers(ctx, w.owner.ID, w.list); err != nil {
+				return err
+			}
+			_, err := s.Conflicts(ctx, w.owner.ID)
+			return err
+		}
+	}, false, 200, true)
 }
