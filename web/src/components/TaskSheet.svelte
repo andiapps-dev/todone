@@ -2,7 +2,7 @@
   import { autosize } from '../lib/autosize';
   import { releaseKeyboard } from '../lib/primekeyboard';
   import { app } from '../app.svelte';
-  import type { Task } from '../lib/engine';
+  import type { ReminderEntry, Task } from '../lib/engine';
   import { ago } from '../lib/activity';
   import { describeRepeat, WEEKDAYS } from '../lib/repeat';
   import { describeDay, describeWhen } from '../lib/when';
@@ -70,8 +70,17 @@
   const e = () => app.engine!;
   const entries = $derived.by(() => {
     app.version;
-    return e().reminderEntries(task.id);
+    return e().reminderEntriesShown(task.id);
   });
+  /** Who each reminder is for, when that matters: the task is somebody else's, or the reminder came from someone. */
+  function forLabel(r: ReminderEntry): { text: string; title: string } | null {
+    if (r.fromUser) return null; // said in its own words, "from …"
+    const name = r.forUser ? e().personLabel(r.forUser) : '';
+    if (r.forUser && !r.mine) return { text: `→ ${name}`, title: `Goes to ${name}, who has this task` };
+    // Said only where it is not obvious: the task is somebody else's and this one still comes to you. With the task
+    // yours or nobody's every reminder here is yours, however it got that way, so none is tagged.
+    return task.assignee && task.assignee !== e().userId ? { text: 'Only you', title: 'Comes to you, not to the person this task is given to' } : null;
+  }
   /** The list's categories, and the one this task is in (the task is the one given; its category can change under it). */
   const cats = $derived.by(() => {
     app.version;
@@ -284,16 +293,26 @@
       <div class="section-head"><h2>Reminders{entries.length > 0 ? ` · ${entries.length}` : ''}</h2></div>
       <div class="field-rows">
         {#each entries as r (r.id)}
+          {@const label = forLabel(r)}
           <div class="field-row rem-row" class:seen={r.at !== null && r.ackedFor === r.at}>
             <span class="field-icon" aria-hidden="true">🔔</span>
+            {#if r.fromUser && r.onDue}
+              <span class="rem-text rem-given">
+                {r.at ? describeWhen(r.at, app.nowMs) : `On the due day, ${clockLabel(r.onDue)}`}{r.repeat ? ` · ${describeRepeat(r.repeat, r.days)}` : ''}{r.at !== null && r.ackedFor === r.at ? ' · seen' : ''}
+                <span class="rem-from"> · from {e().personLabel(r.fromUser)}</span>
+              </span>
+            {:else}
             <button type="button" class="rem-text" aria-haspopup="dialog" title="Change this reminder" onclick={(ev) => (app.picker = { taskId: task.id, edit: r, at: ev.currentTarget.getBoundingClientRect() })}>
               {#if r.onDue}
                 {r.at ? describeWhen(r.at, app.nowMs) : `On the due day, ${clockLabel(r.onDue)}`}<span class="tag"> {r.at ? 'on the due day' : 'waiting for a due date'}</span>
               {:else if r.at}
                 {describeWhen(r.at, app.nowMs)}{r.repeat ? ` · ${describeRepeat(r.repeat, r.days)}` : ''}{r.repeat && r.tzMode !== 'follow' && r.tz ? ` · stays on ${r.tz}` : ''}
               {/if}{r.at !== null && r.ackedFor === r.at ? ' · seen' : ''}
+              {#if label}<span class="tag who" title={label.title}> {label.text}</span>{/if}
+              {#if r.fromUser}<span class="rem-from"> · from {e().personLabel(r.fromUser)}</span>{/if}
               <span class="rem-change" aria-hidden="true">Edit</span>
             </button>
+            {/if}
             <button type="button" class="icon-btn small danger" aria-label={`Remove the reminder${r.at ? ` for ${describeWhen(r.at, app.nowMs)}` : ''}`} title="Remove this reminder" onclick={() => app.run(() => e().removeReminder(r.id))}><Icon name="trash" size={18} /></button>
           </div>
         {:else}

@@ -78,9 +78,22 @@ func (s *Store) Subscriptions(ctx context.Context, userID string) ([]Subscriptio
 
 // ---- due reminders ----
 
+// recipientJoin adds rc.id: the person a reminder is delivered to. A reminder made for someone goes to them while they
+// are still the task's assignee; if the task is given to anyone else (or to no one) it falls back to the person who set
+// it, so a reminder is never lost because of a reassignment. Needs the reminder as e and its task as t.
+func recipientJoin() string {
+	return `CROSS JOIN LATERAL (SELECT CASE WHEN COALESCE(e.fields->'for_user'->>'value','') <> ''
+  AND e.fields->'for_user'->>'value' = t.fields->'assignee'->>'value' THEN (e.fields->'for_user'->>'value')::uuid ELSE e.owner_id END AS id) rc
+`
+}
+
 type DueReminder struct {
-	ID       string // the reminder entity id
-	OwnerID  string
+	ID      string // the reminder entity id
+	OwnerID string // who set it (it is theirs to edit and advance)
+	// RecipientID is who is told: the owner, or the person it was made for while they are the task's assignee.
+	RecipientID string
+	// FromName is who set it, when that is someone other than the person told ("" otherwise).
+	FromName string
 	TaskID   string
 	ListID   string
 	Title    string
@@ -107,18 +120,20 @@ type DueReminder struct {
 // A reminder set offline and synced after its time is due the moment it exists.
 func (s *Store) DueReminders(ctx context.Context, now time.Time) ([]DueReminder, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT e.id::text, e.owner_id::text, t.id::text, t.list_id::text,
+SELECT e.id::text, e.owner_id::text, rc.id::text,
+       COALESCE(CASE WHEN rc.id <> e.owner_id THEN (SELECT COALESCE(NULLIF(display_name,''), username) FROM users WHERE id = e.owner_id) END, ''),
+       t.id::text, t.list_id::text,
        COALESCE(t.fields->'title'->>'value',''), COALESCE(l.fields->'name'->>'value',''), COALESCE(pt.fields->'title'->>'value',''),
        COALESCE(t.fields->'due_date'->>'value',''), e.fields->'remind_at'->>'value',
        COALESCE(e.fields->'repeat'->>'value',''), COALESCE(e.fields->'tz'->>'value',''), COALESCE(e.fields->'repeat_days'->>'value','[]'), COALESCE(e.fields->'tz_mode'->>'value',''), COALESCE(e.fields->'wall'->>'value',''),
-       EXISTS (SELECT 1 FROM list_members rm WHERE rm.list_id = t.list_id AND rm.user_id = e.owner_id AND rm.role = 'viewer'),
+       EXISTS (SELECT 1 FROM list_members rm WHERE rm.list_id = t.list_id AND rm.user_id = rc.id AND rm.role = 'viewer'),
        COALESCE(us.push_enabled, true), COALESCE(us.quiet_start,''), COALESCE(us.quiet_end,''), COALESCE(us.tz,''), COALESCE(us.snooze_minutes, 10), COALESCE(us.nag_off, false), COALESCE(us.nag_minutes, 60)
 FROM entities e
 JOIN entities t ON t.type='task' AND t.id = (e.fields->'task_id'->>'value')::uuid
 LEFT JOIN entities l ON l.type='list' AND l.id = t.list_id
 LEFT JOIN entities pt ON pt.type='task' AND pt.id = (t.fields->'parent_id'->>'value')::uuid
-`+ancestorJoins()+`LEFT JOIN reminder_state st ON st.reminder_id = e.id
-LEFT JOIN user_settings us ON us.user_id = e.owner_id
+`+ancestorJoins()+recipientJoin()+`LEFT JOIN reminder_state st ON st.reminder_id = e.id
+LEFT JOIN user_settings us ON us.user_id = rc.id
 WHERE e.type='reminder'
   AND e.owner_id IS NOT NULL
   AND e.fields->'remind_at'->>'value' IS NOT NULL
@@ -133,8 +148,8 @@ WHERE e.type='reminder'
   -- A send that failed waits for its next try; an edited time is due at once.
   AND (st.attempt_for IS DISTINCT FROM (e.fields->'remind_at'->>'value') OR st.retry_at IS NULL OR st.retry_at <= $1)
   AND (e.fields->'acked_for'->>'value') IS DISTINCT FROM (e.fields->'remind_at'->>'value')
-  AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = e.owner_id)
-       OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = e.owner_id))
+  AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = rc.id)
+       OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = rc.id))
 ORDER BY CASE WHEN e.fields->'remind_at'->>'value' ~ $2 THEN (e.fields->'remind_at'->>'value')::timestamptz END
 LIMIT 200`, now, merge.TimestampPattern)
 	if err != nil {
@@ -145,7 +160,7 @@ LIMIT 200`, now, merge.TimestampPattern)
 	for rows.Next() {
 		var d DueReminder
 		var days string
-		if err := rows.Scan(&d.ID, &d.OwnerID, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.ParentTitle, &d.DueDate, &d.At, &d.Repeat, &d.TZ, &days, &d.Mode, &d.Wall, &d.ReadOnly, &d.Prefs.PushEnabled, &d.Prefs.QuietStart, &d.Prefs.QuietEnd, &d.Prefs.TZ, &d.Prefs.SnoozeMinutes, &d.Prefs.NagOff, &d.Prefs.NagMinutes); err != nil {
+		if err := rows.Scan(&d.ID, &d.OwnerID, &d.RecipientID, &d.FromName, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.ParentTitle, &d.DueDate, &d.At, &d.Repeat, &d.TZ, &days, &d.Mode, &d.Wall, &d.ReadOnly, &d.Prefs.PushEnabled, &d.Prefs.QuietStart, &d.Prefs.QuietEnd, &d.Prefs.TZ, &d.Prefs.SnoozeMinutes, &d.Prefs.NagOff, &d.Prefs.NagMinutes); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(days), &d.Days) // bad data just means "no named days"
@@ -194,12 +209,12 @@ type fieldInfo struct {
 	taskID string
 }
 
-// ownReminder loads a reminder owned by the user: its list, task and the stamp
+// ownReminder loads a reminder owned by the user, or made for them: its list, task and the stamp
 // of the field about to be replaced.
 func (s *Store) ownReminder(ctx context.Context, userID, reminderID string, field string) (fieldInfo, error) {
 	var raw []byte
 	var listID string
-	err := s.db.QueryRowContext(ctx, `SELECT list_id::text, fields FROM entities WHERE type='reminder' AND id=$1 AND owner_id=$2`, reminderID, userID).Scan(&listID, &raw)
+	err := s.db.QueryRowContext(ctx, `SELECT list_id::text, fields FROM entities WHERE type='reminder' AND id=$1 AND (owner_id=$2 OR fields->'for_user'->>'value' = $2::text)`, reminderID, userID).Scan(&listID, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fieldInfo{}, ErrNotFound
 	}

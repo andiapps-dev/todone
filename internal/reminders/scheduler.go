@@ -125,7 +125,7 @@ func (s *Scheduler) reminderPass(ctx context.Context) (int, error) {
 			finish(d)
 			continue
 		}
-		subs, err := s.Store.Subscriptions(ctx, d.OwnerID)
+		subs, err := s.Store.Subscriptions(ctx, d.RecipientID)
 		if err != nil {
 			failed = append(failed, fmt.Errorf("devices for reminder %s: %w", d.ID, err))
 			continue
@@ -135,6 +135,9 @@ func (s *Scheduler) reminderPass(ctx context.Context) (int, error) {
 			continue
 		}
 		body := d.ListName
+		if d.FromName != "" {
+			body = "from " + d.FromName + " · " + body
+		}
 		if d.ParentTitle != "" {
 			body += " › " + d.ParentTitle
 		}

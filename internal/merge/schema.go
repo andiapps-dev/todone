@@ -173,7 +173,11 @@ var Schemas = map[string]map[string]FieldSpec{
 		// when it moves a repeating reminder on: the occurrence that just fired.
 		"acked_for": {Validate: nullable(timestamp)},
 		"last_due":  {Validate: nullable(timestamp)},
-		"deleted":   {Validate: boolean},
+		// Whom it is for: someone else on the list who can work on it. It is delivered to them while they are the task's
+		// assignee, and to the person who set it otherwise (the person it is for is named here, the setter is the
+		// entity's owner). Null or absent is an ordinary reminder for the person who set it.
+		"for_user": {Validate: nullable(uuid)},
+		"deleted":  {Validate: boolean},
 	},
 	TypeListPref: {
 		"list_id":            {Immutable: true, Required: true, Validate: uuid},

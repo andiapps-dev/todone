@@ -91,7 +91,7 @@
     </div>
   {/snippet}
   {#if task}
-    <TaskRow {task} noReminder ontick={() => done(task.id)} canEdit={e().canEdit(task.listId)} canWork={e().canWork(task.listId)} draggable={false} from={`${it.listName}${it.path ? ` › ${it.path}` : ''}`} extra={when} below={buttons} rowClass={isDue ? 'reminder due' : 'reminder'} />
+    <TaskRow {task} noReminder ontick={() => done(task.id)} canEdit={e().canEdit(task.listId)} canWork={e().canWork(task.listId)} draggable={false} from={`${it.listName}${it.path ? ` › ${it.path}` : ''}${it.from ? ` · from ${it.from}` : ''}`} extra={when} below={buttons} rowClass={isDue ? 'reminder due' : 'reminder'} />
   {/if}
 {/snippet}
 

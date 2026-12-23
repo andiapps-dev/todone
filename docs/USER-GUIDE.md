@@ -35,6 +35,16 @@ finish it, and press and hold a task for more. This page covers the rest. The sa
 - Open a task and use **Attachments**: **Add file** (any kind of file, up to 25 MB), **Take photo** on a phone, or just paste or
   drag a file onto the open task on a computer. A task holds up to 5. Photos bigger than 2560 pixels are made smaller when added;
   the original is not kept. A 📎 on the row shows a task has files.
+- On an Android phone, **share** a photo or file from another app to ToDone and choose a new task or an existing one.
+- Tap a picture to open it in a viewer: zoom with **+** and **−** (or pinch or scroll), drag to move, and turn it left or right (the turn is saved for everyone). Arrows step through the task's other pictures.
+  Anything else downloads. Rename or remove a file from its row.
+- Opened files are kept on your device for a day and work offline. A file you add while offline is kept on the device and
+  uploaded when you are back, so it says "waiting to upload" until then.
+- Who can do what: owners and editors add and remove any file; **helpers** add files and remove only their own; **viewers**
+  can open files but not change them. The task's History says who added or removed a file, and its name. A deleted task
+  and its files stay in the Trash for 30 days and come back with it; once the Trash is emptied they are gone.
+- Your server's owner can switch files off or change the limits (see the self-hosting guide). On a script or the command
+  line, `todone attach`, `files`, `fetch` and `detach` do the same.
 - Tap a picture to open it: pinch, scroll or double-tap to zoom, drag to move, and **Turn** to rotate. Turning is saved and is the
   same for everyone on the list. PDFs open in the browser's viewer; other files download.
 - **Share to ToDone** (Android, after installing the web app): share a screenshot or file from any app and choose **New task** or
@@ -63,6 +73,23 @@ in the account menu shows who changed what.
 
 **Today** has what is due, overdue, or has a reminder today; **Upcoming** is the next 7 days. Open a task to add reminders, or press
 and hold it and choose **Remind me**. The bell at the top lists what is due.
+
+### Reminders on a shared list
+
+On a list with other people, a reminder can be for you or for whoever has the task.
+
+- **No one is asked** when the task is yours or nobody's. The reminder goes **with the task**: it is yours until someone is
+  given the task, then theirs, and it moves again each time the task is given to someone else. Take the task back, or
+  clear it, and it comes back to you.
+- **When the task is someone else's**, the popup asks **Remind: Me or their name**, starting on them. Choose their name and
+  it is theirs, and follows the task from then on. Choose **Me** and it stays yours whoever has the task.
+- **The person it is for** gets it on their own devices, with their own quiet hours and time zone, and it says who it is
+  from ("from Sam"). It is on their Reminders screen too. They can move it to a time that suits them, mark it seen, snooze
+  it or remove it; they cannot change who it is for or how it repeats. You see the new time, and when it is seen.
+- **In the task's details** a reminder going to someone else is tagged **→ Name**, and one that stays yours while the task
+  is someone else's is tagged **Only you**. When the task is yours or nobody's nothing is tagged.
+- A viewer can only remind themselves. When this was added, the reminders you had that were still to fire on a task given to someone else were pointed at that person; edit one and choose **Me** to take it back.
+- To send an existing reminder to someone, delete it and add it again for them.
 
 To be notified, turn reminders on in **Settings → This device** (iPhones need ToDone on the Home Screen first). If you don't tick a
 task off, the reminder repeats an hour later, up to 3 more times; change or turn that off in **Settings → Your day**, where you

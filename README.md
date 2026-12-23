@@ -42,7 +42,8 @@ It is a web app you install on your phone's Home Screen (iPhone and Android) or 
 - **Share with your family.** Give a list to someone as editor, helper or viewer. Assign tasks to people, filter by
   *Me* or by person, and see live changes without refreshing. Everyone has their own Inbox.
 - **Reminders that find you.** Push notifications with working *Got it* and *Snooze* buttons, a morning summary, quiet hours
-  and time zones, and an in-app Reminders view.
+  and time zones, and an in-app Reminders view. On a shared list a reminder goes with the task to whoever is given it.
+- **Files on tasks.** Attach photos and documents (up to 25 MB, five to a task) from the details, the camera, paste and drop, or the Android share sheet. Pictures open in a viewer, files work offline once opened, and the History says who added what.
 - **Works offline.** Everything is stored on the device and merged when you are back. Two people changing different
   things never collide; if they change the same thing, the loser goes to a conflict inbox. Nothing is lost silently.
 - **History and a Trash.** See who changed what and when, and bring back what was deleted.

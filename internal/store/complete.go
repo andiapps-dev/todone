@@ -214,7 +214,7 @@ func (s *Store) over(old map[string]merge.FieldState, kv map[string]json.RawMess
 	return out
 }
 
-// moveReminders carries a person's own reminders on a repeating task to its next turn: one set for "the due day"
+// moveReminders carries a person's own reminders (those they set for themselves, and those set for them) on a repeating task to its next turn: one set for "the due day"
 // follows the new date; another one-off moves on by as many days as the due date did. A repeating reminder keeps its
 // own schedule.
 func (s *Store) moveReminders(ctx context.Context, userID string, m move, loc *time.Location) ([]merge.Change, error) {
@@ -225,7 +225,8 @@ func (s *Store) moveReminders(ctx context.Context, userID string, m move, loc *t
 	}
 	shift := int(math.Round(next.Sub(was).Hours() / 24))
 	rows, err := s.db.QueryContext(ctx, `SELECT id::text, fields FROM entities
-WHERE type='reminder' AND owner_id=$1 AND fields->'task_id'->>'value' = $2
+WHERE type='reminder' AND fields->'task_id'->>'value' = $2
+  AND ((owner_id=$1 AND COALESCE(fields->'for_user'->>'value','') = '') OR fields->'for_user'->>'value' = $1::text)
   AND COALESCE((fields->'deleted'->>'value')::boolean, false) = false`, userID, m.taskID)
 	if err != nil {
 		return nil, err

@@ -213,8 +213,15 @@ A reminder is an entity (`type:"reminder"`, fields `task_id`, `remind_at` as an
 RFC 3339 instant, `repeat` (`""`, `daily`, `weekly`, `monthly`), `repeat_days` (weekdays 0-6 for weekly,
 1-31 or -1 for monthly), `tz`, `tz_mode` (`follow` or `fixed`), `wall` (`HH:MM`, for
 following reminders), `acked_for`,
-`last_due`, `deleted`) owned by the person who set it: other members of the list
-never receive it. A task can have any number (ids are random; older reminders
+`last_due`, `deleted`, and `for_user`, below) owned by the person who set it: other members of the list
+never receive it, except the one it names in `for_user`. `for_user` (a user id, or absent) says whom it is for. Another person who can work on the list (owner, editor or helper): they
+receive the row, are notified while they are the task's assignee, and may change `remind_at`, `acked_for` and `deleted` but
+not `for_user` or the repeat. The setter's own id means "whoever has this task": it is the setter's until the task has an
+assignee, and the server then writes the assignee's id into `for_user` (and again at every reassignment, deleted reminders
+included); a task given to nobody leaves it as it was and the setter is notified. Absent means the setter's alone, as every
+reminder was before 1.35.0 (the server's one-off at that version's first start set `for_user` on the live ones whose task was
+already given to someone else; `data-reminders-follow-assignee-1.35.0` in `schema_migrations`). A viewer may only create reminders with no `for_user`. The v1 REST reminder calls never set it.
+A task can have any number (ids are random; older reminders
 keep their derived id). The server moves a repeating reminder on after it fires
 (writing `remind_at` and `last_due`). A person's own list settings (pinned, archived, where new tasks go) are a similar
 personal entity, `type:"listpref"` (`list_id`, `pinned`, `archived`, `add_bottom`, `pins` (up to 50 task ids kept as shortcuts), `sort` (`manual`, `alpha`, `due` or `status`); it still accepts the old `color`, `icon`,

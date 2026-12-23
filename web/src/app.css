@@ -415,6 +415,8 @@ button.field-row:disabled { cursor: default; opacity: 0.6; }
 .minute-box { width: 64px; min-height: 40px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); color: var(--fg); text-align: center; font: inherit; }
 .ampm { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .rem-row.seen { color: var(--dim); }
+.rem-row .tag.who { background: var(--card); border: 1px solid var(--line); color: var(--dim); }
+.rem-row .rem-from { color: var(--dim); font-size: 0.8rem; }
 .rem-row .tag { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 99px; background: var(--accent-soft); font-size: 0.75rem; }
 .field-row.chips-row { display: block; padding: 10px 12px; }
 .rem-note { margin: 0 4px; }
@@ -880,6 +882,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
 .popup-head { display: flex; align-items: center; gap: 6px; min-height: 32px; padding-right: 36px; }
 .popup-head .actions-title { margin: 0; }
 .rem-popup { display: grid; gap: 12px; min-width: 0; }
+.rem-for { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rem-for .seg > button { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .when-list { display: grid; gap: 0; }
 .when-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .when-item:last-child { border-bottom: 0; }

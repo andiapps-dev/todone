@@ -490,3 +490,61 @@ func TestFaultsInTaskHistory(t *testing.T) {
 		}
 	}, false, 150, false)
 }
+
+// A reminder made for someone, then followed to the next person when the task changes hands, announced, snoozed and
+// repeated: every statement of those paths, failed in turn.
+func TestFaultsInRemindersForSomeone(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "reminders for someone", func() func(*Store) error {
+		w := newFaultWorld(t)
+		past := time.Now().UTC().Add(-time.Minute).Truncate(time.Second).Format(time.RFC3339)
+		mine, theirs := newID(), newID()
+		mustOK(t, push(t, w.s, w.owner,
+			w.d.change(merge.TypeTask, w.task, "assignee", w.helper.ID),
+			w.d.change(merge.TypeReminder, theirs, "task_id", w.task, "remind_at", past, "for_user", w.helper.ID, "tz", "UTC")))
+		return func(s *Store) error {
+			// made for someone (the checks on whom), and re-pointed when the task is given to the editor
+			if _, err := s.Push(ctx, w.owner.ID, []merge.Change{
+				w.d.change(merge.TypeReminder, mine, "task_id", w.task, "remind_at", past, "for_user", w.editor.ID, "tz", "UTC"),
+				w.d.change(merge.TypeTask, w.task, "assignee", w.editor.ID),
+			}); err != nil {
+				return err
+			}
+			if _, err := s.Pull(ctx, w.editor.ID, nil); err != nil {
+				return err
+			}
+			due, err := s.DueReminders(ctx, time.Now())
+			if err != nil {
+				return err
+			}
+			if _, err := s.DueNags(ctx, time.Now()); err != nil {
+				return err
+			}
+			if len(due) > 0 {
+				if err := s.SnoozeReminder(ctx, w.editor.ID, mine, time.Now().Add(time.Hour)); err != nil {
+					return err
+				}
+			}
+			_, err = s.Push(ctx, w.editor.ID, []merge.Change{w.d.change(merge.TypeReminder, mine, "acked_for", past)})
+			return err
+		}
+	}, false)
+}
+
+func TestFaultsInThePointExistingRemindersMigration(t *testing.T) {
+	requireDB(t)
+	sweepFaults(t, "reminders follow assignee", func() func(*Store) error {
+		w := newFaultWorld(t)
+		soon := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second).Format(time.RFC3339)
+		mustOK(t, push(t, w.s, w.owner,
+			w.d.change(merge.TypeTask, w.task, "assignee", w.editor.ID),
+			w.d.change(merge.TypeReminder, newID(), "task_id", w.task, "remind_at", soon, "tz", "UTC")))
+		if _, err := w.s.db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE name=$1`, ReminderFollowMarker); err != nil {
+			t.Fatal(err)
+		}
+		return func(s *Store) error {
+			_, err := s.RemindersFollowAssignee(ctx)
+			return err
+		}
+	}, true)
+}

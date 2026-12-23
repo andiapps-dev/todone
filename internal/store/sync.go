@@ -262,8 +262,19 @@ UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role IN ('edit
 			continue
 		}
 		if existing != nil && merge.Personal(c.Type) && entOwner != userID {
-			reject(res, "reminder belongs to someone else")
-			continue
+			// A reminder made for someone is theirs to answer: tick off, snooze, move or remove, but not to hand on.
+			if _, hands := c.Fields["for_user"]; c.Type != merge.TypeReminder || hands || mustString(existing.Fields["for_user"].Value) != userID {
+				reject(res, "reminder belongs to someone else")
+				continue
+			}
+		}
+		if c.Type == merge.TypeReminder {
+			if msg, err := s.reminderForRefusal(ctx, tx, role, userID, listID, c); err != nil {
+				return err
+			} else if msg != "" {
+				reject(res, "%s", msg)
+				continue
+			}
 		}
 
 		if c.Type == merge.TypeAttachment && existing != nil {
@@ -328,6 +339,16 @@ UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role IN ('edit
 			continue
 		}
 		res.OK = true
+		// A task given to a different person: what was made for the one who had it goes to the one who has it now.
+		if c.Type == merge.TypeTask && out.Changed {
+			if f, ok := out.Row.Fields["assignee"]; ok {
+				if who := mustString(f.Value); who != "" && who != prevAssignee {
+					if err := s.followAssignee(ctx, tx, userID, listID, c.ID, who, newVersion); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		// A task given to someone else: the value that won is a different person than before, and not the one pushing.
 		if c.Type == merge.TypeTask && out.Changed {
 			if f, ok := out.Row.Fields["assignee"]; ok {
@@ -395,6 +416,91 @@ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (entity_type,entity_id,field,lose
 	}
 	*assigned = append(*assigned, fresh...)
 	return nil
+}
+
+// followAssignee points the reminders that were made for someone at the person a task has just been given to, so a
+// reminder made for "whoever has this" goes on being theirs when the task changes hands. Every reminder that names a
+// person is moved, deleted ones too (so the new assignee's copy is brought up to date, not left as it was last time they
+// had the task), and one made by the new assignee for themselves is left naming them, which reads as their own. A task
+// given to no one moves nothing: such a reminder is delivered to whoever set it until the task has someone again.
+// Written with the server's clock after what it replaces, so it wins.
+func (s *Store) followAssignee(ctx context.Context, tx *sql.Tx, userID, listID, taskID, to string, rev int64) error {
+	rows, err := tx.QueryContext(ctx, `
+SELECT id::text, fields FROM entities
+WHERE type='reminder' AND list_id=$1 AND fields->'task_id'->>'value'=$2
+  AND COALESCE(fields->'for_user'->>'value','') <> '' AND fields->'for_user'->>'value' <> $3`, listID, taskID, to)
+	if err != nil {
+		return err
+	}
+	type item struct {
+		id     string
+		fields map[string]merge.FieldState
+	}
+	var items []item
+	for rows.Next() {
+		var it item
+		var raw []byte
+		if err := rows.Scan(&it.id, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := json.Unmarshal(raw, &it.fields); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, it)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, it := range items {
+		prev := string(it.fields["for_user"].Stamp)
+		it.fields["for_user"] = merge.FieldState{Value: jsonString(to), Stamp: merge.Stamp(s.stampAfter(prev)), Base: merge.Stamp(prev), By: userID}
+		raw, err := json.Marshal(it.fields)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE entities SET fields=$1, rev=$2 WHERE type='reminder' AND id=$3`, raw, rev, it.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// canWorkOn: the person owns the list or is an editor or helper on it (the ones a task can be given to, and a reminder
+// can be made for).
+func canWorkOn(ctx context.Context, tx *sql.Tx, listID, who string) (bool, error) {
+	var n int
+	if err := tx.QueryRowContext(ctx, `
+SELECT count(*) FROM (SELECT owner_id::text AS u FROM lists WHERE id=$1
+UNION SELECT user_id::text FROM list_members WHERE list_id=$1 AND role IN ('editor','helper')) m WHERE u=$2`, listID, who).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// reminderForRefusal checks whom a reminder is being made for: a person who can work on the list (the setter too, which
+// means "whoever has this task"), made by someone who can too (a viewer may only remind themselves, with no one named).
+func (s *Store) reminderForRefusal(ctx context.Context, tx *sql.Tx, role, userID, listID string, c merge.Change) (string, error) {
+	f, has := c.Fields["for_user"]
+	if !has || string(f.Value) == "null" {
+		return "", nil
+	}
+	who := mustString(f.Value)
+	// Naming oneself means "whoever has this task, and me until someone does": the same checks, so a viewer (who can be
+	// given no task) and someone no longer on the list cannot.
+	if role == "viewer" {
+		return "this list is read-only for you", nil
+	}
+	ok, err := canWorkOn(ctx, tx, listID, who)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "that person cannot work on this list", nil
+	}
+	return "", nil
 }
 
 // checkCreate enforces the structural rules that need other rows: the
@@ -623,7 +729,8 @@ WHERE m.list_id=$1 ORDER BY u.username`, li.ID)
 		// Reminders and list settings are personal: other members never receive them.
 		erows, err := tx.QueryContext(ctx, `
 SELECT type, id, rev, fields FROM entities
-WHERE list_id=$1 AND rev > $2 AND (type NOT IN ('reminder','listpref') OR owner_id = $3)
+WHERE list_id=$1 AND rev > $2 AND (type NOT IN ('reminder','listpref') OR owner_id = $3
+  OR (type = 'reminder' AND fields->'for_user'->>'value' = $3::text))
 ORDER BY rev, type, id`, li.ID, cursors[li.ID], userID)
 		if err != nil {
 			return out, err

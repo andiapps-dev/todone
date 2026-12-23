@@ -315,7 +315,7 @@ describe('what a device keeps of the files it has opened', () => {
   });
 
   it_('forgets it a day after it was last opened, and not before; opening a task keeps its files another day', async () => {
-    let now = Date.parse('2026-12-22T09:00:00Z');
+    let now = Date.now(); // the server refuses a device whose clock is far from its own, so a fixed date would stop working
     const { sam, task } = await shared();
     await sam.e.attach(task, text('one'));
     await sam.e.attach(task, text('two', 'two.txt'));
@@ -370,7 +370,7 @@ describe('what a device keeps of the files it has opened', () => {
 
 describe('emptying the Trash', () => {
   it_('empties a deleted task\u2019s attachments on this device too', async () => {
-    let now = Date.parse('2026-12-22T09:00:00Z');
+    let now = Date.now(); // the server refuses a device whose clock is far from its own, so a fixed date would stop working
     const { sam, task } = await shared();
     const mine = await device('ana', { nowMs: () => now });
     await mine.e.sync();

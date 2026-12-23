@@ -259,6 +259,7 @@ export const SCHEMAS: Record<string, Record<string, FieldSpec>> = {
     repeat_days: { validate: dayList }, // weekly: weekdays 0 (Sun) to 6; monthly: 1 to 31 or -1 for the last day // the person's time zone, so a daily 9:00 stays 9:00 across daylight saving
     acked_for: { validate: nullable(timestamp) }, // the occurrence the person has acknowledged
     last_due: { validate: nullable(timestamp) }, // written by the server: the occurrence that just fired
+    for_user: { validate: nullable(uuid) }, // whom it is for (someone else on the list); told while they are the task's assignee, else the person who set it
     deleted: { validate: boolean },
   },
   [TYPE_LISTPREF]: {

@@ -37,6 +37,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **Task actions…** (list menu, inside a task) | Edit task, Task menu | Opens the same actions as pressing and holding the task, for the task whose subtasks you are looking at. |
 | **This task: “X”** / **Subtasks of “X”** / **Whole list “Y”** (headings in the list menu inside a task) | Current, Level | The list menu is the list's, so inside a task it says which items act on that task, on its subtasks (adding, importing, the done tasks) and on the whole list. At the top of a list there are no such headings. |
 | **Undo** | | Takes back the last action: a deletion, clearing done tasks, or what a spoken sentence added. |
+| **→ Name** and **Only you** (tags on a reminder in a task's details) | Assigned to, Private, Mine | "→ Name": the reminder goes to that person, who has the task. "Only you": it stays yours while the task is someone else's. Nothing is said when the task is yours or nobody's. |
 | **Delete** a task or list, **Remove** a reminder or link | | Delete is for things with a name; remove is for something attached to a thing. |
 
 When adding a screen, name the menu item, the window title and the first heading identically.

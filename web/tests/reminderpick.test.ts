@@ -6,7 +6,7 @@ import { dueAt } from '../src/lib/when';
 const at = (day: string, clock: string) => dueAt(day, clock)!;
 const entry = (over: Partial<ReminderEntry>): ReminderEntry => {
   const when = over.at ?? at('2031-05-04', '09:00');
-  return { id: 'r', taskId: 't', at: when, atMs: Date.parse(when), repeat: '', days: [], tzMode: '', tz: '', ackedFor: null, lastDue: null, onDue: '', ...over };
+  return { id: 'r', taskId: 't', at: when, atMs: Date.parse(when), repeat: '', days: [], tzMode: '', tz: '', ackedFor: null, lastDue: null, onDue: '', forUser: null, fromUser: null, mine: true, ...over };
 };
 
 describe('the calendar', () => {

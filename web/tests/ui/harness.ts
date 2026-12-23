@@ -31,7 +31,7 @@ export async function boot(opts: { user?: { id: string; username: string; displa
   sessionStorage.clear();
   opts.before?.(); // set up anything the app reads while it starts (storage, the address)
 
-  const me = opts.user === undefined ? { id: `u${++seq}`, username: 'sam', displayName: 'Sam' } : opts.user;
+  const me = opts.user === undefined ? { id: `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`, username: 'sam', displayName: 'Sam' } : opts.user;
   const handlers = new Map<string, (body: unknown, method: string) => { status?: number; json?: unknown } | undefined>();
   const server: FakeServer = {
     calls: [],

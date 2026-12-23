@@ -164,8 +164,9 @@ const key = (type: string, id: string): string => `${type}/${id}`;
  *   6: 1.20's data migration (the server folded Look at later and Needs review into the Inbox for everyone), so every
  *      device takes the result in full rather than trusting what it holds.
  *   7: tasks gained `moved_from` (task history over a move).
+ *   8: 1.35's data migration (the server pointed existing reminders at the person who has the task), taken in full.
  */
-export const SCHEMA_EPOCH = 7;
+export const SCHEMA_EPOCH = 8;
 
 /** Whether a task is in the group at the top of its level. A finished one drops out until it is open again. */
 export const keptOnTop = (t: Task): boolean => t.onTop && !t.completed;
@@ -275,6 +276,12 @@ export interface ReminderEntry {
   lastDue: string | null;
   /** "On the due day": the clock time ("07:00") it fires at on the task's due date, or '' for an ordinary reminder. */
   onDue: string;
+  /** Whom it was made for (someone else on the list), or null for the person who set it. */
+  forUser: string | null;
+  /** Who set it, when someone else made it for this person (null for this person's own). */
+  fromUser: string | null;
+  /** Whether it is this person who is told: their own, or made for them while the task is theirs. */
+  mine: boolean;
 }
 
 /** One occurrence needing attention, for the Reminders screens. */
@@ -292,6 +299,8 @@ export interface ReminderItem {
   days: number[];
   /** A repeating reminder's earlier occurrence that fired and has not been acknowledged. */
   missed: boolean;
+  /** Who set it, when someone else made it for this person (their name); absent for their own. */
+  from?: string;
 }
 
 export const localZone = (): string => {
@@ -1517,6 +1526,7 @@ export class Engine {
     const creates: Change[] = [];
     const idMap = new Map<string, string>();
     const canAssign = new Set(this.assignable(toListId).map((p) => p.userId));
+    const keptAssignee = new Map<string, string>(); // new task id -> who it is still given to
     const copy = (t: Task, parent: string | null, position: string): string => {
       const id = crypto.randomUUID();
       idMap.set(t.id, id);
@@ -1540,7 +1550,10 @@ export class Engine {
       }
       if (t.lastDone) kv.push(['last_done', t.lastDone]);
       // Assigned to someone only if they can work on the list it is going to.
-      if (t.assignee && canAssign.has(t.assignee)) kv.push(['assignee', t.assignee]);
+      if (t.assignee && canAssign.has(t.assignee)) {
+        kv.push(['assignee', t.assignee]);
+        keptAssignee.set(id, t.assignee);
+      }
       creates.push(this.mk(TYPE_TASK, id, kv));
       return id;
     };
@@ -1556,7 +1569,8 @@ export class Engine {
     const newReminders: string[] = [];
     if (mode === 'move') {
       for (const old of oldIds) {
-        for (const r of this.reminderEntries(old)) {
+        // Their own, and the ones they made for someone else (which stay for that person if they still have the task).
+        for (const r of this.reminderRows(old).filter((x) => x.fromUser === null)) {
           oldReminders.push(r.id);
           if (!r.onDue && (!r.at || (r.ackedFor === r.at && !r.repeat))) continue; // nothing left to fire
           const id = crypto.randomUUID();
@@ -1565,6 +1579,11 @@ export class Engine {
           if (r.onDue) kv.push(['on_due', r.onDue], ['tz', localZone()]);
           if (r.repeat) kv.push(['repeat', r.repeat], ['tz', r.tz], ['tz_mode', r.tzMode]);
           if (r.days.length) kv.push(['repeat_days', r.days]);
+          if (r.forUser) {
+            const dest = keptAssignee.get(idMap.get(old)!) ?? null;
+            const fu = r.forUser === this.userId ? (dest && dest !== this.userId ? dest : this.reminderTarget(toListId, dest, null)) : dest === r.forUser ? r.forUser : null;
+            if (fu) kv.push(['for_user', fu]);
+          }
           const row = this.rows.get(key(TYPE_REMINDER, r.id));
           const wall = val<string>(row, 'wall', '');
           if (wall) kv.push(['wall', wall]);
@@ -1856,7 +1875,23 @@ export class Engine {
   }
 
   /** Give a task to someone on the list, or to nobody (null). */
-  setAssignee = (id: string, userId: string | null) => this.edit(id, [['assignee', userId]]);
+  /**
+   * Give a task to someone (or to nobody). The reminders this person made for whoever had it are pointed at the new
+   * person in the same step, as the server does when it hears of it, so the details say so at once rather than for a
+   * moment saying the reminder is only mine.
+   */
+  setAssignee(id: string, userId: string | null): void {
+    const t = this.task(id);
+    if (!t) throw new Error('unknown task');
+    this.requireFields(t.listId, ['assignee']);
+    const changes = [this.mk(TYPE_TASK, id, [['assignee', userId]])];
+    if (userId && userId !== t.assignee && userId !== this.userId) {
+      for (const r of this.reminderRows(id)) {
+        if (r.fromUser === null && r.forUser && r.forUser !== userId) changes.push(this.mk(TYPE_REMINDER, r.id, [['for_user', userId]]));
+      }
+    }
+    this.commit(changes, t.listId);
+  }
 
   setImportant = (id: string, on: boolean) => this.edit(id, [['important', on]]);
   /** Keep a task above the others at its level, for everyone on the list. Its own place is remembered. */
@@ -2061,7 +2096,7 @@ export class Engine {
   /** The reminders this person set for "the due day" on a task whose time is not what `due` says it should be. */
   private dueFits(taskId: string, due: string | null): { id: string; was: string | null; now: string | null }[] {
     const out: { id: string; was: string | null; now: string | null }[] = [];
-    for (const r of this.reminderEntries(taskId)) {
+    for (const r of this.reminderRows(taskId)) {
       if (!r.onDue) continue;
       const now = due ? dueAt(due, r.onDue) : null;
       if (now !== r.at) out.push({ id: r.id, was: r.at, now });
@@ -2300,12 +2335,28 @@ export class Engine {
     return this.userId;
   }
 
-  /** The reminders this person has on a task (not removed), soonest first. */
-  reminderEntries(taskId: string): ReminderEntry[] {
+  /**
+   * Whether a reminder is delivered to this person, the way the server decides it: one made for someone goes to them
+   * while they are the task's assignee, and to whoever set it otherwise (the task is someone else's, or nobody's); one
+   * made for no one goes to whoever set it. The server sends me only the ones I set or that were made for me, so a reminder
+   * I did not set is for me (and mine only while the task is mine).
+   */
+  private reminderIsMine(r: Row, taskId: string): boolean {
+    const forUser = val<string | null>(r, 'for_user', null) || null;
+    if (!forUser) return true;
+    const t = this.rows.get(key(TYPE_TASK, taskId));
+    const assignee = t ? val<string | null>(t, 'assignee', null) : null;
+    if (forUser === assignee) return forUser === this.userId;
+    return this.authorOf(r.fields['task_id']?.by) === this.userId;
+  }
+
+  /** Every reminder on a task this device holds (not removed), whoever it is for, soonest first. */
+  private reminderRows(taskId: string): ReminderEntry[] {
     const out: ReminderEntry[] = [];
     for (const r of this.rows.values()) {
       if (r.type !== TYPE_REMINDER || val(r, 'deleted', false) || val<string>(r, 'task_id', '') !== taskId) continue;
       const at = val<string | null>(r, 'remind_at', null);
+      const forUser = val<string | null>(r, 'for_user', null) || null;
       out.push({
         id: r.id,
         taskId,
@@ -2318,9 +2369,25 @@ export class Engine {
         ackedFor: val<string | null>(r, 'acked_for', null),
         lastDue: val<string | null>(r, 'last_due', null),
         onDue: val<string>(r, 'on_due', ''),
+        forUser,
+        fromUser: forUser !== null && forUser === this.userId && this.authorOf(r.fields['task_id']?.by) !== this.userId ? this.authorOf(r.fields['task_id']?.by) : null,
+        mine: this.reminderIsMine(r, taskId),
       });
     }
     return out.sort((a, b) => (a.atMs || Infinity) - (b.atMs || Infinity) || a.id.localeCompare(b.id));
+  }
+
+  /** The reminders this person is told about on a task (not removed), soonest first: what counts, fires and moves with the task. */
+  reminderEntries(taskId: string): ReminderEntry[] {
+    return this.reminderRows(taskId).filter((r) => r.mine);
+  }
+
+  /**
+   * What the task's details list: this person's reminders, and the ones they made for someone else. One someone else
+   * made for them is listed only while it is theirs (it is of no use to them once the task has moved on).
+   */
+  reminderEntriesShown(taskId: string): ReminderEntry[] {
+    return this.reminderRows(taskId).filter((r) => r.fromUser === null || r.mine);
   }
 
   /** The soonest reminder time on a task that the person has not acknowledged, or null. */
@@ -2334,6 +2401,20 @@ export class Engine {
     return this.reminderEntries(taskId).filter((r) => r.at && r.ackedFor !== r.at).length;
   }
 
+  /**
+   * Whom a new reminder is recorded as being for. Another person when it was made for them. Otherwise, while the task is
+   * nobody's or mine and the list has other people it could be given to, it is recorded as for me, which means "whoever
+   * has this task": it comes to me until someone does, then goes with the task. When the task is already someone
+   * else's a reminder with no one chosen is pinned to me (no name recorded), the same as every reminder before this.
+   */
+  private reminderTarget(listId: string, assignee: string | null, forUser: string | null): string | null {
+    const me = this.requireUser();
+    if (forUser && forUser !== me) return forUser;
+    if (assignee && assignee !== me) return null;
+    const people = this.assignable(listId);
+    return people.length > 1 && people.some((p) => p.userId === me) ? me : null;
+  }
+
   private taskForReminder(taskId: string): Task {
     const t = this.task(taskId);
     if (!t) throw new Error('unknown task');
@@ -2344,11 +2425,13 @@ export class Engine {
    * Add a reminder to a task. A task can have any number; each is its own record.
    * Anyone who can see a task may remind themselves of it, even on a view-only list.
    */
-  addReminder(taskId: string, atIso: string, repeat: Repeat = '', days: number[] = [], mode: 'follow' | 'fixed' = 'follow'): string {
+  addReminder(taskId: string, atIso: string, repeat: Repeat = '', days: number[] = [], mode: 'follow' | 'fixed' = 'follow', forUser: string | null = null): string {
     this.requireUser();
     const t = this.taskForReminder(taskId);
     const id = crypto.randomUUID();
     const kv: [string, unknown][] = [['task_id', taskId], ['remind_at', atIso]];
+    const target = this.reminderTarget(t.listId, t.assignee, forUser);
+    if (target) kv.push(['for_user', target]);
     if (repeat) {
       kv.push(['repeat', repeat], ['tz', localZone()], ['tz_mode', mode]);
       let chosen = repeat === 'weekly' || repeat === 'monthly' ? [...new Set(days)].sort((a, b) => a - b) : [];
@@ -2370,14 +2453,17 @@ export class Engine {
    * Add a reminder for "the due day" at a clock time ("07:00"): it fires on the task's due date and follows it when
    * that changes or the task repeats. The task needs a due date to count from.
    */
-  addDueReminder(taskId: string, clock: string): string {
+  addDueReminder(taskId: string, clock: string, forUser: string | null = null): string {
     this.requireUser();
     const t = this.taskForReminder(taskId);
     if (!t.due) throw new Error('a reminder for the due day needs a due date');
     const at = dueAt(t.due, clock);
     if (at === null) throw new Error('bad time');
     const id = crypto.randomUUID();
-    this.commit([this.mk(TYPE_REMINDER, id, [['task_id', taskId], ['remind_at', at], ['on_due', clock], ['tz', localZone()]])], t.listId);
+    const kv: [string, unknown][] = [['task_id', taskId], ['remind_at', at], ['on_due', clock], ['tz', localZone()]];
+    const target = this.reminderTarget(t.listId, t.assignee, forUser);
+    if (target) kv.push(['for_user', target]);
+    this.commit([this.mk(TYPE_REMINDER, id, kv)], t.listId);
     return id;
   }
 
@@ -2454,6 +2540,7 @@ export class Engine {
     for (const r of this.rows.values()) {
       if (r.type !== TYPE_REMINDER || val(r, 'deleted', false)) continue;
       const taskId = val<string>(r, 'task_id', '');
+      if (!this.reminderIsMine(r, taskId)) continue; // made for someone else, or no longer for this person
       const task = this.task(taskId);
       if (!task || task.completed || !this.isVisible(taskId)) continue; // deleted, or under a deleted task
       const listId = this.listOf.get(key(TYPE_TASK, taskId)) ?? '';
@@ -2463,10 +2550,12 @@ export class Engine {
       const repeat = val<Repeat>(r, 'repeat', '');
       const days = val<number[]>(r, 'repeat_days', []);
       const acked = val<string | null>(r, 'acked_for', null);
+      const setBy = val<string | null>(r, 'for_user', null) === this.userId ? this.authorOf(r.fields['task_id']?.by) : '';
+      const from = setBy && setBy !== this.userId ? this.personLabel(setBy) : '';
       const add = (at: string | null, missed: boolean) => {
         const atMs = at ? Date.parse(at) : NaN;
         if (!at || Number.isNaN(atMs) || acked === at) return;
-        out.push({ id: r.id, task, listName: val(list, 'name', ''), path, at, atMs, repeat, days, missed });
+        out.push({ id: r.id, task, listName: val(list, 'name', ''), path, at, atMs, repeat, days, missed, ...(from ? { from } : {}) });
       };
       add(val<string | null>(r, 'last_due', null), true);
       add(val<string | null>(r, 'remind_at', null), false);

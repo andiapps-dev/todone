@@ -155,7 +155,7 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" || only == "extras" || only == "move" || only == "devband" || only == "history" {
+	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" || only == "extras" || only == "move" || only == "devband" || only == "history" || only == "remindfor" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
@@ -170,6 +170,8 @@ func main() {
 			trashScenarios()
 		case "history":
 			historyScenarios()
+		case "remindfor":
+			remindForScenarios()
 		case "helper":
 			helperScenarios()
 		case "live":
@@ -661,6 +663,7 @@ func main() {
 	attachmentScenarios()
 	historyScenarios()
 	helperScenarios()
+	remindForScenarios()
 	meScenarios()
 	tapLinkScenarios()
 	devBandScenarios()

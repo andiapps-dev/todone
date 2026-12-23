@@ -78,17 +78,19 @@ func (s *Store) NagLater(ctx context.Context, reminderID, nagFor string, now tim
 // visible, the person still has access, and they have not acknowledged or moved the reminder since.
 func (s *Store) DueNags(ctx context.Context, now time.Time) ([]DueNag, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT e.id::text, e.owner_id::text, t.id::text, t.list_id::text,
+SELECT e.id::text, e.owner_id::text, rc.id::text,
+       COALESCE(CASE WHEN rc.id <> e.owner_id THEN (SELECT COALESCE(NULLIF(display_name,''), username) FROM users WHERE id = e.owner_id) END, ''),
+       t.id::text, t.list_id::text,
        COALESCE(t.fields->'title'->>'value',''), COALESCE(l.fields->'name'->>'value',''), COALESCE(pt.fields->'title'->>'value',''),
        COALESCE(t.fields->'due_date'->>'value',''), st.nag_for, st.nag_count, st.nag_started_at,
-       EXISTS (SELECT 1 FROM list_members rm WHERE rm.list_id = t.list_id AND rm.user_id = e.owner_id AND rm.role = 'viewer'),
+       EXISTS (SELECT 1 FROM list_members rm WHERE rm.list_id = t.list_id AND rm.user_id = rc.id AND rm.role = 'viewer'),
        COALESCE(us.push_enabled, true), COALESCE(us.quiet_start,''), COALESCE(us.quiet_end,''), COALESCE(us.tz,''), COALESCE(us.snooze_minutes, 10), COALESCE(us.nag_off, false), COALESCE(us.nag_minutes, 60)
 FROM reminder_state st
 JOIN entities e ON e.type='reminder' AND e.id = st.reminder_id
 JOIN entities t ON t.type='task' AND t.id = (e.fields->'task_id'->>'value')::uuid
 LEFT JOIN entities l ON l.type='list' AND l.id = t.list_id
 LEFT JOIN entities pt ON pt.type='task' AND pt.id = (t.fields->'parent_id'->>'value')::uuid
-`+ancestorJoins()+`LEFT JOIN user_settings us ON us.user_id = e.owner_id
+`+ancestorJoins()+recipientJoin()+`LEFT JOIN user_settings us ON us.user_id = rc.id
 WHERE st.nag_next_at IS NOT NULL AND st.nag_next_at <= $1 AND st.nag_for IS NOT NULL
   AND e.owner_id IS NOT NULL
   AND COALESCE((e.fields->'deleted'->>'value')::boolean, false) = false
@@ -99,8 +101,8 @@ WHERE st.nag_next_at IS NOT NULL AND st.nag_next_at <= $1 AND st.nag_for IS NOT 
   -- occurrence, and a repeating one that has moved on remembers the one that fired in last_due.
   AND (e.fields->'remind_at'->>'value' = st.nag_for OR e.fields->'last_due'->>'value' = st.nag_for)
   AND (e.fields->'acked_for'->>'value') IS DISTINCT FROM st.nag_for
-  AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = e.owner_id)
-       OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = e.owner_id))
+  AND (EXISTS (SELECT 1 FROM lists li WHERE li.id = t.list_id AND li.owner_id = rc.id)
+       OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = rc.id))
 ORDER BY st.nag_next_at
 LIMIT 200`, now)
 	if err != nil {
@@ -111,7 +113,7 @@ LIMIT 200`, now)
 	for rows.Next() {
 		var d DueNag
 		var started *time.Time
-		if err := rows.Scan(&d.ID, &d.OwnerID, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.ParentTitle, &d.DueDate, &d.At, &d.Sent, &started,
+		if err := rows.Scan(&d.ID, &d.OwnerID, &d.RecipientID, &d.FromName, &d.TaskID, &d.ListID, &d.Title, &d.ListName, &d.ParentTitle, &d.DueDate, &d.At, &d.Sent, &started,
 			&d.ReadOnly, &d.Prefs.PushEnabled, &d.Prefs.QuietStart, &d.Prefs.QuietEnd, &d.Prefs.TZ, &d.Prefs.SnoozeMinutes, &d.Prefs.NagOff, &d.Prefs.NagMinutes); err != nil {
 			return nil, err
 		}

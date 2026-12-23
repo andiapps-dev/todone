@@ -28,7 +28,7 @@
   const zoneName = localZone();
   // The repeat options stay folded until asked for; an existing repeating reminder opens with them showing.
   // svelte-ignore state_referenced_locally
-  let showRepeat = $state(!!edit?.repeat);
+  let showRepeat = $state(!!edit?.repeat && !edit?.fromUser);
   /** The common times are one tap; the hour and minute buttons are for any other. */
   // svelte-ignore state_referenced_locally
   let otherTime = $state(!COMMON_TIMES.includes(start.clock));
@@ -58,9 +58,10 @@
   </div>
   {#if otherTime}<TimePick value={clock} onpick={(c) => (clock = c)} />{/if}
 
+  {#if !edit?.fromUser}<!-- a reminder somebody else made for me keeps the way it repeats: only when it is can be moved -->
   <button type="button" class="fold-row" data-fold="repeat" aria-expanded={showRepeat} onclick={() => (showRepeat = !showRepeat)}>
     <span>Repeat{repeat ? `: ${REPEAT_LABELS[repeat]}` : ''}</span><span aria-hidden="true">{showRepeat ? '▾' : '▸'}</span>
-  </button>
+  </button>{/if}
   {#if showRepeat}<div class="repeat-more">
     <label class="every">Repeat
       <select aria-label="Repeat this reminder" bind:value={repeat} onchange={() => (days = [])}>

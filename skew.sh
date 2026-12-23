@@ -29,6 +29,16 @@ USERS="${USERS%% *}"
 case "$USERS" in *':-'*) USERS="${USERS#*:-}"; USERS="${USERS%%\}*}" ;; esac
 FILES=()
 while IFS= read -r f; do FILES+=("tests/${f#"$OLD/web/tests/"}"); done < <(grep -rl TODONE_TEST_BASE "$OLD/web/tests" | sort)
+# v1.34.0's attachments test gave a device a clock fixed on 2026-12-22. The server refuses a device whose clock is far from
+# its own, so from the day after, that file fails against ANY server (it is the old test that has gone stale, not a break
+# in this tree). It is left out only while the old file still has that date, so a release that carries the fix (1.35.0 on)
+# is run in full again without anyone remembering to put it back. A published tag cannot be edited.
+STALE="$OLD/web/tests/attachments.test.ts"
+if [ -f "$STALE" ] && grep -q "Date.parse('2026-12-22T09:00:00Z')" "$STALE"; then
+  echo "▸ leaving out $TAG's tests/attachments.test.ts: it uses a fixed date that has passed (fixed in later releases)"
+  kept=(); for f in "${FILES[@]}"; do [ "$f" = "tests/attachments.test.ts" ] || kept+=("$f"); done
+  FILES=("${kept[@]}")
+fi
 [ ${#FILES[@]} -gt 0 ] || { echo "no server-backed tests found in $TAG" >&2; exit 1; }
 echo "▸ running $TAG's ${#FILES[@]} server-backed test files against this tree's server"
 WEB_SRC="$OLD/web" TEST_USERS="$USERS" ./test-web.sh "${FILES[@]}"

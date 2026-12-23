@@ -129,6 +129,8 @@ class App {
   datePick: { title: string; value?: string; at?: DOMRect; onpick: (day: string) => void } | null = $state(null);
   /** The reminder popup: for which task, the reminder being changed (if any), and what it was opened from. */
   picker: { taskId: string; edit?: ReminderEntry; at?: DOMRect } | null = $state(null);
+  /** Whom the reminder being made in the picker is for: someone else's user id, or null for this person. Set by the popup. */
+  remindFor: string | null = $state(null);
   /** The history popup: of which task, and what it was opened from. */
   historyFor: { taskId: string; at?: DOMRect } | null = $state(null);
   /** The picture being looked at full screen, if any. */
@@ -490,12 +492,25 @@ class App {
    */
   remind(taskId: string, iso: string, repeat: Repeat = '', days: number[] = [], mode: 'follow' | 'fixed' = 'follow', replacing?: ReminderEntry): void {
     this.run(() => {
-      const others = this.engine!.reminderEntries(taskId).filter((r) => r.id !== replacing?.id);
+      if (replacing?.fromUser) return this.moveGivenReminder(replacing, iso);
+      const target = this.remindFor;
+      const others = this.engine!.reminderEntriesShown(taskId).filter((r) => r.id !== replacing?.id && r.fromUser === null && (r.forUser === this.engine!.userId ? null : (r.forUser ?? null)) === target);
       const when = describeWhen(iso, this.nowMs);
-      if (sameReminder(others, iso, repeat, days)) return this.say(`Already set · ${when}`);
-      const id = this.engine!.addReminder(taskId, iso, repeat, days, mode);
-      this.reminderSaved(taskId, id, when, replacing);
+      if (sameReminder(others, iso, repeat, days)) return this.say(`Already set${target ? ` for ${this.engine!.personLabel(target)}` : ''} · ${when}`);
+      const id = this.engine!.addReminder(taskId, iso, repeat, days, mode, target);
+      this.reminderSaved(taskId, id, when, replacing, target);
     });
+  }
+
+  /**
+   * A reminder somebody else made for this person: they can move it to when they can do it, but it stays that
+   * reminder, from that person (not a copy of their own), and keeps the way it repeats.
+   */
+  private moveGivenReminder(r: ReminderEntry, iso: string): void {
+    const was = r.at;
+    const when = describeWhen(iso, this.nowMs);
+    this.engine!.updateReminder(r.id, { at: iso });
+    this.say(`Reminder moved · ${when}`, () => this.run(() => was && this.engine!.updateReminder(r.id, { at: was })));
   }
 
   /** "On the due day" at this clock time, which then follows the due date. */
@@ -503,21 +518,22 @@ class App {
     this.run(() => {
       const due = this.engine!.task(taskId)?.due;
       if (!due) return;
+      const target = this.remindFor;
       const when = `${describeDay(due, this.today())} at ${clockLabel(clock)}`;
-      if (this.engine!.reminderEntries(taskId).some((r) => r.id !== replacing?.id && r.onDue === clock)) return this.say(`Already set · ${when}`);
-      const id = this.engine!.addDueReminder(taskId, clock);
-      this.reminderSaved(taskId, id, when, replacing);
+      if (this.engine!.reminderEntriesShown(taskId).some((r) => r.id !== replacing?.id && r.fromUser === null && (r.forUser ?? null) === target && r.onDue === clock)) return this.say(`Already set${target ? ` for ${this.engine!.personLabel(target)}` : ''} · ${when}`);
+      const id = this.engine!.addDueReminder(taskId, clock, target);
+      this.reminderSaved(taskId, id, when, replacing, target);
     });
   }
 
-  private reminderSaved(taskId: string, id: string, when: string, replaced?: ReminderEntry): void {
+  private reminderSaved(taskId: string, id: string, when: string, replaced?: ReminderEntry, target: string | null = null): void {
     if (replaced) this.engine!.removeReminder(replaced.id);
-    this.say(`Reminder ${replaced ? 'changed' : 'set'} · ${when}`, () =>
+    this.say(`Reminder ${replaced ? 'changed' : 'set'}${target ? ` for ${this.engine!.personLabel(target)}` : ''} · ${when}`, () =>
       this.run(() => {
         this.engine!.removeReminder(id);
         if (!replaced) return;
-        if (replaced.onDue) this.engine!.addDueReminder(taskId, replaced.onDue);
-        else if (replaced.at) this.engine!.addReminder(taskId, replaced.at, replaced.repeat, replaced.days, replaced.tzMode === 'fixed' ? 'fixed' : 'follow');
+        if (replaced.onDue) this.engine!.addDueReminder(taskId, replaced.onDue, replaced.forUser);
+        else if (replaced.at) this.engine!.addReminder(taskId, replaced.at, replaced.repeat, replaced.days, replaced.tzMode === 'fixed' ? 'fixed' : 'follow', replaced.forUser);
       }),
     );
   }

@@ -236,6 +236,14 @@ func main() {
 		slog.Info("ensure inboxes", "made", n)
 	}
 
+	// 1.35.0: a reminder now means "whoever has this task"; the ones set before that on tasks already given to someone
+	// else are pointed at that person, once, for everyone. Retried at the next start if it did not finish.
+	if r, err := st.RemindersFollowAssignee(context.Background()); err != nil {
+		slog.Error("reminders follow assignee", "err", err, "found", r.Found, "changed", r.Changed, "failed", r.Failed)
+	} else if r.Done {
+		slog.Info("reminders follow assignee", "found", r.Found, "changed", r.Changed)
+	}
+
 	// A read-only look at how everyone's tasks nest, so a change to the nesting rules shows up in the log on the
 	// first start after it (and anything odd in real data is noticed rather than assumed away).
 	if a, err := st.AuditStructure(context.Background()); err != nil {
