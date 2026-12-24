@@ -175,9 +175,11 @@ no longer called by a workflow, or if a new script is called by nothing.
 | Release rehearsal (Android build, notes) | monthly, and by hand before a release |
 
 `./check.sh --ci-like` also runs what only CI used to: the last release's web app against this server, an upgrade from
-it, and one random-order run (`TAGS_REPO` names a repository that has the release tags). `./audit.sh` (in `check.sh`) runs the
+it, one random-order run (`TAGS_REPO` names a repository that has the release tags) and `compose.sh`, CI's "the compose setup starts" step on a clean copy of the committed tree (the commands are read from `ci.yml`; only amd64, CI also builds arm64). `./audit.sh` (in `check.sh`) runs the
 same vulnerability checks as the Security workflow, because those depend on today's advisory list: the same commit can
 pass one day and fail the next.
+
+**A pass here must be a pass on GitHub.** `release.sh dev` runs `check.sh --ci-like` and `safari.sh`, and writes `coverage/.release-dev-ok` (the committed tree's hash) only when all of it passed; `github-push.sh` refuses to publish a tree that has no such stamp (`SKIP_RELEASE_CHECK=1` overrides). `coverage.sh` compares totals to two decimals, and `check.sh` asks for `COVERAGE_HEADROOM=0.1` points above the floor in `coverage.min`, because the same tests land a few hundredths lower on GitHub; an earlier version rounded to one decimal, so 95.97% passed here as "96.0" and failed there as 95.9 (the 1.35.0 images were not built because of it).
 
 Gaps to know about: CI cannot stop a push to `main` that fails (the rulesets forbid force-pushes and deleting `main` and moving release tags, but do not require the checks, so a red
 run is only visible, though it does stop the release); a scheduled workflow stops if the repository is inactive for 60 days

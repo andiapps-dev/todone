@@ -16,6 +16,7 @@
   import type { SortMode, Task } from '../lib/engine';
   import BulkAdd from './BulkAdd.svelte';
   import ImportOutline from './ImportOutline.svelte';
+  import MealieImport from './MealieImport.svelte';
   import Composer from './Composer.svelte';
   import { releaseKeyboard } from '../lib/primekeyboard';
   import SelectBar from './SelectBar.svelte';
@@ -375,6 +376,8 @@
   let showLook = $state(false);
   let bulk = $state<{ text: string; bottom?: boolean } | null>(null);
   let showImport = $state(false);
+  /** What the Import sheet is importing from (the choice only exists when a Mealie is connected). */
+  let importFrom = $state<'checklist' | 'mealie'>('checklist');
   let renaming = $state(false);
   let renameText = $state('');
 
@@ -552,7 +555,7 @@
             {#if view.canEdit}
               {#if !zoom}<hr />{/if}
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '', bottom: addBottom }; }}><Icon name="addmany" />Add several…</button>{/if}
-              {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}><Icon name="import" />{zoom ? 'Import here…' : 'Import a checklist…'}</button>{/if}
+              {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}><Icon name="import" />{app.user?.mealie ? (zoom ? 'Import here…' : 'Import…') : zoom ? 'Import here…' : 'Import a checklist…'}</button>{/if}
               {#if pickable.length > 1 && !app.selecting}<button role="menuitem" onclick={() => { close(); app.startSelect(); }}><Icon name="checksquare" />Select tasks</button>{/if}
             {/if}
             <!-- Check all, Uncheck all and Move done reach every task here, so they wait for everything to be showing. -->
@@ -734,7 +737,19 @@
   {/if}
 
   {#if showImport}
-    <Sheet title="Import a checklist" onclose={() => (showImport = false)}><ImportOutline assignee={view.addFor} listId={id} listName={view.name} under={zoom ? { id: zoom.id, title: zoom.title } : null} onclose={() => (showImport = false)} /></Sheet>
+    <Sheet title={app.user?.mealie ? 'Import' : 'Import a checklist'} onclose={() => { showImport = false; importFrom = 'checklist'; }}>
+      {#if app.user?.mealie}
+        <div class="import-source" role="group" aria-label="Import from">
+          <button class="btn small" class:primary={importFrom === 'checklist'} aria-pressed={importFrom === 'checklist'} onclick={() => (importFrom = 'checklist')}>Checklist or file</button>
+          <button class="btn small" class:primary={importFrom === 'mealie'} aria-pressed={importFrom === 'mealie'} onclick={() => (importFrom = 'mealie')}>Recipe from Mealie</button>
+        </div>
+      {/if}
+      {#if importFrom === 'mealie' && app.user?.mealie}
+        <MealieImport assignee={view.addFor} listId={id} listName={view.name} under={zoom ? { id: zoom.id, title: zoom.title } : null} onclose={() => { showImport = false; importFrom = 'checklist'; }} />
+      {:else}
+        <ImportOutline assignee={view.addFor} listId={id} listName={view.name} under={zoom ? { id: zoom.id, title: zoom.title } : null} onclose={() => { showImport = false; importFrom = 'checklist'; }} />
+      {/if}
+    </Sheet>
   {/if}
 
 

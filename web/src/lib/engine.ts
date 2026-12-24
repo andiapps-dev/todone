@@ -1346,7 +1346,7 @@ export class Engine {
     }
     const ids: string[] = [];
     const add = (node: OutlineNode, parent: string | null): void => {
-      const id = this.addTask(listId, node.title, { parent, assignee });
+      const id = this.addTask(listId, node.title, { parent, assignee, url: node.url });
       if (!id) return; // could not be placed: what hangs below it cannot be either
       ids.push(id);
       for (const child of [...node.children].reverse()) add(child, id); // last first, as below

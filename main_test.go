@@ -170,3 +170,21 @@ func TestAttachmentSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestMealieSettings(t *testing.T) {
+	if c, err := mealieSettings(settings(nil)); c != nil || err != nil {
+		t.Fatalf("with nothing set the feature is off, quietly: %v %v", c, err)
+	}
+	if c, err := mealieSettings(settings(map[string]string{"MEALIE_URL": "https://mealie.example.com", "MEALIE_TOKEN": "t"})); c == nil || err != nil {
+		t.Fatalf("both set: %v %v", c, err)
+	}
+	for _, bad := range []map[string]string{
+		{"MEALIE_URL": "https://mealie.example.com"}, // a token forgotten
+		{"MEALIE_TOKEN": "t"},                        // an address forgotten
+		{"MEALIE_URL": "not a url", "MEALIE_TOKEN": "t"},
+	} {
+		if _, err := mealieSettings(settings(bad)); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+}

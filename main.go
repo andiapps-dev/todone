@@ -24,6 +24,7 @@ import (
 	"todone-web-api/internal/attach"
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/envguard"
+	"todone-web-api/internal/mealie"
 	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
 	"todone-web-api/internal/version"
@@ -111,6 +112,19 @@ const defaultAttachmentsDir = "/data/attachments"
 // ATTACHMENT_MAX_MB (25) and ATTACHMENT_MAX_PER_TASK (5). With ATTACHMENTS=off, or with no ATTACHMENTS_DIR when the
 // default folder cannot be written to (a server with no volume), attachments are simply off and note says so, so an
 // existing install keeps starting. A folder that was asked for and cannot be used is an error.
+// mealieSettings connects to a Mealie when MEALIE_URL and MEALIE_TOKEN are both given (the token is a Mealie user's API
+// token, from that user's profile). With neither, the feature is simply off; with only one, that is a mistake worth stopping for.
+func mealieSettings(get func(string) string) (*mealie.Client, error) {
+	url, token := get("MEALIE_URL"), get("MEALIE_TOKEN")
+	if url == "" && token == "" {
+		return nil, nil
+	}
+	if url == "" || token == "" {
+		return nil, errors.New("MEALIE_URL and MEALIE_TOKEN go together: set both, or neither")
+	}
+	return mealie.New(url, token)
+}
+
 func attachmentSettings(get func(string) string) (settings store.AttachmentSettings, note string, err error) {
 	if get("ATTACHMENTS") == "off" {
 		return settings, "attachments are switched off (ATTACHMENTS=off)", nil
@@ -319,6 +333,15 @@ func main() {
 	}
 
 	srv.SetDev(isDev)
+	mc, err := mealieSettings(os.Getenv)
+	if err != nil {
+		slog.Error("settings", "err", err)
+		os.Exit(1)
+	}
+	if mc != nil {
+		slog.Info("mealie import on", "url", os.Getenv("MEALIE_URL"))
+	}
+	srv.SetMealie(mc)
 	pages, _ := fs.Sub(staticFS, "static")
 	srv.SetPages(pages)
 	srv.SetChangelog(changelog)

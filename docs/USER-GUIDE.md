@@ -10,7 +10,8 @@ finish it, and press and hold a task for more. This page covers the rest. The sa
 - Say when in plain words: "Call mom tomorrow at 9am", "Bins every Tuesday", "Pay rent next month", "Trash every other Tuesday",
   "Dentist on 3 Dec 2027", "Remind me to call mom Friday". A preview shows what was understood; **Keep as typed** leaves your
   words alone.
-- For many at once, use the list's **⋯** menu: **Add several…** or **Import a checklist…**. Pasting several lines works too.
+- For many at once, use the list's **⋯** menu: **Add several…** or **Import a checklist…** (**Import…** when your server is connected to Mealie: one sheet, with a choice of *Checklist or file* or *Recipe from Mealie*). Pasting several lines works too.
+- **Recipes from Mealie.** If whoever runs your server has connected one, the list's **⋯ → Import…** has a **Recipe from Mealie** choice: type part of a recipe's name, tap the recipe, and its ingredients come up ticked. Untick what you already have and tap **Import**. The recipe is added as one task (tap its link to open the recipe in Mealie) with the ingredients as its subtasks, so they tick off in the shop and the whole recipe can be removed at once. **Undo** takes it all back. **Back** returns to the search; nothing is added until you tap Import.
 - **By voice**, tap the microphone beside the box. Start with "Add", then what, then where: "Add milk, eggs and bread to groceries",
   "Add milk to shoprite groceries" (under the task Shoprite), "Add call mom on friday at 9 AM". With no list named it goes to
   the list you are in, or to **Inbox**. If it isn't sure, it files it under **To review** in your Inbox rather than guess. The

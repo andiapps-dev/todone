@@ -48,6 +48,9 @@ services:
       # Files attached to tasks are kept on the "files" volume below. ATTACHMENT_MAX_MB (25) and ATTACHMENT_MAX_PER_TASK (5)
       # change the limits; ATTACHMENTS=off switches the feature off.
       ATTACHMENTS_DIR: /data/attachments
+      # Optional: import a recipe's ingredients from Mealie. Set both, or neither (see docs/SELF-HOSTING.md).
+      MEALIE_URL: ${MEALIE_URL:-}
+      MEALIE_TOKEN: ${MEALIE_TOKEN:-}
     volumes:
       - files:/data/attachments
     read_only: true

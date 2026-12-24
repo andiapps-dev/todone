@@ -22,6 +22,7 @@ import (
 
 	"todone-web-api/internal/auth"
 	"todone-web-api/internal/devskin"
+	"todone-web-api/internal/mealie"
 	"todone-web-api/internal/merge"
 	"todone-web-api/internal/reminders"
 	"todone-web-api/internal/store"
@@ -53,6 +54,7 @@ type Server struct {
 	changelog string
 	app       fs.FS // optional built PWA, served at /
 	pcfg      *pushState
+	mealie    *mealie.Client // nil when this server is not connected to a Mealie
 	// httpsSite: the public URL is https, so browsers are told never to use http.
 	httpsSite bool
 	// dev: this is the dev instance, so the app is served with its own name and red icons (see devskin).
@@ -169,6 +171,9 @@ func (s *Server) Handler() http.Handler {
 	api("PUT /api/lists/{id}/blobs/{sha}/thumb", s.thumbPut)
 	api("GET /api/lists/{id}/attachments/{att}", s.attachmentGet)
 	api("GET /api/lists/{id}/attachments/{att}/thumb", s.thumbGet)
+	api("GET /api/mealie/recipes", s.mealieSearch)
+	api("GET /api/mealie/recipes/{slug}", s.mealieRecipe)
+	api("GET /api/mealie/images/{id}", s.mealieImage)
 	api("GET /api/me/avatar", s.avatarGet)
 	api("PUT /api/me/avatar", s.avatarPut)
 	api("DELETE /api/me/avatar", s.avatarDelete)
@@ -482,7 +487,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		Local bool `json:"local,omitempty"`
 		// Attachments is what files on tasks may be like, and is absent when this server keeps none.
 		Attachments *attachmentsConfig `json:"attachments,omitempty"`
-	}{auth.User(r.Context()), s.auth.IsLocal(), s.attachmentsConfig()})
+		// Mealie is true when recipes can be imported from a Mealie this server is connected to.
+		Mealie bool `json:"mealie,omitempty"`
+	}{auth.User(r.Context()), s.auth.IsLocal(), s.attachmentsConfig(), s.mealie != nil})
 }
 
 type pushReq struct {

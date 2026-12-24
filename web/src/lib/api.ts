@@ -156,6 +156,29 @@ export interface Me {
   local?: boolean;
   /** What files on tasks may be like; absent when this server keeps none (the app then offers no way to attach one). */
   attachments?: AttachmentLimits;
+  /** This server is connected to a Mealie, so recipes can be imported; absent when it is not. */
+  mealie?: boolean;
+}
+
+/** A recipe in Mealie's search. */
+export interface MealieRecipe {
+  id: string;
+  slug: string;
+  name: string;
+  time?: string;
+  /** It has a picture (at mealieImage(id)). */
+  image: boolean;
+}
+
+/** A recipe with the lines to buy, and the address of its page in Mealie. */
+export interface MealieDetail {
+  id: string;
+  slug: string;
+  name: string;
+  url: string;
+  servings?: number;
+  image: boolean;
+  ingredients: string[];
 }
 
 export interface AttachmentLimits {
@@ -286,6 +309,30 @@ export class Api {
     if (!res.ok) throw new HttpError(res.status, res.status === 404 ? 'that file is not available' : `could not get the file (${res.status})`);
     return res.blob();
   }
+  /** Recipes in Mealie matching some words, best first. The server speaks to Mealie; the access token never reaches this device. */
+  async mealieSearch(q: string): Promise<MealieRecipe[]> {
+    return (await this.mealieGet<{ recipes: MealieRecipe[] }>(`/api/mealie/recipes?q=${encodeURIComponent(q)}`)).recipes;
+  }
+  mealieRecipe = (slug: string) => this.mealieGet<MealieDetail>(`/api/mealie/recipes/${encodeURIComponent(slug)}`);
+  /** Where a recipe's small picture is (served by this site, as the page may only load images from here). */
+  mealieImage = (id: string): string => `${this.base}/api/mealie/images/${encodeURIComponent(id)}`;
+
+  /** A read from Mealie through the server. A failure carries the server's own plain words ("Mealie could not be reached"). */
+  private async mealieGet<T>(path: string): Promise<T> {
+    let res: Response;
+    try {
+      res = await this.raw(path);
+    } catch (e) {
+      throw new NetworkError((e as Error).message || 'network error');
+    }
+    if (res.status === 401) throw new AuthError();
+    if (!res.ok) {
+      const said = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? '';
+      throw new HttpError(res.status, said || `Mealie did not answer (${res.status})`);
+    }
+    return (await res.json()) as T;
+  }
+
   /** Keep a JPEG as the person's picture; returns who they now are (with the picture's new version). */
   async setAvatar(jpeg: Blob): Promise<Me> {
     let res: Response;

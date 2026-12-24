@@ -157,6 +157,7 @@ Anyone who can open a task can be handed a file by its owner, so a file is treat
   refused, and nothing is left behind), so a file cannot be swapped for a different one later. Two people attaching the
   same bytes share one copy, which is not visible to either; a file is only reachable through a row in a list the asker
   belongs to, never by its hash.
+- **Mealie import.** Only when `MEALIE_URL` and `MEALIE_TOKEN` are set. The server alone talks to Mealie, to the one configured address, read-only. The token is never sent to a browser, and is not sent anywhere a redirect points (redirects are not followed). A recipe name or picture id from the app is checked against Mealie's own shapes before it goes into a request path, so a person cannot steer a request elsewhere. Pictures are passed on only when Mealie says they are `image/webp` and are served with `nosniff`. Every request counts against the person's request allowance, so a signed-in person cannot use ToDone to flood Mealie. Mealie's own error text is never shown, only a plain message.
 - **Limits.** Per-file size (`ATTACHMENT_MAX_MB`) and files per task (`ATTACHMENT_MAX_PER_TASK`) are enforced by the server;
   a client that skips its own checks is refused. Uploads are streamed to disk, not held in memory. There is no per-person
   quota yet.

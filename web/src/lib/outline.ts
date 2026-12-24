@@ -14,6 +14,8 @@ export interface OutlineNode {
   title: string;
   done: boolean;
   children: OutlineNode[];
+  /** A link the task carries (a recipe imported from Mealie opens its page in Mealie). */
+  url?: string;
 }
 
 export interface Outline {

@@ -38,7 +38,7 @@ go_report() {
   awk 'NR>1 { split($1,a,":"); p=a[1]; sub(/\/[^\/]*$/,"",p); sub(/^todone-web-api\/?/,"",p); if(p=="")p="(root)"
              st[p]+=$2; if($3>0) cv[p]+=$2; ts+=$2; if($3>0) tc+=$2 }
        END { for (p in st) printf "  %-26s %5.1f%%  (%d of %d statements)\n", p, 100*cv[p]/st[p], cv[p], st[p]
-             printf "TOTAL %.1f\n", 100*tc/ts }' coverage/go.out | sort
+             printf "TOTAL %.2f\n", 100*tc/ts }' coverage/go.out | sort
 }
 
 web_report() {
@@ -58,11 +58,16 @@ for k in sorted(rows):
     c, t, bc, bt = rows[k]
     print(f"  {k:<26} {100*c/max(t,1):5.1f}%  ({c} of {t} statements, branches {100*bc/max(bt,1):.0f}%)")
 t = d['total']
-print(f"TOTAL {t['statements']['pct']:.1f}  branches {t['branches']['pct']:.1f}")
+print(f"TOTAL {t['statements']['pct']:.2f}  branches {t['branches']['pct']:.1f}")
 PY
 }
 
 floor() { grep -E "^$1=" coverage.min | cut -d= -f2; }
+# What a total must beat: the floor in coverage.min, plus COVERAGE_HEADROOM points. CI uses the floor alone (the total is
+# compared to two decimals: an earlier version rounded to one, so 95.95 to 95.99 passed here as "96.0" and failed on GitHub,
+# where the same tests land a few hundredths lower, a few paths depending on the machine). check.sh asks for 0.1 more, so
+# a tree that passes there passes on GitHub.
+need() { awk -v f="$(floor "$1")" -v h="${COVERAGE_HEADROOM:-0}" 'BEGIN{print f+h}'; }
 
 out=coverage/summary.txt
 {
@@ -72,14 +77,14 @@ out=coverage/summary.txt
     go_out=$(go_report); echo "$go_out" | grep -v '^TOTAL'
     gt=$(echo "$go_out" | awk '/^TOTAL/{print $2}')
     echo "  ----"; echo "  Server total: ${gt}%   (floor $(floor GO)%)"
-    awk -v a="$gt" -v b="$(floor GO)" 'BEGIN{exit !(a+0 < b+0)}' && { echo "  BELOW THE FLOOR"; echo 1 >coverage/.fail; } || true
+    awk -v a="$gt" -v b="$(need GO)" 'BEGIN{exit !(a+0 < b+0)}' && { echo "  BELOW THE FLOOR (needs $(need GO)%)"; echo 1 >coverage/.fail; } || true
   fi
   if [ "$what" = all ] || [ "$what" = web ]; then
     echo; echo "Web client (unit tests), statements:"
     web_out=$(web_report); echo "$web_out" | grep -v '^TOTAL'
     wt=$(echo "$web_out" | awk '/^TOTAL/{print $2}')
     echo "  ----"; echo "  Web total: ${wt}%   (floor $(floor WEB)%)"
-    awk -v a="$wt" -v b="$(floor WEB)" 'BEGIN{exit !(a+0 < b+0)}' && { echo "  BELOW THE FLOOR"; echo 1 >coverage/.fail; } || true
+    awk -v a="$wt" -v b="$(need WEB)" 'BEGIN{exit !(a+0 < b+0)}' && { echo "  BELOW THE FLOOR (needs $(need WEB)%)"; echo 1 >coverage/.fail; } || true
   fi
 } | tee "$out"
 if [ -f coverage/.fail ]; then rm coverage/.fail; exit 1; fi

@@ -66,6 +66,8 @@ biggest a single file may be), `ATTACHMENT_MAX_PER_TASK` (default 5) and `ATTACH
 set on the `app` service. Push reminders need no setup: the server makes its own keys
 on first start and keeps them in the database (never change them: every phone's subscription is tied to them).
 
+**Mealie (optional).** To import a recipe's ingredients from [Mealie](https://mealie.io), set `MEALIE_URL` (like `https://mealie.example.com`) and `MEALIE_TOKEN` on the `app` service, both or neither. Make the token in Mealie under a user's profile, **API Tokens**; it is read-only in use (ToDone only searches and reads recipes) and sees what that user sees, so a dedicated user is tidy. The token stays on the server, which also passes on the recipe pictures. Leave both unset and the feature does not appear.
+
 ## Signing in through an identity provider instead
 
 The compose file runs `AUTH_MODE=local`. To let an OIDC provider (Authelia, Keycloak, Authentik and so on) decide who

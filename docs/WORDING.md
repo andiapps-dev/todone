@@ -18,6 +18,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **All tasks** (first step of the trail) | All tasks | The top of the list, as the list menu's name for it; the list's own name is already in the bar above. |
 | **Add under “Party”** (add bar inside a task) | Add under | Says where a new task will go (the bottom of its subtasks; at the top of a list a new task goes first). |
 | **counting every level** | in all, total | "2 of 8 done, counting every level": says what the number covers. |
+| **Import…** (when a Mealie is connected: the sheet then has **Checklist or file** and **Recipe from Mealie**) |  | One Import sheet, not a menu of separate ones. |
 | **Import a checklist…** / **Import here…** (menu item; “here” inside a task) and **Import into “List”** / **Import under “Task”** (heading) | Import from Markdown, Paste outline | It takes Markdown or plain indented text, and only ever goes into an existing list. |
 | **Where shared things go** (the section heading), **Ask me which list each time**, **Save straight to a list** | Default list, Quick save, Auto-save | It is where a share goes, not a list's property. The phone and the extension use the same words. |
 | **Overdue**, **Today**, **Upcoming** (views), **Reschedule** (the menu that moves every overdue task to a day) | Late, Past due, Calendar | Overdue is a section of Today (counted with it on the home page); Upcoming is the next 7 days, day by day. |

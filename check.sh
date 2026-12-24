@@ -5,7 +5,8 @@
 #
 #   ./check.sh             what a release needs, in about five minutes
 #   ./check.sh --ci-like   also what only CI ran before: the last release's web app against this server (skew.sh), an upgrade
-#                          from it (upgrade.sh) and one random-order run (shuffle.sh). They need release tags: TAGS_REPO is a
+#                          from it (upgrade.sh), one random-order run (shuffle.sh) and the documented compose setup (compose.sh).
+#                          The first three need release tags: TAGS_REPO is a
 #                          repository that has them (default: this one); the newest tag there is the 'last release'.
 #
 # Each step's output is in coverage/check-<step>.log. Exits 1 if any step fails.
@@ -25,6 +26,7 @@ echo "building the web app ..."
 }
 
 mkdir -p coverage
+export COVERAGE_HEADROOM="${COVERAGE_HEADROOM:-0.1}" # see need() in coverage.sh: a pass here must mean a pass on GitHub
 rm -f coverage/check-*.rc
 # Ctrl-C (or a kill) stops all of them, and each script then removes its own database. Each step gets a process group of
 # its own (set -m): without that, background steps ignore Ctrl-C altogether. They are signalled once, then waited for,
@@ -83,7 +85,7 @@ if [ "${1:-}" = "--ci-like" ]; then
   if [ -z "$last" ]; then
     echo "  SKIPPED skew, upgrade: no release tag in $repo"
   else
-    for check in "skew.sh $last $repo" "upgrade.sh $last $repo" "shuffle.sh"; do
+    for check in "skew.sh $last $repo" "upgrade.sh $last $repo" "shuffle.sh" "compose.sh"; do
       if ./${check} >"coverage/check-${check%% *}.log" 2>&1; then
         echo "  ok      ${check%% *} (against $last)"
       else

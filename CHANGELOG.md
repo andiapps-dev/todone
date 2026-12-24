@@ -5,6 +5,13 @@ The server, the web app, the phone app and the watch app share one version numbe
 test fails if they disagree. Dates are when the work was done. Each version is tagged in git; the earliest releases (before 1.0.0) were
 grouped from the history after the fact.
 
+## [1.36.0] — 2026-12-24 — Recipes from Mealie
+
+- **Import a recipe's ingredients from Mealie.** If your server is connected to a [Mealie](https://mealie.io), a list's **⋯ → Import…** now has two choices in one sheet: *Checklist or file* (as before) and *Recipe from Mealie*. Search by name, tap a recipe (with its picture), and its ingredients come up ticked; untick what you have, then **Import**. The recipe is added as one task that opens its page in Mealie, with the ingredients as its subtasks, and one **Undo** takes it all back. **Back** returns to the search and **Cancel** adds nothing. It goes into the list, or under the task you are inside.
+- **Without Mealie nothing changes**: the menu still says **Import a checklist…**.
+- **For people who run a server.** Set `MEALIE_URL` and `MEALIE_TOKEN` (both or neither; the token is a Mealie user's API token). ToDone only reads recipes, keeps the token on the server, and passes on the pictures itself. See the self-hosting guide.
+- Not in this version: scaling by servings (none of the recipes tried had quantities Mealie had parsed, so there was nothing to scale), and sending anything back to Mealie.
+
 ## [1.35.1] — 2026-12-23 — The 1.35.0 release, built
 
 - **Nothing changes in the app.** The 1.35.0 images were not built because the Go test run on GitHub measured 95.9% against the 96% coverage floor. 1.35.1 is the same app with more tests of what happens when the database fails part-way (the REST API, access keys, task history, list members, the Inbox tidy-up, and reminders for someone), so the floor is cleared with room to spare. Use 1.35.1; the 1.35.0 notes below describe it.
