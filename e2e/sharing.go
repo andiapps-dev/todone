@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
 
@@ -104,12 +105,45 @@ func click(ctx context.Context, js string) {
 	}
 }
 
-// menuItem opens the list's ⋯ menu and taps the item with this text.
-// menuItem opens the list's menu and clicks one thing in it. The headings that only open a part of it ("Sort: My
-// order") are passed over, or asking for "My order" would press the heading.
+// menuWalk looks through the open list menu, its first page and every page under it, calling see on each item until
+// it says it has what it wants. The page it was found on is left showing.
+const menuWalk = `async (see) => {
+	const turn = async (el) => { el.click(); await new Promise((r) => setTimeout(r, 20)) }
+	const walk = async () => {
+		const items = [...document.querySelectorAll('.menu [role^=menuitem]')]
+		for (const b of items) if (!b.dataset.page && !('back' in b.dataset) && see(b)) return true
+		for (const page of items.map((b) => b.dataset.page).filter(Boolean)) {
+			await turn(document.querySelector('.menu [data-page="' + page + '"]'))
+			if (await walk()) return true
+			await turn(document.querySelector('.menu [data-back]'))
+		}
+		return false
+	}
+	return walk()
+}`
+
+// menuItem opens the list's ⋯ menu and taps the item with this text, turning to whichever page has it.
 func menuItem(ctx context.Context, text string) {
 	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
-	click(ctx, `[...document.querySelectorAll('.menu button:not(.menu-sub-head)')].find(b => b.textContent.trim().includes(`+fmt.Sprintf("%q", text)+`))`)
+	var ok bool
+	js := fmt.Sprintf(`(%s)((b) => { if (!b.textContent.trim().includes(%q)) return false; b.click(); return true })`, menuWalk, text)
+	await := func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
+	must(chromedp.Run(ctx, chromedp.Evaluate(js, &ok, await)), "look through the menu for "+text)
+	if !ok {
+		fmt.Printf("FATAL: nothing in the list menu says %q\n", text)
+		os.Exit(2)
+	}
+}
+
+// menuText is everything the list menu offers, on all its pages.
+func menuText(ctx context.Context) string {
+	var out string
+	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
+	js := fmt.Sprintf(`(async () => { const all = []; await (%s)((b) => { all.push(b.textContent.trim()); return false }); return all.join(' | ') })()`, menuWalk)
+	await := func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
+	must(chromedp.Run(ctx, chromedp.Evaluate(js, &out, await)), "read the menu")
+	click(ctx, `document.querySelector('button[aria-label="List options"]')`) // closes it again
+	return out
 }
 
 func pageText(ctx context.Context) string {

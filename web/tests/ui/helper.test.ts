@@ -30,7 +30,7 @@ const stamp = '0000000000001-0000-srv';
 type Role = 'owner' | 'editor' | 'helper' | 'viewer';
 
 /** Boot as someone with this role on Olga's list "Chores" (as the owner, the list is the person's own). */
-async function asRole(role: Role, o: { done?: string[] } = {}) {
+async function asRole(role: Role, o: { done?: string[]; important?: string[] } = {}) {
   ui = await boot();
   const me = ui.app.user!;
   const person = (userId: string, username: string, displayName: string, r: string) => ({ userId, username, displayName, role: r });
@@ -46,7 +46,7 @@ async function asRole(role: Role, o: { done?: string[] } = {}) {
     listId: LIST,
     rev: 2,
     fields: Object.fromEntries(
-      Object.entries({ list_id: LIST, parent_id: null, title, position, completed: (o.done ?? []).includes(id), ...extra }).map(([k, v]) => [k, field(v)]),
+      Object.entries({ list_id: LIST, parent_id: null, title, position, completed: (o.done ?? []).includes(id), important: (o.important ?? []).includes(id), ...extra }).map(([k, v]) => [k, field(v)]),
     ),
   });
   ui.server.on('/api/sync/pull', () => ({
@@ -83,7 +83,7 @@ const row = (title: string) => ui.$$('ul.tasks > li.task').find((li) => li.query
 const check = (title: string) => row(title).querySelector<HTMLInputElement>('input.check')!;
 const menuItems = async () => {
   await ui.click(ui.$('button[aria-label="List options"]'));
-  return ui.$$('[role^="menuitem"]').map((b) => b.textContent!.trim());
+  return ui.menuItems();
 };
 const open = async (id: string) => {
   await ui.go(`#/l/${LIST}/t/${id}`);
@@ -191,7 +191,7 @@ describe('the list page, as a helper', () => {
     }
     expect(items.some((i) => i.startsWith('Clear done'))).toBe(false);
     expect(items).toContain('Uncheck all');
-    expect(items).toContain('Copy list');
+    expect(items).toContain('Copy as text');
   });
 
   it('Check all is in the menu of a task with open subtasks, ticks what is under it and so the task, and is undone', async () => {
@@ -241,7 +241,7 @@ describe('the details of a task, as a helper', () => {
     expect(ui.$<HTMLTextAreaElement>('textarea.notes')!.disabled).toBe(false);
     // locked
     expect(ui.$<HTMLInputElement>('.sheet-title')!.disabled).toBe(true);
-    expect(ui.$<HTMLButtonElement>('.sheet-title-row .star-btn')!.disabled).toBe(true);
+    expect(ui.$('.sheet-title-row .star-btn')).toBeNull(); // nothing to tap, and nothing to say
     expect(ui.$<HTMLSelectElement>('select[aria-label="Repeat"]')!.disabled).toBe(true);
     expect(ui.$('input[aria-label="Add a link"]')).toBeNull();
     expect(ui.$('.sheet-foot')).toBeNull(); // no Move…, More… or Delete
@@ -304,6 +304,17 @@ describe('the details of a task, as a helper', () => {
     expect(ui.$('.due-quick')).toBeNull();
     expect(ui.$<HTMLTextAreaElement>('textarea.notes, p.dim')).not.toBeNull();
     expect(ui.$('.sheet-foot')).toBeNull();
+  });
+
+  it('shows a helper or a viewer the star of an important task, which they cannot take away', async () => {
+    for (const role of ['helper', 'viewer'] as const) {
+      await asRole(role, { important: [DISHES] });
+      await open(DISHES);
+      const star = ui.$<HTMLButtonElement>('.sheet-title-row .star-btn')!;
+      expect(star.textContent).toBe('★');
+      expect(star.disabled).toBe(true);
+      ui.close();
+    }
   });
 
   it('an editor can change all of it', async () => {

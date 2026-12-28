@@ -149,7 +149,11 @@ Principle: the main screens are quiet, and everything else is one tap away.
   bottom while a spoken one went to the top. Nothing already stored is reordered. Sorted lists (A to Z, due date) are
   not affected. The order key for "before the first" (`fracindex.before`) steps down one digit at a time, so a level
   that only ever gets new tasks on top lengthens its keys by about a character per 30 additions.
-- **List options** (people, sort, rename, delete) live in a ⋯ menu. Sort is a view
+- **List options** live in a ⋯ menu: a bottom sheet on a narrow screen, a dropdown on a wide one. So that its first
+  page fits without scrolling, Share, Sort, Done tasks and List settings are pages that replace it, with Back (Escape
+  goes back before it closes). Inside a task it offers **Task actions…** (the row's quick actions, so there is one set
+  of them) and Share link, then the subtasks' items, with the whole list's under List settings.
+  `tests/ui/menuinventory.test.ts` holds every action, per role and state, so a rearrangement cannot drop one. Sort is a view
   (My order, A to Z, Due date). **Finished tasks stay where they were ticked**, struck through: there is no Done
   section and no setting for how they show (a Done group made a ticked task vanish and, with zooming, put one at every
   level). Tidying up is explicit and lives under **Done tasks** in the list menu, acting on the level you are looking at:
@@ -646,11 +650,11 @@ Screen: `Trash.svelte` at `#/trash`; tests `tests/trash.test.ts`, `tests/ui/tras
 `#/admin` (`Admin.svelte`, `lib/admin.ts`) calls `GET /api/admin/users` and shows one card per person, most recently
 seen first. Offered in the account menu only when `/api/me` says `isAdmin`; the server enforces it anyway.
 
-## Reordering, the list look, and Copy list
+## Reordering, the list look, and Copy as text
 
 Every row has a drag handle while `reorderable` (own order, not hiding done tasks, more than one task, not selecting);
 a drag starts only from the handle, so press-and-hold on the row still opens the actions. The top bar shows the list's
-icon (`TopBar` `icon`; no colour line, which was tried and removed). The sidebar ends with Trash (with its count); new lists are made on the home page. `lib/listtext.ts` builds the Copy list text. Going back out of a task restores
+icon (`TopBar` `icon`; no colour line, which was tried and removed). The sidebar ends with Trash (with its count); new lists are made on the home page. `lib/listtext.ts` builds the Copy as text text, for a whole list or (inside a task, *Copy tasks as text*) what is under it. Going back out of a task restores
 the scroll position of the level (`lib/levelscroll.ts`); `Sheet` counts its scroll locks so stacked sheets cannot leave
 the page locked.
 

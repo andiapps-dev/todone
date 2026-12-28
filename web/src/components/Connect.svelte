@@ -8,6 +8,8 @@
   let tokens = $state<ApiToken[]>([]);
   let events = $state<KeyEvent[]>([]);
   type Kind = 'extension' | 'voice' | 'api';
+  /** The folder the extension unzips into: the dev instance's has its own name, so it does not land on production's. */
+  const folder = typeof document !== 'undefined' && document.documentElement.dataset.env === 'dev' ? 'todone-extension-dev' : 'todone-extension';
   let kind = $state<Kind>('extension');
   let label = $state('');
   let access = $state<'read' | 'write'>('read'); // only the scripts tab asks: the other two always need "capture"
@@ -134,7 +136,7 @@
       <ol class="connect-steps">
         <li><a class="btn small primary" href="/extension.zip" download>Download the extension</a>, then unzip it to a folder that will stay in place.</li>
         <li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li>
-        <li>Choose <b>Load unpacked</b> and select the <code>todone-extension</code> folder.</li>
+        <li>Choose <b>Load unpacked</b> and select the <code>{folder}</code> folder.</li>
         <li>Pin the ToDone button from the extensions menu.</li>
         <li>Create an access key below, then open the extension and enter the server address and the key.</li>
       </ol>

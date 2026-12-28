@@ -29,7 +29,7 @@ const heads = () => ui.$$('.cat-head').map((h) => h.querySelector('.cat-name')!.
 const menuItems = () => ui.$$('[role="menu"] [role^="menuitem"]');
 const menu = async () => {
   await ui.click(ui.$('button[aria-label="List options"]'));
-  return menuItems().map((b) => b.textContent!.trim());
+  return ui.menuItems();
 };
 const opt = (text: string) => ui.$$('.cat-opt').find((b) => b.textContent!.includes(text))!;
 
@@ -76,7 +76,7 @@ describe('a list with categories', () => {
   it('is managed in a sheet: rename, delete says how many lose it, and the tasks show none', async () => {
     const t = await shop();
     await menu();
-    await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+    await ui.clickText('[role="menuitem"]', 'Categories…');
     const inputs = ui.$$('.cat-rows input') as HTMLInputElement[];
     expect(inputs.map((i) => i.value)).toEqual(['Produce', 'Dairy']);
     await ui.type(inputs[0], 'Fruit & veg', 'change');
@@ -93,7 +93,7 @@ describe('a list with categories', () => {
   it('reorders by a drag handle, with the arrow keys too, and "No category" is a row that moves like the others', async () => {
     const t = await shop();
     await menu();
-    await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+    await ui.clickText('[role="menuitem"]', 'Categories…');
     const rowNames = () => ui.$$('.cat-rows li').map((li) => (li.querySelector('input') as HTMLInputElement | null)?.value ?? 'No category');
     expect(rowNames()).toEqual(['No category', 'Produce', 'Dairy']);
     expect(ui.$$('.cat-move').length).toBe(0); // no arrow buttons any more
@@ -121,7 +121,7 @@ describe('a list with categories', () => {
     const t = await shop();
     t.e.deleteCategory(t.e.categories(t.list)[1].id);
     await menu();
-    await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+    await ui.clickText('[role="menuitem"]', 'Categories…');
     expect(ui.$$('.cat-rows [data-handle]').length).toBe(2);
     t.e.placeCategoryRow(t.list, 'none', 1);
     await ui.settle();
@@ -131,7 +131,7 @@ describe('a list with categories', () => {
   it('changes a colour from a popup of the list colours, which closes on a choice, Escape or a tap elsewhere', async () => {
     const t = await shop();
     await menu();
-    await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+    await ui.clickText('[role="menuitem"]', 'Categories…');
     expect(ui.$('.cat-pop')).toBeNull();
     await ui.click(ui.$$('.cat-swatch.current')[0]);
     const options = ui.$$('.cat-pop [role="radio"]');
@@ -193,7 +193,7 @@ async function drag(row: number, to: number): Promise<void> {
 const manageRows = () => ui.$$('.cat-rows li').map((li) => (li.querySelector('input') as HTMLInputElement | null)?.value ?? 'No category');
 async function openManager() {
   await menu();
-  await ui.click(menuItems().find((b) => b.textContent === 'Categories…')!);
+  await ui.clickText('[role="menuitem"]', 'Categories…');
 }
 
 describe('the categories sheet, dragged and with the older colours', () => {
@@ -312,7 +312,7 @@ describe('gaps found in review', () => {
     await ui.go('#/');
     await ui.go(`#/l/${list}`);
     await menu();
-    await ui.click(menuItems().find((b) => b.textContent === 'Add categories…')!);
+    await ui.clickText('[role="menuitem"]', 'Add categories…');
     const box = ui.$('.cat-add input') as HTMLInputElement;
     expect(document.activeElement).toBe(box);
     await ui.type(box, 'Read');

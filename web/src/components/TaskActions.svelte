@@ -1,7 +1,7 @@
 <script lang="ts">
   // The quick actions for one task, opened by pressing and holding its row (or right-clicking it): schedule it, star
   // it, tick it, copy it, put it under another task, move it to another list, or delete it, without opening it first.
-  import { app } from '../app.svelte';
+  import { app, listHash } from '../app.svelte';
   import { describeCompletion } from '../lib/completion';
   import Icon from './Icon.svelte';
   import DateChips from './DateChips.svelte';
@@ -18,13 +18,18 @@
   const canSelect = $derived(['list', 'today', 'upcoming', 'important', 'search'].includes(app.route.name));
   // With a mouse on a wide screen the menu opens beside the task's row, not as a sheet across the page.
   // svelte-ignore state_referenced_locally
-  const at = isWide() && !app.actionsFromDetails ? document.querySelector(`li.task[data-id="${taskId}"] .task-line`)?.getBoundingClientRect() : undefined;
+  const at = isWide() && !app.actionsFromDetails ? (app.actionsAt ?? document.querySelector(`li.task[data-id="${taskId}"] .task-line`)?.getBoundingClientRect()) : undefined;
+  // The task whose page is showing (the actions then came from the list menu): it is not a row on screen, so it
+  // cannot be picked, and deleting it has to leave its page first.
+  // svelte-ignore state_referenced_locally
+  const zoomed = app.shownZoom === taskId;
   const task = $derived.by(() => {
     app.version;
     const t = e().task(taskId);
     return t && !t.deleted ? t : null;
   });
   const canEdit = $derived(task ? e().canEdit(task.listId) : false);
+  const canWork = $derived(task ? e().canWork(task.listId) : false);
   let view = $state<'menu' | 'move' | 'category'>(app.actionsView);
   const reminders = $derived.by(() => {
     app.version;
@@ -104,7 +109,13 @@
   const pin = (): void => andClose((id) => app.togglePinned(id));
   const keep = (): void => andClose((id) => app.toggleOnTop(id));
   const copy = (): void => andClose((id) => app.duplicateTask(id));
-  const remove = (): void => andClose((id) => app.deleteTask(id));
+  const remove = (): void => {
+    const t = task!;
+    andClose((id) => {
+      if (zoomed) location.hash = listHash(t.listId, { zoom: t.parentId });
+      app.deleteTask(id);
+    });
+  };
   function toTop(): void {
     const id = taskId;
     const was = place;
@@ -118,6 +129,16 @@
     const id = taskId; // closing clears the prop, so take it first
     onclose();
     app.startSelect(id);
+  }
+  /** A task with subtasks is a sublist, with a page of its own to send someone. */
+  const sublist = $derived.by(() => {
+    app.version;
+    return !!task && e().tasks(task.listId, task.id).length > 0;
+  });
+  function share(): void {
+    const t = task!;
+    onclose();
+    app.shareLink(t.listId, t.id, t.title);
   }
   function open(): void {
     const t = task!;
@@ -144,16 +165,19 @@
             {#if hasCats}<button type="button" onclick={() => (view = 'category')}><Icon name="tag" /><span>Category…{catName ? ` (${catName})` : ''}</span></button>{/if}
             {#if canMove}<button type="button" onclick={() => (view = 'move')}><Icon name="move" /><span>Move…</span></button>{/if}
             <button type="button" onclick={copy}><Icon name="copy" /><span>Duplicate</span></button>
+            {#if sublist || zoomed}<button type="button" onclick={share}><Icon name="link" /><span>Share link</span></button>{/if}
             <button type="button" onclick={pin}><Icon name="pin" /><span>{pinned ? 'Remove shortcut' : 'Pin as shortcut'}</span></button>
             <hr class="action-sep" />
-            {#if canSelect}<button type="button" onclick={select}><Icon name="checksquare" /><span>Select tasks</span></button>{/if}
+            {#if canSelect && !zoomed}<button type="button" onclick={select}><Icon name="checksquare" /><span>Select tasks</span></button>{/if}
             {#if !app.actionsFromDetails}<button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>{/if}
             <hr class="action-sep" />
             <button type="button" class="danger" onclick={remove}><Icon name="trash" /><span>Delete</span></button>
           </div>
         {:else}
           <div class="action-list">
+            {#if canWork}<button type="button" onclick={done}><Icon name={task.completed ? 'undo' : 'check'} /><span>{task.completed ? 'Mark not done' : 'Mark done'}</span></button>{/if}
             <button type="button" onclick={remindMe}><Icon name="bell" /><span>Remind me…{reminders > 0 ? ` (${reminders} set)` : ''}</span></button>
+            {#if sublist || zoomed}<button type="button" onclick={share}><Icon name="link" /><span>Share link</span></button>{/if}
             <button type="button" onclick={pin}><Icon name="pin" /><span>{pinned ? 'Remove shortcut' : 'Pin as shortcut'}</span></button>
             <button type="button" onclick={open}><Icon name="info" /><span>Open details</span></button>
           </div>

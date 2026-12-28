@@ -79,7 +79,7 @@ describe('the quick actions are grouped, with a rule between groups', () => {
     }
     expect(parts).toEqual([
       ['Mark done', 'Mark as important', 'Remind me…'],
-      ['Keep on top', 'Move to top', 'Move…', 'Duplicate', 'Pin as shortcut'],
+      ['Keep on top', 'Move to top', 'Move…', 'Duplicate', 'Share link', 'Pin as shortcut'],
       ['Select tasks', 'Open details'],
       ['Delete'],
     ]);
@@ -90,15 +90,19 @@ describe('the list menu and the account menu keep related things together', () =
   const menuTexts = () =>
     ui.$$('[role="menu"] > *').map((el) => (el.matches('hr') ? '—' : el.matches('.menu-label') ? `# ${el.textContent!.trim()}` : el.textContent!.replace(/\s+/g, ' ').trim()));
 
-  it('list menu: Delete list is alone at the end, behind a rule', async () => {
+  it('list menu: the first page is short, and Delete list is last in List settings, behind a rule with Archive', async () => {
     await plan();
     await ui.click(ui.$('button[aria-label="List options"]'));
+    const first = menuTexts();
+    expect(first[0]).toBe('Share…');
+    expect(first.at(-1)).toBe('List settings');
+    expect(first.filter((t) => t !== '—').length).toBeLessThanOrEqual(11);
+    await ui.click(ui.$('.menu [data-page="settings"]'));
     const m = menuTexts();
-    expect(m.slice(-2)).toEqual(['—', 'Delete list']);
-    // Copying and the activity log are together; pinning, renaming, appearance and archiving are together.
-    const i = m.indexOf('Copy list');
-    expect(m.slice(i, i + 5)).toEqual(['Copy list', 'Duplicate list…', 'Recent activity', '—', 'Pin to top']);
-    expect(m.slice(i + 4, i + 8)).toEqual(['Pin to top', 'Rename list', 'List appearance…', 'Archive list']);
+    expect(m.slice(-3)).toEqual(['—', 'Archive list', 'Delete list']);
+    // Copying and the activity log are together; pinning, renaming and appearance are with them.
+    const i = m.indexOf('Rename list');
+    expect(m.slice(i, i + 6)).toEqual(['Rename list', 'List appearance…', 'Pin to top', 'Duplicate list…', 'Copy as text', 'List activity']);
   });
 
   it('account menu: setup, then your data, then Sign out apart at the end', async () => {

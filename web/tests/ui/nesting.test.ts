@@ -189,7 +189,7 @@ describe('seeing the tree in a list', () => {
   it('adds new tasks under the task you are in, and says so', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.dayOf}`);
-    expect(ui.$<HTMLInputElement>('input[aria-label="New task under “Day of”"]')!.placeholder).toBe('Add under “Day of”');
+    expect(ui.$<HTMLInputElement>('input[aria-label="New task under “Day of”"]')!.placeholder).toBe('Add subtask');
     await ui.add('New task under “Day of”', 'Balloons');
     expect(top()).toEqual(['Balloons', 'At home', 'At place']);
     expect(ui.app.engine!.task(ui.app.engine!.tasks(t.list, t.dayOf)[0].id)!.parentId).toBe(t.dayOf);
@@ -435,7 +435,7 @@ describe('the details of a nested task', () => {
     ui.app.engine!.setAllSubtasks(t.party, true);
     await ui.go(`#/l/${t.list}/z/${t.party}`);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    const items = ui.$$('[role="menuitem"]').map((b) => b.textContent!.trim());
+    const items = ui.menuItems();
     expect(items.some((t) => t.startsWith('Check all'))).toBe(false);
     expect(items).toContain('Uncheck all');
   });

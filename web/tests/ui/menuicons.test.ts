@@ -27,8 +27,13 @@ const openAt = async (hash: string) => {
   await ui.go(hash);
   await ui.click(ui.$('button[aria-label="List options"]'));
 };
-/** Every menu item that is an action (the sort choices carry a tick instead). */
-const items = () => ui.$$('[role="menu"] button[role="menuitem"]');
+/** Every menu item that is an action, on every page (the sort choices carry a tick instead). */
+const items = () => {
+  const out: HTMLElement[] = [];
+  ui.eachMenuItem((b) => void (b.getAttribute('role') === 'menuitem' && out.push(b)));
+  return out;
+};
+const menuDrawings = () => Object.fromEntries(items().map((b) => [b.textContent!.trim(), drawing(b)]));
 const drawing = (el: Element) => el.querySelector('svg.icon path')?.getAttribute('d');
 const named = (root: string) => Object.fromEntries(ui.$$(root).map((b) => [b.textContent!.trim(), drawing(b)]));
 
@@ -45,20 +50,20 @@ describe('icons in the list menu', () => {
   it('are the same as the quick actions’ for the same action', async () => {
     const t = await plan();
     await openAt(`#/l/${t.list}/z/${t.task}`);
-    const menu = named('[role="menu"] button[role="menuitem"]');
+    const menu = menuDrawings();
     ui.app.openActions(t.task);
     await ui.settle();
     const quick = named('.action-list button');
     const shared = Object.keys(quick).filter((k) => k in menu);
-    expect(shared.sort()).toEqual(['Delete', 'Duplicate', 'Keep on top', 'Mark as important', 'Mark done', 'Move…', 'Pin as shortcut', 'Select tasks']);
+    expect(shared.sort()).toEqual(['Share link']); // the task's other actions are only in the quick actions now
     for (const k of shared) expect(menu[k], k).toBe(quick[k]);
   });
 
   it('are all drawings of their own where the actions differ in kind', async () => {
     const t = await plan();
     await openAt(`#/l/${t.list}`);
-    const menu = named('[role="menu"] button[role="menuitem"]');
-    const own = ['Share & people', 'Add several…', 'Import a checklist…', 'Copy list', 'Recent activity', 'Rename list', 'List appearance…', 'Archive list'];
+    const menu = menuDrawings();
+    const own = ['Share & people', 'Share link', 'Add several…', 'Import a checklist…', 'Copy as text', 'List activity', 'Rename list', 'List appearance…', 'Archive list'];
     const drawn = own.map((k) => menu[k]);
     expect(drawn.every(Boolean)).toBe(true);
     expect(new Set(drawn).size).toBe(own.length);

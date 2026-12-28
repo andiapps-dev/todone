@@ -13,11 +13,25 @@ function extractPage() {
   let url = location.href;
   const canon = document.querySelector('link[rel="canonical"]')?.href;
   try {
-    if (canon && new URL(canon).origin === location.origin) url = canon;
+    // Single-page sites (Reddit) leave the canonical link of the page they loaded first, often just the site's root:
+    // that is no use when the address bar says which post this is.
+    const c = canon ? new URL(canon) : null;
+    if (c && c.origin === location.origin && !(c.pathname === '/' && location.pathname !== '/')) url = canon;
   } catch {
     /* keep location.href */
   }
+  // Outlook on the web: its page title is only the folder, and the subject is in a heading, so hand those over
+  // (lib.js outlookMessage picks the subject out of them).
+  let headings;
+  if (['outlook.live.com', 'outlook.office.com', 'outlook.office365.com'].includes(location.hostname)) {
+    headings = [...document.querySelectorAll('[role="heading"], h1, h2')].slice(0, 40).map((h) => (h.textContent || '').trim().slice(0, 300));
+  }
+  // The page's own main heading, for pages whose title says nothing: Reddit's post element carries the post's title
+  // in an attribute; any other page has its first h1.
+  const heading = (document.querySelector('shreddit-post')?.getAttribute('post-title') || document.querySelector('h1')?.textContent || '').trim().slice(0, 500);
   return {
+    heading,
+    headings,
     title: meta('meta[property="og:title"]') || document.title,
     url,
     description: meta('meta[property="og:description"]') || meta('meta[name="description"]') || meta('meta[name="twitter:description"]'),

@@ -59,14 +59,33 @@ describe('the list menu', () => {
     }
   });
 
-  it('opens and shuts a part in place without closing the menu', async () => {
+  it('turns to another page and back without closing, and Escape goes back before it closes', async () => {
     await plan();
     await ui.click(ui.$('button[aria-label="List options"]'));
-    const head = ui.$('.menu-sub-head')!;
-    await ui.click(head);
-    expect(head.getAttribute('aria-expanded')).toBe('true');
-    await ui.click(head);
-    expect(head.getAttribute('aria-expanded')).toBe('false');
-    expect(ui.$('[role="menu"]')).not.toBeNull();
+    await ui.click(ui.$('.menu [data-page="settings"]'));
+    expect(ui.$('[role="menu"] [data-back]')).not.toBeNull();
+    await ui.click(ui.$('.menu [data-back]'));
+    expect(ui.$('.menu [data-page="settings"]')).not.toBeNull();
+    await ui.click(ui.$('.menu [data-page="settings"]'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await ui.settle();
+    expect(ui.$('.menu [data-page="settings"]')).not.toBeNull(); // back, still open
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await ui.settle();
+    expect(ui.$('[role="menu"]')).toBeNull();
+    // Opened again, it starts on its first page.
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    await ui.click(ui.$('.menu [data-page="settings"]'));
+    document.body.click();
+    await ui.settle();
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    expect(ui.$('.menu [data-back]')).toBeNull();
+  });
+
+  it('closes when the dimmed page behind the sheet is tapped', async () => {
+    await plan();
+    await ui.click(ui.$('button[aria-label="List options"]'));
+    await ui.click(ui.$('.menu-backdrop'));
+    expect(ui.$('[role="menu"]')).toBeNull();
   });
 });

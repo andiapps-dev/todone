@@ -155,7 +155,7 @@ func main() {
 		os.Exit(2)
 	}
 	// E2E_ONLY=voice (or nesting) runs just that scenario (much faster when working on it).
-	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" || only == "extras" || only == "move" || only == "devband" || only == "history" || only == "remindfor" {
+	if only := os.Getenv("E2E_ONLY"); only == "dueday" || only == "voice" || only == "nesting" || only == "sharedefault" || only == "signedout" || only == "keyboard" || only == "windows" || only == "trash" || only == "helper" || only == "live" || only == "version" || only == "me" || only == "taplink" || only == "extras" || only == "move" || only == "devband" || only == "history" || only == "remindfor" || only == "polish" {
 		switch only {
 		case "signedout":
 			signedOutScenarios()
@@ -168,6 +168,8 @@ func main() {
 			twoWindowsScenarios()
 		case "trash":
 			trashScenarios()
+		case "polish":
+			polishScenarios()
 		case "history":
 			historyScenarios()
 		case "remindfor":
@@ -262,8 +264,7 @@ func main() {
 	// The subtasks are on the task's own page, reached from the details; bulk check + undo is in its menu.
 	click(ctx, `document.querySelector('.sheet .subs-link')`)
 	check(waitJS(ctx, `!document.querySelector('.sheet') && document.querySelectorAll('ul.tasks > li.task').length === 3`, 4*time.Second), "the row goes to the task's page, which lists the three")
-	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
-	click(ctx, `[...document.querySelectorAll('[role^=menuitem]')].find(b => b.innerText.startsWith('Check all'))`)
+	menuItem(ctx, "Check all")
 	check(waitJS(ctx, `[...document.querySelectorAll('ul.tasks > li.task .check')].every(c => c.checked)`, 3*time.Second), "Check all ticks every subtask")
 	check(waitJS(ctx, `document.querySelector('.toast')?.textContent.includes('Checked 3 subtasks')`, 3*time.Second), "a toast offers Undo")
 	must(chromedp.Run(ctx, chromedp.Click(`.toast .link`, chromedp.ByQuery)), "undo")
@@ -368,10 +369,7 @@ func main() {
 
 	// ------------------------------------- pin, colour, hide finished, archive
 	fmt.Println("list organisation")
-	menu := func(label string) {
-		click(ctx, `document.querySelector('button[aria-label="List options"]')`)
-		click(ctx, `[...document.querySelectorAll('[role^=menuitem]')].find(b => b.innerText.includes('`+label+`'))`)
-	}
+	menu := func(label string) { menuItem(ctx, label) }
 	click(ctx, `[...document.querySelectorAll('a.list-card')].find(a => a.innerText.includes('Finished'))`)
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="New task"]`, chromedp.ByQuery)), "open Finished")
 	menu("Pin to top")
@@ -447,7 +445,7 @@ func main() {
 		time.Sleep(150 * time.Millisecond)
 	}
 	check(waitJS(ctx, `!document.querySelector('.sheet')`, 3*time.Second), "sheets closed")
-	menu("Recent activity")
+	menu("List activity")
 	check(waitJS(ctx, `location.hash.startsWith('#/activity/') && document.querySelector('ul.activity')?.innerText.includes('You added “Eggs”')`, 3*time.Second), "recent activity says who added a task")
 	click(ctx, `document.querySelector('a.back-btn')`)
 	check(waitJS(ctx, `!!document.querySelector('button[aria-label="List options"]')`, 3*time.Second), "and back is the list")
@@ -662,6 +660,7 @@ func main() {
 	trashScenarios()
 	attachmentScenarios()
 	historyScenarios()
+	polishScenarios()
 	helperScenarios()
 	remindForScenarios()
 	meScenarios()

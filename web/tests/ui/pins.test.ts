@@ -54,10 +54,12 @@ describe('pinning a task', () => {
     expect(t.e.isTaskPinned(t.shop)).toBe(false);
     await ui.go(`#/l/${t.list}/z/${t.shop}`);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    await ui.clickText('[role="menuitem"]', 'Pin as shortcut');
+    await ui.clickText('[role="menuitem"]', 'Task actions…');
+    await ui.clickText('.action-list button', 'Pin as shortcut');
     expect(t.e.isTaskPinned(t.shop)).toBe(true);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    await ui.clickText('[role="menuitem"]', 'Remove shortcut');
+    await ui.clickText('[role="menuitem"]', 'Task actions…');
+    await ui.clickText('.action-list button', 'Remove shortcut');
     expect(t.e.isTaskPinned(t.shop)).toBe(false);
   });
 

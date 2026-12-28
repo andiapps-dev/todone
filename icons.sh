@@ -49,6 +49,9 @@ sed 's/#22c55e/#ef4444/g' "$SRC" > "$DEVSRC"
 cp "$DEVSRC" "$DEV/icon.svg"
 rsvg-convert -w 512 -h 512 "$DEVSRC" -o "$DEV/icon-512.png"
 rsvg-convert -w 192 -h 192 "$DEVSRC" -o "$DEV/icon-192.png"
+# The extension served by the dev instance wears the red tick too (its zip swaps these in: internal/api/capture.go).
+mkdir -p public/extension/icons/dev
+for n in 16 32 48 128; do rsvg-convert -w $n -h $n "$DEVSRC" -o "public/extension/icons/dev/icon-$n.png"; done
 SRC="$DEVSRC" # on_navy reads $SRC
 on_navy 512 80 "$DEV/icon-maskable-512.png"
 on_navy 180 86 "$DEV/apple-touch-icon.png"

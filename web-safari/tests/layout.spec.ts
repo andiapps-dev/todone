@@ -1,14 +1,13 @@
 // Layout that only a real browser can judge, each a fault once seen on a screen.
 import type { Page } from '@playwright/test';
-import { add, expect, newList, row, test, unique } from './app';
+import { add, expect, listMenu, newList, row, test, unique } from './app';
 
 const LONG = 'Pick up the prescription from the pharmacy on Main Street and ask about the refill for next time';
 
 /** A list shown in category sections, so each task with none offers a "Category" button on its row. */
 async function sections(page: Page, tasks: string[]) {
   await newList(page, tasks);
-  await page.getByRole('button', { name: 'List options' }).click();
-  await page.getByRole('menuitem', { name: /Add categories/ }).click();
+  await listMenu(page, /Add categories/);
   await page.getByPlaceholder('New category').fill('Food');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Done', exact: true }).click();

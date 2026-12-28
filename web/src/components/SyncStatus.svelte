@@ -47,5 +47,5 @@
   </button>
 {:else}
   <span class="pill {s.state}" role="status" aria-live="polite" title={s.error ?? ''}><i class="dot"></i>{label}</span>
-  {#if s.state === 'signedOut'}<a class="btn small primary" href="/auth/login?return=/">Sign in</a>{/if}
+  {#if s.state === 'signedOut'}<a class="btn small primary" href={`/auth/login?return=${encodeURIComponent('/' + (app.route && location.hash))}`}>Sign in</a>{/if}
 {/if}

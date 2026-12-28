@@ -188,15 +188,18 @@
       }}
     />
     <textarea bind:this={nameBox} class="sheet-title" rows="1" use:autosize={task.title} value={task.title} disabled={!canEdit} aria-label="Task title" maxlength="500" enterkeyhint="done" onchange={saveTitle} onkeydown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ev.currentTarget.blur(); } }}></textarea>
-    <button
-      type="button"
-      class="star-btn"
-      class:on={task.important}
-      disabled={!canEdit}
-      aria-pressed={task.important}
-      aria-label={task.important ? 'Remove from Important' : 'Mark as Important'}
-      title={task.important ? 'Important' : 'Mark as important'}
-      onclick={() => app.run(() => e().setImportant(task.id, !task.important))}>{task.important ? '★' : '☆'}</button>
+    <!-- Someone who cannot star sees one only where there is something to say: it is important. -->
+    {#if canEdit || task.important}
+      <button
+        type="button"
+        class="star-btn"
+        class:on={task.important}
+        disabled={!canEdit}
+        aria-pressed={task.important}
+        aria-label={task.important ? 'Remove from Important' : 'Mark as Important'}
+        title={task.important ? 'Important' : 'Mark as important'}
+        onclick={() => app.run(() => e().setImportant(task.id, !task.important))}>{task.important ? '★' : '☆'}</button>
+    {/if}
   </div>
 
   {#if task.url}

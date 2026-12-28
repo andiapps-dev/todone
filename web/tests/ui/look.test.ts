@@ -59,7 +59,7 @@ describe('a list someone else owns', () => {
       await sharedWithMe(role);
       await ui.go(`#/l/${LIST}`);
       await ui.click(ui.$('button[aria-label="List options"]'));
-      const items = ui.$$('[role^="menuitem"]').map((b) => b.textContent!.trim());
+      const items = ui.menuItems();
       expect(items).not.toContain('List appearance…');
       expect(items).toContain('Pin to top'); // what is theirs to change is still there
       expect(items).toContain('Archive list');
@@ -70,7 +70,7 @@ describe('a list someone else owns', () => {
     await sharedWithMe('owner');
     await ui.go(`#/l/${LIST}`);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    expect(ui.$$('[role^="menuitem"]').map((b) => b.textContent!.trim())).toContain('List appearance…');
+    expect(ui.menuItems()).toContain('List appearance…');
   });
 });
 

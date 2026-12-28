@@ -61,10 +61,12 @@ describe('inside a task', () => {
     t.e.addTask(t.list, 'under', { parent: t.b });
     await ui.go(`#/l/${t.list}/z/${t.b}`);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    await ui.clickText('[role="menuitem"]', 'Keep on top');
+    await ui.clickText('[role="menuitem"]', 'Task actions…');
+    await ui.clickText('.action-list button', 'Keep on top');
     expect(t.e.task(t.b)!.onTop).toBe(true);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    await ui.clickText('[role="menuitem"]', 'Stop keeping on top');
+    await ui.clickText('[role="menuitem"]', 'Task actions…');
+    await ui.clickText('.action-list button', 'Stop keeping on top');
     expect(t.e.task(t.b)!.onTop).toBe(false);
   });
 });

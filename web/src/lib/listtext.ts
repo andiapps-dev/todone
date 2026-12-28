@@ -5,7 +5,8 @@ import type { Task } from './engine';
 
 const INDENT = '  ';
 
-export function listAsText(name: string, childrenOf: (parent: string | null) => Task[]): string {
+/** `root`: a task, to copy only what is under it (then `name` is its title). */
+export function listAsText(name: string, childrenOf: (parent: string | null) => Task[], root: string | null = null): string {
   const lines: string[] = [name];
   const walk = (parent: string | null, depth: number): void => {
     for (const t of childrenOf(parent)) {
@@ -18,6 +19,6 @@ export function listAsText(name: string, childrenOf: (parent: string | null) => 
   };
   /** Whether anything under a task is still to do. */
   const collect = (id: string): boolean => childrenOf(id).some((c) => !c.deleted && (!c.completed || collect(c.id)));
-  walk(null, 0);
+  walk(root, 0);
   return lines.join('\n');
 }

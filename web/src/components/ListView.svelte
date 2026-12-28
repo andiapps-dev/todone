@@ -1,7 +1,7 @@
 <script lang="ts">
+  import type { ComponentProps } from 'svelte';
   import { alsoDone, describeCompletion } from '../lib/completion';
-  import MenuSub from './MenuSub.svelte';
-  import Icon from './Icon.svelte';
+    import Icon from './Icon.svelte';
   import { keptOnTop } from '../lib/engine';
   import { app, listHash } from '../app.svelte';
   import { dragSort } from '../lib/dragsort';
@@ -343,13 +343,13 @@
     return { task: t, subs: e.tasks(id, taskId) };
   });
 
-  /** Put the whole list on the clipboard as plain text. */
-  async function copyList(): Promise<void> {
+  /** Put the whole list, or what is under a task, on the clipboard as plain text. */
+  async function copyList(under: Task | null = null): Promise<void> {
     const e = app.engine!;
-    const text = listAsText(view!.name, (parent) => e.tasks(id, parent));
+    const text = listAsText(under?.title ?? view!.name, (parent) => e.tasks(id, parent), under?.id ?? null);
     try {
       await navigator.clipboard.writeText(text);
-      app.say('List copied');
+      app.say(under ? 'Tasks copied' : 'List copied');
     } catch {
       app.say('Could not copy; your browser did not allow it');
     }
@@ -422,6 +422,16 @@
     app.version;
     return zoom ? app.engine!.descendants(zoom.id).filter((t) => !t.completed).length : 0;
   });
+
+  // What the menu offers to do with done tasks. Hide/Show done is on its first page; the rest on the "Done tasks" page.
+  const doneShown = $derived(!!view && (view.doneCount > 0 || hideDone));
+  const canCheckAll = $derived(!!view && view.canWork && !!zoom && openBelow > 0 && view.filter === 'all');
+  const canMoveDone = $derived(doneShown && view!.canEdit && view!.sort === 'manual' && view!.doneAbove && view!.filter === 'all');
+  const canUncheckAll = $derived(doneShown && view!.canWork && view!.doneCount > 0 && view!.filter === 'all');
+  const canClearDone = $derived(doneShown && view!.canEdit && view!.clearable > 0);
+
+  /** Where the menu was, so the quick actions it opens appear there on a wide screen. */
+  const menuButton = (): DOMRect | undefined => document.querySelector('button[aria-label="List options"]')?.getBoundingClientRect();
   /** Delete the task being looked at, and step out to where it was. */
   function deleteZoomed(): void {
     if (!zoom) return;
@@ -531,95 +541,102 @@
 {:else}
   <TopBar stacked searchList={id} sub={!!zoom} title={view.name} icon={look.icon} back={zoom ? listHash(id, { zoom: zoom.parentId }) : '#/'}>
     {#snippet actions()}
-      <Menu label="List options">
-        {#snippet children(close)}
-          <!-- The menu is the list's, but inside a task some of it acts on that task's subtasks (adding, importing, the
-               done tasks) and the rest on the whole list. Say which, so "Clear done" is never a guess. -->
-          {#snippet head()}
-            <button role="menuitem" onclick={() => { close(); showPeople = true; }}><Icon name="share" />{view.role === 'owner' ? 'Share & people' : 'People'}</button>
-            <MenuSub icon="sort" label={`Sort: ${SORTS.find((s) => s.mode === view.sort)?.label}`}>
-              {#each SORTS as s (s.mode)}
-                <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
-                  <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
-                </button>
-              {/each}
-            </MenuSub>
+      <!-- A bottom sheet on a phone, a dropdown on a wide screen. Longer groups are pages of their own, with Back, so
+           the first page fits without scrolling. -->
+      <Menu label="List options" sheet>
+        {#snippet children(close, nav)}
+          <!-- A menu item that leads to another page of the menu. -->
+          {#snippet more(page: string, icon: ComponentProps<typeof Icon>['name'], label: string)}
+            <button role="menuitem" class="menu-page" aria-haspopup="menu" data-page={page} onclick={() => nav.go(page)}><Icon name={icon} />{label}</button>
+          {/snippet}
+          {#snippet back(title: string)}
+            <button role="menuitem" class="menu-back" data-back onclick={() => nav.back()}>‹ Back</button>
+            <div class="menu-label scope">{title}</div>
+          {/snippet}
+          {#snippet share()}{@render more('share', 'share', 'Share…')}{/snippet}
+          {#snippet sort()}{@render more('sort', 'sort', `Sort: ${SORTS.find((s) => s.mode === view.sort)?.label}`)}{/snippet}
+          {#snippet groupBy()}
             {#if listCats.length > 0}
               <button role="menuitemcheckbox" aria-checked={view.prefs.groupByCategory} onclick={() => { close(); toggleGroup(); }}><Icon name="group" />Group by category{#if view.prefs.groupByCategory}<span class="tick">✓</span>{/if}</button>
             {/if}
-            {#if view.canEdit}
-              <button role="menuitem" onclick={() => { close(); showCats = true; }}><Icon name="tag" />{listCats.length > 0 ? 'Categories…' : 'Add categories…'}</button>
-            {/if}
           {/snippet}
-          {#snippet level()}
+          <!-- What acts on the tasks of the level on screen: the list's, or a task's subtasks. -->
+          {#snippet hide()}
+            <!-- A plain item that says what it will do (not a tick-box). -->
+            {#if doneShown}<button role="menuitem" onclick={() => { close(); toggleHideDone(); }}><Icon name={hideDone ? 'eye' : 'eyeoff'} />{hideDone ? 'Show done' : 'Hide done'}{view.doneCount > 0 ? ` (${view.doneCount})` : ''}</button>{/if}
+          {/snippet}
+          {#snippet adding()}
             {#if view.canEdit}
-              {#if !zoom}<hr />{/if}
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); bulk = { text: '', bottom: addBottom }; }}><Icon name="addmany" />Add several…</button>{/if}
               {#if canAddHere}<button role="menuitem" onclick={() => { close(); showImport = true; }}><Icon name="import" />{app.user?.mealie ? (zoom ? 'Import here…' : 'Import…') : zoom ? 'Import here…' : 'Import a checklist…'}</button>{/if}
               {#if pickable.length > 1 && !app.selecting}<button role="menuitem" onclick={() => { close(); app.startSelect(); }}><Icon name="checksquare" />Select tasks</button>{/if}
             {/if}
-            <!-- Check all, Uncheck all and Move done reach every task here, so they wait for everything to be showing. -->
-            {#if view.canWork && zoom && openBelow > 0 && view.filter === 'all'}
-              <button role="menuitem" onclick={() => { close(); checkAll(); }}><Icon name="check" />Check all ({openBelow})</button>
-            {/if}
-            {#if view.doneCount > 0 || hideDone}
-              <div class="menu-label">Done tasks</div>
-              <!-- A plain item that says what it will do (not a tick-box), so the four items of this section line up. -->
-              <button role="menuitem" onclick={() => { close(); toggleHideDone(); }}><Icon name={hideDone ? 'eye' : 'eyeoff'} />{hideDone ? 'Show done' : 'Hide done'}{view.doneCount > 0 ? ` (${view.doneCount})` : ''}</button>
-              {#if view.canEdit && view.sort === 'manual' && view.doneAbove && view.filter === 'all'}
-                <button role="menuitem" onclick={() => { close(); moveDoneDown(); }}><Icon name="bottom" />Move done to bottom</button>
-              {/if}
-              {#if view.canWork && view.doneCount > 0 && view.filter === 'all'}
-                <button role="menuitem" onclick={() => { close(); uncheckAll(); }}><Icon name="undo" />Uncheck all</button>
-              {/if}
-              {#if view.canEdit && view.clearable > 0}
-                <button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}><Icon name="trash" />Clear done ({view.clearable})</button>
-              {/if}
-            {/if}
           {/snippet}
-          {#snippet tail()}
-            <hr />
-            <button role="menuitem" onclick={() => { close(); copyList(); }}><Icon name="copytext" />Copy list</button>
-            <button role="menuitem" onclick={() => { close(); startDuplicate(); }}><Icon name="copy" />Duplicate list…</button>
-            <button role="menuitem" onclick={() => { close(); location.hash = `#/activity/${id}`; }}><Icon name="activity" />Recent activity</button>
-            <hr />
-            <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}><Icon name="pin" />{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
-            {#if view.role === 'owner'}<button role="menuitem" onclick={() => { close(); startRename(); }}><Icon name="rename" />Rename list</button>{/if}
-            {#if view.role === 'owner'}<button role="menuitem" onclick={() => { close(); showLook = true; }}><Icon name="palette" />List appearance…</button>{/if}
-            <button role="menuitem" onclick={() => { close(); togglePref('archived'); }}><Icon name="archive" />{view.prefs.archived ? 'Restore from archive' : 'Archive list'}</button>
-            {#if view.role === 'owner'}
-              <hr />
-              <button role="menuitem" class="danger" onclick={() => { close(); removeList(); }}><Icon name="trash" />Delete list</button>
-            {/if}
+          {#snippet doneMore()}
+            {#if canCheckAll || canMoveDone || canUncheckAll || canClearDone}{@render more('done', 'check', 'Done tasks')}{/if}
           {/snippet}
 
-          {#if zoom}
-            {#if view.canWork}
-              <div class="menu-label scope">This task: “{zoom.title}”</div>
-              <button role="menuitem" onclick={() => { close(); app.toggleDone(zoom.id, !zoom.completed); }}><Icon name={zoom.completed ? 'undo' : 'check'} />{zoom.completed ? 'Mark not done' : 'Mark done'}</button>
+          {#if nav.page === 'share'}
+            {@render back(`Share “${view.name}”`)}
+            <button role="menuitem" onclick={() => { close(); showPeople = true; }}><Icon name="share" />{view.role === 'owner' ? 'Share & people' : 'People'}</button>
+            <button role="menuitem" onclick={() => { close(); app.shareLink(id, null, view!.name); }}><Icon name="link" />Share link</button>
+          {:else if nav.page === 'sort'}
+            {@render back('Sort')}
+            {#each SORTS as s (s.mode)}
+              <button role="menuitemradio" aria-checked={view.sort === s.mode} onclick={() => { close(); app.engine!.setSortMode(id, s.mode); }}>
+                <span class="tick">{view.sort === s.mode ? '✓' : ''}</span>{s.label}
+              </button>
+            {/each}
+          {:else if nav.page === 'done'}
+            {@render back(zoom ? `Done tasks in “${zoom.title}”` : 'Done tasks')}
+            <!-- Check all, Uncheck all and Move done reach every task here, so they wait for everything to be showing. -->
+            {#if canCheckAll}<button role="menuitem" onclick={() => { close(); checkAll(); }}><Icon name="check" />Check all ({openBelow})</button>{/if}
+            {#if canMoveDone}<button role="menuitem" onclick={() => { close(); moveDoneDown(); }}><Icon name="bottom" />Move done to bottom</button>{/if}
+            {#if canUncheckAll}<button role="menuitem" onclick={() => { close(); uncheckAll(); }}><Icon name="undo" />Uncheck all</button>{/if}
+            {#if canClearDone}<button role="menuitem" class="danger" onclick={() => { close(); clearFinished(); }}><Icon name="trash" />Clear done ({view.clearable})</button>{/if}
+          {:else if nav.page === 'settings'}
+            {@render back(zoom ? `Whole list “${view.name}”` : 'List settings')}
+            <!-- Inside a task the first page is about that task, so what is the whole list's is here. -->
+            {#if zoom}
+              {@render share()}
+              {@render sort()}
+              {@render groupBy()}
             {/if}
             {#if view.canEdit}
-              <button role="menuitem" onclick={() => { close(); app.run(() => app.engine!.setImportant(zoom.id, !zoom.important)); }}><Icon name="star" />{zoom.important ? 'Remove from Important' : 'Mark as important'}</button>
-              {#if !zoom.completed}<button role="menuitem" onclick={() => { close(); app.toggleOnTop(zoom.id); }}><Icon name="keeptop" />{zoom.onTop ? 'Stop keeping on top' : 'Keep on top'}</button>{/if}
-              <button role="menuitem" onclick={() => { close(); app.openActions(zoom.id, 'move'); }}><Icon name="move" />Move…</button>
-              <button role="menuitem" onclick={() => { close(); app.duplicateTask(zoom.id); }}><Icon name="copy" />Duplicate</button>
-              <button role="menuitem" onclick={() => { close(); app.togglePinned(zoom.id); }}><Icon name="pin" />{zoomPinned ? 'Remove shortcut' : 'Pin as shortcut'}</button>
-              <button role="menuitem" class="danger" onclick={() => { close(); deleteZoomed(); }}><Icon name="trash" />Delete</button>
+              <button role="menuitem" onclick={() => { close(); showCats = true; }}><Icon name="tag" />{listCats.length > 0 ? 'Categories…' : 'Add categories…'}</button>
             {/if}
-            {#if view.canWork || view.doneCount > 0 || hideDone}
+            {#if view.role === 'owner'}<button role="menuitem" onclick={() => { close(); startRename(); }}><Icon name="rename" />Rename list</button>{/if}
+            {#if view.role === 'owner'}<button role="menuitem" onclick={() => { close(); showLook = true; }}><Icon name="palette" />List appearance…</button>{/if}
+            <button role="menuitem" onclick={() => { close(); togglePref('pinned'); }}><Icon name="pin" />{view.prefs.pinned ? 'Unpin from top' : 'Pin to top'}</button>
+            <button role="menuitem" onclick={() => { close(); startDuplicate(); }}><Icon name="copy" />Duplicate list…</button>
+            <button role="menuitem" onclick={() => { close(); void copyList(); }}><Icon name="copytext" />Copy as text</button>
+            <button role="menuitem" onclick={() => { close(); location.hash = `#/activity/${id}`; }}><Icon name="activity" />List activity</button>
+            <hr />
+            <button role="menuitem" onclick={() => { close(); togglePref('archived'); }}><Icon name="archive" />{view.prefs.archived ? 'Restore from archive' : 'Archive list'}</button>
+            {#if view.role === 'owner'}<button role="menuitem" class="danger" onclick={() => { close(); removeList(); }}><Icon name="trash" />Delete list</button>{/if}
+          {:else if zoom}
+            <div class="menu-label scope">This task: “{zoom.title}”</div>
+            <button role="menuitem" data-actions onclick={() => { close(); app.openActions(zoom.id, 'menu', false, menuButton()); }}><Icon name="bolt" />Task actions…</button>
+            <button role="menuitem" onclick={() => { close(); app.shareLink(id, zoom.id, zoom.title); }}><Icon name="link" />Share link</button>
+            {#if view.canWork || doneShown || view.rows.length > 0}
               <div class="menu-label scope">Subtasks of “{zoom.title}”</div>
-              {@render level()}
+              {@render adding()}
+              {#if view.rows.length > 0}<button role="menuitem" onclick={() => { close(); void copyList(zoom); }}><Icon name="copytext" />Copy tasks as text</button>{/if}
+              {@render hide()}
+              {@render doneMore()}
             {/if}
             <hr />
-            <MenuSub icon="info" label="List options">
-              <div class="menu-label scope">Whole list “{view.name}”</div>
-              {@render head()}
-              {@render tail()}
-            </MenuSub>
+            {@render more('settings', 'settings', 'List settings')}
           {:else}
-            {@render head()}
-            {@render level()}
-            {@render tail()}
+            {@render share()}
+            {@render sort()}
+            {@render groupBy()}
+            {@render hide()}
+            {#if view.canEdit}<hr />{/if}
+            {@render adding()}
+            <hr />
+            {@render doneMore()}
+            {@render more('settings', 'settings', 'List settings')}
           {/if}
         {/snippet}
       </Menu>
@@ -724,7 +741,7 @@
     <SelectBar all={pickable} />
   {:else if view.canEdit}
     {#if canAddHere}
-      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? `Add under “${zoom.title.length > 24 ? zoom.title.slice(0, 23) + '…' : zoom.title}”` : view.addFor ? `Add a task for ${view.filter === 'me' ? 'you' : (view.people.find((p) => p.id === view.addFor)?.name ?? 'them')}` : 'Add a task'} smart voice={view.name} bottom={addBottom} categories={zoom ? [] : listCats} onflip={view.sort === 'manual' ? flipAddBottom : undefined} onsubmit={add} onpastelist={(t) => (bulk = { text: t, bottom: addBottom })} />
+      <Composer label={zoom ? `New task under “${zoom.title}”` : 'New task'} placeholder={zoom ? 'Add subtask' : view.addFor ? `Add a task for ${view.filter === 'me' ? 'you' : (view.people.find((p) => p.id === view.addFor)?.name ?? 'them')}` : 'Add a task'} smart voice={view.name} bottom={addBottom} categories={zoom ? [] : listCats} onflip={view.sort === 'manual' ? flipAddBottom : undefined} onsubmit={add} onpastelist={(t) => (bulk = { text: t, bottom: addBottom })} />
     {/if}
   {/if}
 

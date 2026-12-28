@@ -24,10 +24,12 @@ finish it, and press and hold a task for more. This page covers the rest. The sa
 - Press and hold a task (right-click or **⋯** on a computer) to set a date, move, duplicate or delete it, or to **Select tasks**
   and change several at once.
 - **☆** marks a task Important. **Keep on top** holds it above the others in its list for everyone who shares it.
+- To paste a list into a message, **⋯ → List settings → Copy as text** copies what is still to do. Inside a task,
+  **⋯ → Copy tasks as text** copies just what is under it.
 - **⋯ → Sort** changes how *you* see a list, on all your devices. Dragging in **My order** moves tasks for everyone.
 - **Pin as shortcut** puts a task or list on the home screen, and at the left on a computer.
-- Finished tasks stay where they are. The list's **⋯** menu can hide them, clear them or untick them all, and **Start again**
-  unticks a whole list you use repeatedly. **Duplicate list…** makes a fresh copy.
+- Finished tasks stay where they are. The list's **⋯** menu can hide them, **⋯ → Done tasks** clears or unticks them all, and **Start again**
+  unticks a whole list you use repeatedly. **⋯ → List settings → Duplicate list…** makes a fresh copy.
 - Deleted something? Most things offer **Undo**, and **Trash** in the account menu keeps them for 30 days.
 - **History**, at the bottom of a task, shows who changed what and when, and what it was before.
 
@@ -57,8 +59,12 @@ finish it, and press and hold a task for more. This page covers the rest. The sa
 
 ## Sharing
 
-Open a list, then **⋯ → Share & people**, type a person's name, choose what they may do and tap **Share**. They need to have
+Open a list, then **⋯ → Share… → Share & people**, type a person's name, choose what they may do and tap **Share**. They need to have
 signed in once.
+
+**Share link** sends someone on the list straight to it: **⋯ → Share… → Share link**, or for a task with subtasks, **Share link**
+on the first page of **⋯** inside it. A phone opens its share sheet; a computer copies the link. The link gives nobody access:
+only people on the list can open it.
 
 | Role | They can |
 |---|---|

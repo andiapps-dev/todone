@@ -61,7 +61,21 @@ export async function serverTitles(page: Page): Promise<string[]> {
   return body.entities.filter((e) => e.type === 'task' && e.fields.deleted?.value !== true).map((e) => String(e.fields.title?.value));
 }
 
-export const listMenu = async (page: Page, item: string) => {
+/** Open the list's ⋯ menu and turn to the page that has this item: longer groups are pages of their own, with Back. */
+export const openMenuAt = async (page: Page, item: string | RegExp) => {
   await page.getByRole('button', { name: 'List options' }).click();
-  await page.getByRole('menuitem', { name: item }).click();
+  const wanted = page.getByRole('menuitem', { name: item });
+  await expect(page.locator('.menu [role^=menuitem]').first()).toBeVisible();
+  if (await wanted.count()) return wanted;
+  const pages = await page.locator('.menu [data-page]').evaluateAll((els) => els.map((e) => e.getAttribute('data-page')!));
+  for (const id of pages) {
+    await page.locator(`.menu [data-page="${id}"]`).click();
+    if (await wanted.count()) return wanted;
+    await page.locator('.menu [data-back]').click();
+  }
+  throw new Error(`nothing in the list menu says ${item}`);
+};
+
+export const listMenu = async (page: Page, item: string | RegExp) => {
+  await (await openMenuAt(page, item)).click();
 };

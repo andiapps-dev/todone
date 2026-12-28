@@ -71,3 +71,22 @@ func TestIndexIsMarkedAndRenamed(t *testing.T) {
 		t.Error("marker must appear exactly once")
 	}
 }
+
+func TestExtensionManifestIsRenamed(t *testing.T) {
+	out, err := ExtensionManifest([]byte(`{"name":"ToDone: save this page","action":{"default_title":"Save this page to ToDone"},"version":"1.3.0"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"ToDone Dev: save this page"`, `"Save this page to ToDone Dev"`, `"1.3.0"`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %s in %s", want, out)
+		}
+	}
+	if _, err := ExtensionManifest([]byte("not json")); err == nil {
+		t.Error("a broken manifest was accepted")
+	}
+	// A manifest with no name or action is passed through, not an error.
+	if _, err := ExtensionManifest([]byte(`{"version":"1"}`)); err != nil {
+		t.Error(err)
+	}
+}

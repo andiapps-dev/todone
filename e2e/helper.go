@@ -94,13 +94,7 @@ func rowBoxes(ctx context.Context) string {
 	return s
 }
 
-func listMenu(ctx context.Context) string {
-	var s string
-	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
-	eval(ctx, `[...document.querySelectorAll('.menu button, [role^=menuitem]')].map(b => b.textContent.trim()).join(' | ')`, &s)
-	click(ctx, `document.querySelector('button[aria-label="List options"]')`) // closes it again
-	return s
-}
+func listMenu(ctx context.Context) string { return menuText(ctx) }
 
 func helperScenarios() {
 	tokenKim, tokenLee := os.Getenv("E2E_TOKEN_KIM"), os.Getenv("E2E_TOKEN_LEE")
@@ -158,7 +152,7 @@ func helperScenarios() {
 	check(waitJS(kim, `!document.querySelector('[data-handle]') && !document.querySelector('li.task .row-more') && !document.querySelector('li.task .star-btn')`, 3*time.Second), "no drag handles, row actions or stars")
 	check(strings.Contains(rowBoxes(kim), "Dishes:open:todo") && !strings.Contains(rowBoxes(kim), "locked"), "but every check box is open (%s)", rowBoxes(kim))
 	menu := listMenu(kim)
-	check(!strings.Contains(menu, "Add several") && !strings.Contains(menu, "Import") && !strings.Contains(menu, "Rename list") && !strings.Contains(menu, "Delete list") && strings.Contains(menu, "Copy list"), "her list menu has no adding, importing, renaming or deleting (%s)", menu)
+	check(!strings.Contains(menu, "Add several") && !strings.Contains(menu, "Import") && !strings.Contains(menu, "Rename list") && !strings.Contains(menu, "Delete list") && strings.Contains(menu, "Copy as text"), "her list menu has no adding, importing, renaming or deleting (%s)", menu)
 	check(strings.Contains(rowBoxes(lee), "locked") && !strings.Contains(rowBoxes(lee), "open"), "Lee's check boxes are all locked (%s)", rowBoxes(lee))
 	check(waitJS(lee, `document.querySelector('.badge')?.innerText.includes('viewer')`, 3*time.Second), "and he is told he is a viewer")
 
@@ -172,7 +166,7 @@ func helperScenarios() {
 
 	openTask(kim, `[...document.querySelectorAll('li.task .task-main')].find(b => b.innerText.includes('Dishes'))`)
 	must(chromedp.Run(kim, chromedp.WaitVisible(`.sheet-title`, chromedp.ByQuery)), "Kim opens the details of Dishes")
-	check(waitJS(kim, `document.querySelector('.sheet-title').disabled && document.querySelector('.sheet-title-row .star-btn').disabled && document.querySelector('select[aria-label="Repeat"]').disabled`, 3*time.Second), "the title, star and repeat are locked")
+	check(waitJS(kim, `document.querySelector('.sheet-title').disabled && !document.querySelector('.sheet-title-row .star-btn') && document.querySelector('select[aria-label="Repeat"]').disabled`, 3*time.Second), "the title and repeat are locked, and there is no star to tap")
 	check(waitJS(kim, `!document.querySelector('input[aria-label="Add a link"]') && !document.querySelector('.sheet-foot') && !document.querySelector('input[aria-label="New subtask"]')`, 3*time.Second), "there is no link box, no Move or Delete, and no subtask box")
 	check(waitJS(kim, `!document.querySelector('select[aria-label="Assigned to"]').disabled && !!document.querySelector('.due-quick') && !document.querySelector('textarea.notes').disabled && !document.querySelector('.sheet-title-row input.check').disabled`, 3*time.Second), "but she can tick it, assign it, date it and write notes")
 	click(kim, `[...document.querySelectorAll('.due-quick .chip-btn')].find(b => b.innerText === 'Tomorrow')`)

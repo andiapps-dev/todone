@@ -24,7 +24,8 @@ The long version of the feature list in the [README](../README.md). Each item is
 **Working offline, with other people**
 - Everything works offline and syncs later. Edits merge per field, so two people changing different things never
   collide; when they change the same thing the loser lands in a conflict inbox. Nothing is lost silently.
-- Share a list with a family member as editor or viewer. Live updates arrive without a refresh.
+- Share a list with a family member as editor, helper (ticks, assigns, dates and notes only) or viewer. Live updates arrive without a refresh.
+- **Share a link** to a list, or to a task with subtasks, with someone who is already on it (the link gives no access by itself), and **copy a list, or what is under one task, as text** to paste into a message.
 
 **Reminders**
 - Web push notifications with working *Done* and *Snooze* buttons.
@@ -43,7 +44,7 @@ The long version of the feature list in the [README](../README.md). Each item is
   With no connection the sentence waits on the device and is sent later (a resend never adds it twice).
 
 **Saving links**
-- A Chrome extension (installed from your own server, no web store) and the Android share sheet add a page as a
+- A Chrome extension (installed from your own server, no web store; on an Outlook email it saves the subject, the sender and a link that opens that email) and the Android share sheet add a page as a
   task with its link. Connection codes are made in the web app's account menu.
 
 **Administration and safety**

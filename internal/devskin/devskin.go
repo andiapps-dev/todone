@@ -49,3 +49,21 @@ func Index(b []byte) []byte {
 	}
 	return b
 }
+
+// ExtensionManifest renames the browser extension the dev instance hands out, so the two can be told apart in the
+// toolbar and on the extensions page (the icons are swapped separately, by Icon).
+func ExtensionManifest(b []byte) ([]byte, error) {
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	if n, ok := m["name"].(string); ok {
+		m["name"] = strings.Replace(n, "ToDone", Name, 1)
+	}
+	if a, ok := m["action"].(map[string]any); ok {
+		if t, ok := a["default_title"].(string); ok {
+			a["default_title"] = strings.Replace(t, "ToDone", Name, 1)
+		}
+	}
+	return json.MarshalIndent(m, "", "  ")
+}

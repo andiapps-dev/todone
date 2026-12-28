@@ -2,7 +2,7 @@
 // extra button), checked by axe in light and dark, and photographed so they can be looked at.
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { add, expect, listMenu, newList, row, test } from './app';
+import { add, expect, listMenu, newList, openMenuAt, row, test } from './app';
 
 async function problems(page: Page, where: string): Promise<string[]> {
   await page.waitForTimeout(400);
@@ -91,6 +91,8 @@ test('categories: a list with none shows nothing extra', async ({ page }) => {
   await add(page, 'New task', 'second');
   await expect(page.locator('.cat-head, .cat-assign, .cat-chip')).toHaveCount(0);
   await page.getByRole('button', { name: 'List options' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Add categories…' })).toBeVisible();
-  await expect(page.getByRole('menuitemcheckbox', { name: /Group by category/ })).toHaveCount(0);
+  await expect(page.getByRole('menuitemcheckbox', { name: /Group by category/ })).toHaveCount(0); // not on the first page
+  await page.keyboard.press('Escape');
+  await expect(await openMenuAt(page, 'Add categories…')).toBeVisible();
+  await expect(page.getByRole('menuitemcheckbox', { name: /Group by category/ })).toHaveCount(0); // nor under List settings
 });

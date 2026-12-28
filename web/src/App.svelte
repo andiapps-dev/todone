@@ -182,7 +182,7 @@
       {:else if app.phase === 'signedOut'}
         <h1>Sign in</h1>
         <p class="dim">Your family's lists, on every device, online or off.</p>
-        <a class="btn primary" href={`/auth/login?return=${encodeURIComponent(location.pathname === '/share' ? location.pathname + location.search : '/')}`}>Sign in</a>
+        <a class="btn primary" href={`/auth/login?return=${encodeURIComponent(location.pathname === '/share' ? location.pathname + location.search : '/' + location.hash)}`}>Sign in</a>
       {:else if app.phase === 'needsNetwork'}
         <h1>You're offline</h1>
         <p class="dim">Connect to the internet once to sign in. After that ToDone works without a connection.</p>

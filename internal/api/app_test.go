@@ -235,3 +235,80 @@ func TestProductionIsServedExactlyAsBuilt(t *testing.T) {
 		t.Fatalf("production icon changed: %q", r.body)
 	}
 }
+
+// Both instances hand out a browser extension; the dev one has to look different in the toolbar, or two saved
+// connections to two servers are easy to mix up.
+func extensionZipOf(t *testing.T, e *env) map[string]string {
+	t.Helper()
+	app := appFS()
+	app["extension/manifest.json"] = &fstest.MapFile{Data: []byte(`{"name":"ToDone: save this page","version":"1.3.0","action":{"default_title":"Save this page to ToDone"}}`)}
+	app["extension/icons/icon-16.png"] = &fstest.MapFile{Data: []byte("green 16")}
+	app["extension/icons/icon-32.png"] = &fstest.MapFile{Data: []byte("green 32")}
+	app["extension/icons/dev/icon-16.png"] = &fstest.MapFile{Data: []byte("red 16")}
+	e.srv.SetApp(app)
+	e.ts.Config.Handler = e.srv.Handler()
+	r := e.raw("", "GET", "/extension.zip", nil)
+	if r.code != 200 {
+		t.Fatalf("zip: %d", r.code)
+	}
+	want := "todone-extension.zip"
+	if e.srv.dev {
+		want = "todone-extension-dev.zip"
+	}
+	if !strings.Contains(r.h.Get("Content-Disposition"), want) {
+		t.Fatalf("the download is called %q, want %s", r.h.Get("Content-Disposition"), want)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(r.body), int64(len(r.body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range zr.File {
+		rc, _ := f.Open()
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		got[f.Name] = string(b)
+	}
+	return got
+}
+
+func TestTheDevExtensionWearsTheRedTickAndItsOwnName(t *testing.T) {
+	e := newEnv(t)
+	e.srv.SetDev(true)
+	got := extensionZipOf(t, e)
+	for name := range got {
+		if !strings.HasPrefix(name, "todone-extension-dev/") {
+			t.Errorf("%s is outside the dev folder: unzipped beside production's it would overwrite it", name)
+		}
+	}
+	if got["todone-extension-dev/icons/icon-16.png"] != "red 16" {
+		t.Errorf("the toolbar icon is %q, want the red one", got["todone-extension-dev/icons/icon-16.png"])
+	}
+	if got["todone-extension-dev/icons/icon-32.png"] != "green 32" {
+		t.Errorf("an icon with no red copy must stay as it is, got %q", got["todone-extension-dev/icons/icon-32.png"])
+	}
+	if _, ok := got["todone-extension-dev/icons/dev/icon-16.png"]; ok {
+		t.Error("the red copies are shipped a second time, as well as in place of the normal ones")
+	}
+	var m struct {
+		Name   string
+		Action struct {
+			Title string `json:"default_title"`
+		}
+		Version string
+	}
+	if err := json.Unmarshal([]byte(got["todone-extension-dev/manifest.json"]), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != "ToDone Dev: save this page" || m.Action.Title != "Save this page to ToDone Dev" || m.Version != "1.3.0" {
+		t.Errorf("manifest: %+v", m)
+	}
+}
+
+func TestTheProductionExtensionIsUntouched(t *testing.T) {
+	e := newEnv(t)
+	got := extensionZipOf(t, e)
+	if got["todone-extension/icons/icon-16.png"] != "green 16" || !strings.Contains(got["todone-extension/manifest.json"], `"ToDone: save this page"`) {
+		t.Errorf("production's extension was changed: %q / %s", got["todone-extension/icons/icon-16.png"], got["todone-extension/manifest.json"])
+	}
+}

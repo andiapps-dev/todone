@@ -29,10 +29,7 @@ const menuTexts = () =>
 const openMenu = () => ui.click(ui.$('button[aria-label="List options"]'));
 
 describe('the list menu inside a task says what it acts on', () => {
-  /** What is folded under "List options". */
-  const folded = () => ui.$$('.menu > .menu-sub > .menu-sub-body > *').map((el) => el.textContent!.replace(/\s+/g, ' ').trim());
-
-  it('has the task\'s own actions, then its subtasks, with the list\'s folded away under List options', async () => {
+  it('has one way to the task\'s own actions, then its subtasks, with the list\'s under List settings', async () => {
     const t = await plan();
     await ui.go(`#/l/${t.list}/z/${t.todone}`);
     await openMenu();
@@ -40,21 +37,22 @@ describe('the list menu inside a task says what it acts on', () => {
     const task = m.indexOf('# This task: “ToDone”');
     const subs = m.indexOf('# Subtasks of “ToDone”');
     expect(task).toBe(0);
-    expect(m.slice(task + 1, subs)).toEqual(['Mark done', 'Mark as important', 'Keep on top', 'Move…', 'Duplicate', 'Pin as shortcut', 'Delete', ...(m[subs - 1] === '—' ? ['—'] : [])]);
-    const level = m.slice(subs);
-    for (const x of ['Add several…', 'Import here…', 'Clear done (2)']) expect(level).toContain(x); // the two done subtasks of ToDone, not the list's three
-    const head = ui.$('.menu > .menu-sub > .menu-sub-head')!;
-    expect(head.getAttribute('aria-expanded')).toBe('false');
-    expect(head.textContent).toBe('List options');
-    const rest = folded();
-    expect(rest).toContain('Whole list “Tech Projects”');
-    for (const x of ['Share & people', 'Copy list', 'Pin to top', 'Archive list', 'Delete list']) expect(rest).toContain(x);
+    expect(m.slice(task + 1, subs)).toEqual(['Task actions…', 'Share link']);
+    expect(m.slice(subs + 1)).toEqual(['Add several…', 'Import here…', 'Select tasks', 'Copy tasks as text', 'Hide done (2)', 'Done tasks', '—', 'List settings']);
+    await ui.click(ui.$('.menu [data-page="done"]'));
+    expect(menuTexts()).toContain('Clear done (2)'); // the two done subtasks of ToDone, not the list's three
+    await ui.click(ui.$('.menu [data-back]'));
+    await ui.click(ui.$('.menu [data-page="settings"]'));
+    const rest = menuTexts();
+    expect(rest).toContain('# Whole list “Tech Projects”');
+    for (const x of ['Share…', 'Copy as text', 'Pin to top', 'Archive list', 'Delete list']) expect(rest).toContain(x);
     expect(rest.some((x) => x.startsWith('Clear done'))).toBe(false);
   });
 
   const choose = async (name: string) => {
     await openMenu();
-    await ui.click(ui.$$('.menu > button').find((b) => b.textContent!.trim() === name) ?? null);
+    await ui.clickText('[role="menuitem"]', 'Task actions…');
+    await ui.click(ui.$$('.action-list button').find((b) => b.textContent!.trim() === name) ?? null);
   };
 
   it('does each of them to the task being looked at', async () => {
@@ -72,6 +70,14 @@ describe('the list menu inside a task says what it acts on', () => {
     await choose('Move…');
     expect(ui.$('.place-top')!.textContent).toContain('Tech Projects'); // straight to where it is
     expect(ui.$('.place-list')).not.toBeNull();
+  });
+
+  it('does not offer to pick the task whose page it is: it is not one of the rows', async () => {
+    const t = await plan();
+    await ui.go(`#/l/${t.list}/z/${t.todone}`);
+    await openMenu();
+    await ui.clickText('[role="menuitem"]', 'Task actions…');
+    expect(ui.$$('.action-list button').map((b) => b.textContent!.trim())).not.toContain('Select tasks');
   });
 
   it('Delete steps back to the list, and Undo brings it back', async () => {
@@ -101,6 +107,7 @@ describe('the list menu inside a task says what it acts on', () => {
     const m = menuTexts();
     expect(m.some((x) => x.startsWith('# Subtasks of') || x.startsWith('# This task'))).toBe(false);
     expect(m.some((x) => x.startsWith('# Whole list'))).toBe(false);
-    expect(m).toContain('Clear done (1)'); // just Other, the one done task on this level
+    await ui.click(ui.$('.menu [data-page="done"]'));
+    expect(menuTexts()).toContain('Clear done (1)'); // just Other, the one done task on this level
   });
 });

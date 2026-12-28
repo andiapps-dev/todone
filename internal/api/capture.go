@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"path"
 	"strconv"
+	"strings"
 
 	"todone-web-api/internal/auth"
+	"todone-web-api/internal/devskin"
 	"todone-web-api/internal/store"
 	"todone-web-api/internal/version"
 )
@@ -196,12 +198,18 @@ func (s *Server) extensionZip(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", "application/zip")
-	h.Set("Content-Disposition", `attachment; filename="todone-extension.zip"`)
+	// The dev instance's extension unpacks into a folder of its own. Chrome tells unpacked extensions apart by their
+	// folder, so one that unpacked over production's would silently replace it instead of sitting beside it.
+	root := "todone-extension"
+	if s.dev {
+		root += "-dev"
+	}
+	h.Set("Content-Disposition", `attachment; filename="`+root+`.zip"`)
 	h.Set("Cache-Control", "no-cache")
 	zw := zip.NewWriter(w)
 	defer zw.Close()
 	// Pre-fill the popup with this server's address, so it only asks for the code.
-	if f, err := zw.Create("todone-extension/config.json"); err == nil {
+	if f, err := zw.Create(root + "/config.json"); err == nil {
 		cfg, _ := json.Marshal(map[string]string{"server": s.origin})
 		_, _ = f.Write(cfg)
 	}
@@ -209,11 +217,25 @@ func (s *Server) extensionZip(w http.ResponseWriter, r *http.Request) {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		f, err := zw.Create(path.Join("todone-extension", p))
+		from := p
+		if s.dev {
+			// The dev instance's extension wears the red tick, like its app, so the two are never mixed up in the
+			// toolbar. The red copies are put where the normal ones are, and are not shipped a second time.
+			if strings.HasPrefix(p, devskin.IconDir) {
+				return nil
+			}
+			from = devskin.Icon(p, func(n string) bool { st, err := fs.Stat(sub, n); return err == nil && !st.IsDir() })
+		}
+		b, err := fs.ReadFile(sub, from)
 		if err != nil {
 			return err
 		}
-		b, err := fs.ReadFile(sub, p)
+		if s.dev && p == "manifest.json" {
+			if b, err = devskin.ExtensionManifest(b); err != nil {
+				return err
+			}
+		}
+		f, err := zw.Create(path.Join(root, p))
 		if err != nil {
 			return err
 		}

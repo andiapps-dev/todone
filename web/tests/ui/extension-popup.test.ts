@@ -219,3 +219,66 @@ describe('the popup with categories', () => {
     expect((category().closest('.row') as HTMLElement).hidden).toBe(false);
   });
 });
+
+describe('the popup on an email open in Outlook on the web', () => {
+  it('reads the subject from the page and saves the link that opens that message', async () => {
+    const href = 'https://outlook.live.com/mail/inbox/id/AAkA%2Fid%2BX?deeplink=mail%2F';
+    w.tab = { id: 1, url: href, title: 'Inbox - Sam - Outlook' };
+    w.targets = { ...(w.targets as object), defaultList: 'b', ask: false };
+    // Run the page-side function for real, against a page that looks like Outlook's reading pane.
+    document.title = 'Inbox - Sam - Outlook';
+    document.body.insertAdjacentHTML('beforeend', '<div role="heading">Navigation pane</div><div role="heading">Inbox</div><div role="heading">Invoice 42 is due</div><div role="heading">Billing &lt;bill@example.com&gt;</div><div role="heading">Mon 1/5/2026 9:00 AM</div>');
+    vi.stubGlobal('location', { hostname: 'outlook.live.com', href });
+    const chromeStub = (globalThis as unknown as { chrome: { scripting: { executeScript: unknown } } }).chrome;
+    chromeStub.scripting.executeScript = async (o: { func: () => unknown }) => [{ result: o.func() }];
+    await open();
+    expect(w.posts).toHaveLength(1);
+    expect(w.posts[0].body).toEqual({
+      url: 'https://outlook.live.com/owa/?ItemID=AAkA%2Fid%2BX&exvsurl=1&viewmodel=ReadMessageItem',
+      title: 'Inbox: Invoice 42 is due',
+      summary: 'From Billing <bill@example.com> · Mon 1/5/2026 9:00 AM',
+      listId: 'b',
+    });
+  });
+
+  it('collects no headings on any other site (nothing is read that is not needed)', async () => {
+    w.targets = { ...(w.targets as object), defaultList: 'b', ask: false };
+    document.body.insertAdjacentHTML('beforeend', '<h1>Private page</h1>');
+    const chromeStub = (globalThis as unknown as { chrome: { scripting: { executeScript: unknown } } }).chrome;
+    let seen: Record<string, unknown> = {};
+    chromeStub.scripting.executeScript = async (o: { func: () => Record<string, unknown> }) => [{ result: (seen = o.func()) }];
+    await open();
+    expect(seen.headings).toBeUndefined();
+  });
+
+  it('reads a Reddit post\'s own title when the page title is only the site', async () => {
+    const href = 'https://www.reddit.com/r/newjersey/comments/1yv8jjx/norovirus_going_around/';
+    w.tab = { id: 1, url: href, title: 'reddit.com' };
+    w.targets = { ...(w.targets as object), defaultList: 'b', ask: false };
+    document.title = 'reddit.com';
+    document.body.insertAdjacentHTML('beforeend', '<shreddit-post post-title="Norovirus going around"></shreddit-post><h1>Something else</h1>');
+    vi.stubGlobal('location', { hostname: 'www.reddit.com', href });
+    const chromeStub = (globalThis as unknown as { chrome: { scripting: { executeScript: unknown } } }).chrome;
+    chromeStub.scripting.executeScript = async (o: { func: () => unknown }) => [{ result: o.func() }];
+    await open();
+    expect(w.posts[0].body).toMatchObject({ url: href, title: 'Norovirus going around', listId: 'b' });
+  });
+
+  it('ignores a canonical link left pointing at the site\'s root, and keeps one that names the page', async () => {
+    const href = 'https://www.reddit.com/r/newjersey/comments/1yv8jjx/norovirus_going_around/';
+    const link = document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'canonical', href: 'https://www.reddit.com/' }));
+    vi.stubGlobal('location', { hostname: 'www.reddit.com', origin: 'https://www.reddit.com', pathname: '/r/newjersey/comments/1yv8jjx/norovirus_going_around/', href });
+    const chromeStub = (globalThis as unknown as { chrome: { scripting: { executeScript: unknown } } }).chrome;
+    const seen: string[] = [];
+    chromeStub.scripting.executeScript = async (o: { func: () => { url: string } }) => {
+      const result = o.func();
+      seen.push(result.url);
+      return [{ result }];
+    };
+    await open();
+    link.href = 'https://www.reddit.com/r/newjersey/comments/1yv8jjx/';
+    await open();
+    link.remove();
+    expect(seen).toEqual([href, 'https://www.reddit.com/r/newjersey/comments/1yv8jjx/']);
+  });
+});

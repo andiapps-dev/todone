@@ -273,7 +273,7 @@ describe('the ways in', () => {
     expect(location.hash).toBe('#/activity');
     await ui.go(`#/l/${CHORES}`);
     await ui.click(ui.$('button[aria-label="List options"]'));
-    await ui.click(ui.find('[role="menuitem"]', 'Recent activity'));
+    await ui.click(ui.find('[role="menuitem"]', 'List activity'));
     expect(location.hash).toBe(`#/activity/${CHORES}`);
   });
 

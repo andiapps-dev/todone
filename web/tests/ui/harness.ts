@@ -98,7 +98,46 @@ export async function boot(opts: { user?: { id: string; username: string; displa
     $: <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel),
     $$: <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)],
     /** The first element matching `sel` whose text contains `text` (case-insensitive). */
-    find: (sel: string, text: string) => [...root.querySelectorAll<HTMLElement>(sel)].find((e) => (e.textContent ?? '').toLowerCase().includes(text.toLowerCase())) ?? null,
+    // An item of the ⋯ menu may be a page down: then the menu is turned to the page that has it, as a person would.
+    find: (sel: string, text: string): HTMLElement | null => {
+      const here = () => [...root.querySelectorAll<HTMLElement>(sel)].find((e) => (e.textContent ?? '').toLowerCase().includes(text.toLowerCase())) ?? null;
+      const turn = (b: HTMLElement) => {
+        b.click();
+        sv.flushSync();
+      };
+      const look = (): HTMLElement | null => {
+        const found = here();
+        if (found) return found;
+        for (const page of [...root.querySelectorAll<HTMLElement>('.menu [data-page]')].map((b) => b.dataset.page!)) {
+          turn(root.querySelector<HTMLElement>(`.menu [data-page="${page}"]`)!);
+          const below = look();
+          if (below) return below;
+          turn(root.querySelector<HTMLElement>('.menu [data-back]')!);
+        }
+        return null;
+      };
+      return /menu/.test(sel) ? look() : here();
+    },
+    /** Every item of the open ⋯ menu, on its first page and every page under it, seen one page at a time. */
+    eachMenuItem(see: (item: HTMLElement) => void): void {
+      const walk = (): void => {
+        const items = [...root.querySelectorAll<HTMLElement>('.menu [role^="menuitem"]')];
+        for (const item of items) if (!('back' in item.dataset)) see(item);
+        for (const page of items.map((b) => b.dataset.page).filter(Boolean)) {
+          root.querySelector<HTMLElement>(`.menu [data-page="${page}"]`)!.click();
+          sv.flushSync();
+          walk();
+          root.querySelector<HTMLElement>('.menu [data-back]')!.click();
+          sv.flushSync();
+        }
+      };
+      walk();
+    },
+    menuItems(): string[] {
+      const out: string[] = [];
+      ui.eachMenuItem((b) => out.push(b.textContent!.trim()));
+      return out;
+    },
     async click(el: Element | null) {
       if (!el) throw new Error('click: no such element');
       (el as HTMLElement).click();

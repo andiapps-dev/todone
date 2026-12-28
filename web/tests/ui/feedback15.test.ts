@@ -35,15 +35,25 @@ describe('copy list', () => {
     await plan();
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    await menu('Copy list');
+    await menu('Copy as text');
     expect(writeText).toHaveBeenCalledWith('Home projects\nParty\n  Cake\n    Candles\nGarage');
     expect(ui.$('.toast')!.textContent).toContain('List copied');
+  });
+
+  it('inside a task, copies only what is under it, named for the task', async () => {
+    const t = await plan();
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await ui.go(`#/l/${t.list}/z/${t.party}`);
+    await menu('Copy tasks as text');
+    expect(writeText).toHaveBeenCalledWith('Party\nCake\n  Candles');
+    expect(ui.$('.toast')!.textContent).toContain('Tasks copied');
   });
 
   it('says so when the browser will not let it', async () => {
     await plan();
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
-    await menu('Copy list');
+    await menu('Copy as text');
     expect(ui.$('.toast')!.textContent).toContain('Could not copy');
   });
 

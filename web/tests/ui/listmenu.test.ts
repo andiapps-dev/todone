@@ -84,6 +84,7 @@ describe('the list menu', () => {
   it('changes the sort order and marks the choice', async () => {
     await listWith('Groceries', ['Banana', 'apple', 'Cherry']);
     await ui.click(ui.$('button[aria-label="List options"]'));
+    await ui.clickText('[role="menuitem"]', 'Sort:');
     const radios = ui.$$('[role="menuitemradio"]');
     expect(radios.length).toBeGreaterThan(1);
     const alpha = radios.find((r) => /A → Z/.test(r.textContent!))!;
@@ -91,6 +92,7 @@ describe('the list menu', () => {
     await ui.click(alpha);
     expect(ui.titles()).toEqual(['apple', 'Banana', 'Cherry']);
     await ui.click(ui.$('button[aria-label="List options"]'));
+    await ui.clickText('[role="menuitem"]', 'Sort:');
     expect(ui.$$('[role="menuitemradio"]').find((r) => r.getAttribute('aria-checked') === 'true')!.textContent).toContain('A → Z');
   });
 
@@ -115,7 +117,7 @@ describe('the list menu', () => {
     await ui.key(document.body, 'Escape');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await ui.settle();
-    await menu('Recent activity');
+    await menu('List activity');
     expect(location.hash).toMatch(/^#\/activity\//);
     expect(ui.$('ul.activity')!.textContent).toContain('You added “Milk”');
   });

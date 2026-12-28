@@ -39,8 +39,8 @@ func extrasScenarios() {
 	check(waitJS(ctx, `!document.querySelector('.sheet') && !!document.querySelector('.zoom-head')`, 4*time.Second), "one close shuts it and stays on the task's page")
 	check(!waitJS(ctx, `!!document.querySelector('.sheet')`, 1*time.Second), "and nothing comes back")
 
-	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
-	click(ctx, `[...document.querySelectorAll('[role^=menuitem]')].find(b => b.innerText === 'Pin as shortcut')`)
+	menuItem(ctx, "Task actions…")
+	click(ctx, `[...document.querySelectorAll('.action-list button')].find(b => b.innerText.trim() === 'Pin as shortcut')`)
 	check(waitJS(ctx, `[...document.querySelectorAll('.side-shortcuts a')].some(a => a.innerText.includes('Bag'))`, 4*time.Second), "a pinned task appears at the left")
 	eval(ctx, `location.hash = '#/'`, nil)
 	check(waitJS(ctx, `[...document.querySelectorAll('.quick-pins a.quick-pin')].some(a => a.innerText.includes('Bag') && a.innerText.includes('Weekend away') && a.innerText.includes('3 left'))`, 4*time.Second), "and on the home page, saying how much is left")
@@ -90,8 +90,7 @@ func extrasScenarios() {
 	click(ctx, `[...document.querySelectorAll('.all-done button')].find(b => b.innerText === 'Start again')`)
 	check(waitJS(ctx, `!document.querySelector('.all-done') && document.querySelector('li.task .ring')?.innerText.trim() === '0/3'`, 4*time.Second), "Start again unticks everything")
 
-	click(ctx, `document.querySelector('button[aria-label="List options"]')`)
-	click(ctx, `[...document.querySelectorAll('[role^=menuitem]')].find(b => b.innerText === 'Duplicate list…')`)
+	menuItem(ctx, "Duplicate list…")
 	must(chromedp.Run(ctx, chromedp.WaitVisible(`input[aria-label="Name for the copy"]`, chromedp.ByQuery)), "asked for a name")
 	click(ctx, `[...document.querySelectorAll('.sheet button')].find(b => b.innerText === 'Make the copy')`)
 	check(waitJS(ctx, `/Weekend away copy/.test(document.querySelector('h1')?.innerText ?? '') && document.querySelector('li.task .ring')?.innerText.trim() === '0/3'`, 5*time.Second), "the copy opens, with the same things unticked")

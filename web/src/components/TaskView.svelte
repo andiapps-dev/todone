@@ -143,7 +143,7 @@
       <h2 class="section bad-text">Overdue <span class="count">{overdue.length}</span></h2>
       <Menu label="Reschedule overdue tasks" icon="Reschedule" triggerClass="text-menu">
         {#snippet children(close)}
-          <div class="menu-label">Move all {overdue.length} to</div>
+          <div class="menu-label">{overdue.length === 1 ? 'Move it to' : `Move all ${overdue.length} to`}</div>
           <DateMenu {close} inputLabel="Move overdue tasks to a date" onpick={(d, said) => rescheduleOverdue(d!, said)} />
         {/snippet}
       </Menu>

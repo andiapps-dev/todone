@@ -2,6 +2,7 @@
   // Short directions for using ToDone. Keep it short: what to tap or say, not how it works inside.
   import voice from '../../testdata/help-voice.json';
   import { ROLE_HELP } from '../lib/roles';
+  import { app } from '../app.svelte';
   import ShortcutList from './ShortcutList.svelte';
   import TopBar from './TopBar.svelte';
 </script>
@@ -17,7 +18,7 @@
       <li>Type in the box at the bottom of a list and press <b>↑</b> or Enter.</li>
       <li>New things go on <b>top</b>, wherever they come from. Press and drag <b>⠿</b> to put them in your own order.</li>
       <li>Say when in plain words: “Call mom tomorrow at 9am”, “Bins every Tuesday”, “Pay rent next month”, “Gym tomorrow morning”, “Trash every other Tuesday”, “Dentist on 3 Dec 2027”, “Remind me to call mom Friday”. A preview shows what was understood; <b>Keep as typed</b> leaves your words as they are.</li>
-      <li>For many at once, open the list's <b>⋯</b> menu: <b>Add several…</b> or <b>Import a checklist…</b>. Pasting several lines works too.</li>
+      <li>For many at once, open the list's <b>⋯</b> menu: <b>Add several…</b> or <b>{app.user?.mealie ? 'Import…' : 'Import a checklist…'}</b> (inside a task, <b>Import here…</b>). Pasting several lines works too.</li>
     </ul>
   </details>
 
@@ -54,11 +55,12 @@
       <li>Press and hold a task (on a computer, right-click or <b>⋯</b>) to date, move, duplicate or delete it.</li>
       <li>To change several at once, choose <b>Select tasks</b> in the list's ⋯ menu, or press and hold a task and choose it there.</li>
       <li><b>☆</b> marks a task Important.</li>
-      <li><b>Keep on top</b>, in a task's ⋯ menu, holds it above the others in its list, for everyone who shares it.</li>
+      <li><b>Keep on top</b> holds a task above the others in its list, for everyone who shares it: press and hold the task (on a computer, right-click or <b>⋯</b>).</li>
+      <li>To paste a list into a message, use <b>⋯ → List settings → Copy as text</b>. Inside a task, <b>⋯ → Copy tasks as text</b> copies just what is under it.</li>
       <li><b>⋯ → Sort</b> changes how you see a list, on all your devices; others on a shared list keep their own. Dragging in <b>My order</b> moves tasks for everyone.</li>
       <li>Use something a lot? Press and hold it and choose <b>Pin as shortcut</b>: it appears on the home screen (and at the left on a computer), on all your devices.</li>
-      <li>Using a list again? When everything is done, <b>Start again</b> unticks it all. <b>⋯ → Duplicate list…</b> makes a fresh copy.</li>
-      <li>Ticked tasks stay where they are. The list's <b>⋯</b> menu can hide them, clear them or untick them all.</li>
+      <li>Using a list again? When everything is done, <b>Start again</b> unticks it all. <b>⋯ → List settings → Duplicate list…</b> makes a fresh copy.</li>
+      <li>Ticked tasks stay where they are. The list's <b>⋯</b> menu can hide them, and <b>⋯ → Done tasks</b> clears or unticks them all.</li>
       <li>Deleted something? Most things offer <b>Undo</b>, and <b>Trash</b> in the account menu keeps them for 30 days.</li>
     </ul>
   </details>
@@ -66,13 +68,14 @@
   <details class="card">
     <summary>Sharing a list</summary>
     <ul>
-      <li>Open your list, then <b>⋯ → Share &amp; people</b>. Type the person's name, choose what they can do, and tap <b>Share</b>.</li>
+      <li>Open your list, then <b>⋯ → Share… → Share &amp; people</b>. Type the person's name, choose what they can do, and tap <b>Share</b>.</li>
       <li>They need to have signed in to ToDone once.</li>
+      <li>To send people a link to the list, use <b>⋯ → Share… → Share link</b>. Inside a task, <b>Share link</b> is on the first page of <b>⋯</b>. The link gives nobody access: only people on the list can open it.</li>
       <li><b>Editor</b>: {ROLE_HELP.editor}</li>
       <li><b>Helper</b>: {ROLE_HELP.helper}</li>
       <li><b>Viewer</b>: {ROLE_HELP.viewer}</li>
       <li>To give someone a task, open it and choose <b>Assigned to</b>.</li>
-      <li><b>Recent activity</b> shows who changed what: in the account menu for every list, or in a list's <b>⋯</b> menu for that one.</li>
+      <li><b>Recent activity</b>, in the account menu, shows who changed what in every list; <b>⋯ → List settings → List activity</b> shows it for one.</li>
       <li><b>History</b>, at the bottom of a task's details, shows every change to that task: who, when, and what it was before, with where it was moved and what happened to its subtasks. Your reminder changes are in it, seen only by you. It needs a connection.</li>
     </ul>
   </details>

@@ -27,7 +27,7 @@ const tick = async (...names: string[]) => {
 /** What the list menu offers, opened fresh each time. */
 const items = async () => {
   await ui.click(ui.$('button[aria-label="List options"]'));
-  const out = ui.$$('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]').map((b) => b.textContent!.replace(/\s+/g, ' ').trim());
+  const out = ui.menuItems().map((t) => t.replace(/\s+/g, ' '));
   await ui.click(ui.$('button[aria-label="List options"]')); // close it again
   return out;
 };

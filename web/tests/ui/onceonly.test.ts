@@ -66,7 +66,8 @@ describe('deleting a task', () => {
 describe('pinning and duplicating', () => {
   it('are written once, and the menus ask the app', () => {
     expect(components(/setTaskPinned|\.duplicate\(|Pinned: find it|'Copied'/)).toEqual([]);
-    for (const f of ['TaskActions.svelte', 'ListView.svelte']) {
+    // The list menu inside a task opens these same quick actions, so there is one place that has them.
+    for (const f of ['TaskActions.svelte']) {
       expect(src(`components/${f}`)).toContain('app.togglePinned(');
       expect(src(`components/${f}`)).toContain('app.duplicateTask(');
     }

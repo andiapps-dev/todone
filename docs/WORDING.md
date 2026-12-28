@@ -16,7 +16,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **Subtask** for any task nested under another, at any depth; **task** for one directly in the list | step, sub-step, child | One word at every level. The trail at the top of a subtask's details says "Part of …" and names each task above it. |
 | **Go into “Party”, 3 subtasks** (a row with things under it) / **Open “Party”** (one without) | Go into / Open | A task with subtasks takes you into it; its details are behind **Details** at the top of that page, or ⋯ → Open details. |
 | **All tasks** (first step of the trail) | All tasks | The top of the list, as the list menu's name for it; the list's own name is already in the bar above. |
-| **Add under “Party”** (add bar inside a task) | Add under | Says where a new task will go (the bottom of its subtasks; at the top of a list a new task goes first). |
+| **Add subtask** (add bar inside a task; the task's name is in the heading above) | Add under “…”, which was cut off on a phone | Says where a new task will go (the bottom of its subtasks; at the top of a list a new task goes first). |
 | **counting every level** | in all, total | "2 of 8 done, counting every level": says what the number covers. |
 | **Import…** (when a Mealie is connected: the sheet then has **Checklist or file** and **Recipe from Mealie**) |  | One Import sheet, not a menu of separate ones. |
 | **Import a checklist…** / **Import here…** (menu item; “here” inside a task) and **Import into “List”** / **Import under “Task”** (heading) | Import from Markdown, Paste outline | It takes Markdown or plain indented text, and only ever goes into an existing list. |
@@ -32,7 +32,7 @@ One word for one thing, so a menu item, the window it opens and the help text al
 | **Keep as typed** (the ✕ on the quick-add preview) | Undo parsing, Ignore | Leaves the sentence exactly as typed, with no date. |
 | **Trash**, **Restore** | Bin, Recycle bin, Undelete | Deleted tasks and lists wait here for 30 days, then are removed for good. Say "deleted" for the act and "removed for good" for the end. |
 | **Users** | Admin, People, Analytics | The administrators' page: who uses the app and whether notifications reach them. With local accounts it is also where people are added, renamed, given a new password link, made admins or blocked. ("People" is the sheet that shows who a list is shared with.) |
-| **Copy list** | Export, Share as text | Puts the list's name and what is still to do on the clipboard as plain text, a little indented per level. |
+| **Copy as text** | Export, Copy list, Share as text | Puts the list's name and what is still to do on the clipboard as plain text, a little indented per level. |
 | **Done** (collapsed section of Today) | Completed, Achievements, Log | What was ticked off since midnight, newest first, with when and (on shared lists) by whom; *Just me* appears when someone else finished things too. A repeating task done today shows with ↻ because it is open again. Nothing in it deletes or clears anything. |
 | **Move to top** (task actions) | Send to top, Prioritise | Puts the task first among its siblings, in the list's own order. Only offered when the list is in *My order* and the task is not already first. |
 | **Task actions…** (list menu, inside a task) | Edit task, Task menu | Opens the same actions as pressing and holding the task, for the task whose subtasks you are looking at. |

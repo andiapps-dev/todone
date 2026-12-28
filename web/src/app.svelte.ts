@@ -143,7 +143,10 @@ class App {
   actionsView: 'menu' | 'move' | 'category' = $state('menu');
   /** The quick actions were opened from the task's details, so "Open details" has nothing to do there. */
   actionsFromDetails = false;
-  openActions(taskId: string, view: 'menu' | 'move' | 'category' = 'menu', fromDetails = false): void {
+  /** What the quick actions were opened from, when it is not the task's row (the list menu, inside that task). */
+  actionsAt: DOMRect | undefined;
+  openActions(taskId: string, view: 'menu' | 'move' | 'category' = 'menu', fromDetails = false, at?: DOMRect): void {
+    this.actionsAt = at;
     this.actionsFromDetails = fromDetails;
     this.actionsView = view;
     this.actionsFor = taskId;
@@ -536,6 +539,29 @@ class App {
         else if (replaced.at) this.engine!.addReminder(taskId, replaced.at, replaced.repeat, replaced.days, replaced.tzMode === 'fixed' ? 'fixed' : 'follow', replaced.forUser);
       }),
     );
+  }
+
+  /**
+   * Hand someone the address of a list, or of a task's own page (a sublist). On a phone or tablet that opens the share
+   * sheet; with a mouse it goes on the clipboard. The link gives nobody access: only people on the list can open it.
+   */
+  async shareLink(listId: string, zoom: string | null, title: string): Promise<void> {
+    const url = `${location.origin}/${listHash(listId, { zoom })}`;
+    const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    if (touch && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch (e) {
+        if ((e as Error)?.name === 'AbortError') return; // the share sheet was closed: nothing to say
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      this.say('Link copied. Only people on this list can open it');
+    } catch {
+      this.say('Could not copy; your browser did not allow it');
+    }
   }
 
   togglePinned(taskId: string): void {
